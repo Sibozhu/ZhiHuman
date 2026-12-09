@@ -1,5 +1,5 @@
 // src/language.js
-var ENGLISH = false;
+var ENGLISH = typeof __ENGLISH__ !== "undefined" && __ENGLISH__ === true;
 var MIN_HAN = 0.3;
 var ENGLISH_OFF_TEXT = "\u8FD9\u6BB5\u6587\u5B57\u4E3B\u8981\u4E0D\u662F\u4E2D\u6587\u3002\u82F1\u6587\u68C0\u6D4B\u6682\u65F6\u5173\u95ED:\u5F53\u524D\u6A21\u578B\u5728\u82F1\u6587\u4E0A\u8BEF\u62A5\u504F\u9AD8,\u6539\u8FDB\u540E\u4F1A\u91CD\u65B0\u5F00\u653E\u3002";
 function hanShare(text) {
@@ -196,11 +196,23 @@ var allowKey = (key) => {
   const m = /^(answer|article):(\d+)$/.exec(key);
   return m ? `zhihu-${m[1]}:${m[2]}` : null;
 };
-function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, onStats, bilingual, minHan = 0.1, nonChineseTip = "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002", disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity }) {
+function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002", disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity }) {
   const ports = /* @__PURE__ */ new Set();
   const queue = [];
   const cache = /* @__PURE__ */ new Map();
   let current = null, seq2 = 0;
+  const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
+  const recall = (key) => {
+    const e = known?.get(key);
+    return e && Date.now() - e.at < (e.status ? remember.statusTtlMs : remember.ttlMs) ? e : null;
+  };
+  function keep(key, entry) {
+    if (!known) return;
+    known.delete(key);
+    known.set(key, { ...entry, at: Date.now() });
+    while (known.size > remember.max) known.delete(known.keys().next().value);
+    remember.save(Object.fromEntries(known));
+  }
   function summarise(results2) {
     const tot = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0, strong: 0 };
     let tokens = 0, pAiSum = 0;
@@ -224,7 +236,7 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
     });
     return out;
   }
-  const hello = () => ({ enabled: isEnabled(), tip: disabledTip?.() ?? null, reason: disabledReason?.() ?? null });
+  const settings = (enabled = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) => ({ enabled, tip, reason, highlights: highlightsOn?.() !== false });
   const send = (port, m) => {
     try {
       port.postMessage(m);
@@ -240,7 +252,7 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
     onActivity?.();
     const item = queue.shift();
     if (!ports.has(item.port)) return next();
-    current = { ...item, id: `feed:${++seq2}`, results: [] };
+    current = { ...item, id: `${jobPrefix}${++seq2}`, results: [] };
     try {
       await ensureWorker();
     } catch (e) {
@@ -250,10 +262,10 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
     }
     if (!current) return;
     send(item.port, { type: "running", key: item.key });
-    postToWorker({ type: "score", job: current.id, chunks: current.chunks });
+    postToWorker({ type: "score", job: current.id, chunks: current.chunks, textType: current.textType });
   }
   function onWorkerMessage2(m) {
-    if (typeof m.job !== "string" || !m.job.startsWith("feed:")) return false;
+    if (typeof m.job !== "string" || !m.job.startsWith(jobPrefix)) return false;
     if (!current || m.job !== current.id) return true;
     if (m.type === "chunk") current.results[m.index] = m.result;
     else {
@@ -262,6 +274,7 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
       if (m.type === "done") {
         const entry = { result: summarise(c.results.filter(Boolean)), flagged: flaggedOf(c.chunks, c.results) };
         cache.set(c.cacheKey, entry);
+        keep(c.key, { result: entry.result, used: c.used });
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
         send(c.port, c.detail ? { type: "detail", key: c.key, ...entry } : { type: "result", key: c.key, result: entry.result });
       } else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
@@ -277,17 +290,35 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
     next();
   }
   function setEnabled(on = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) {
-    for (const p of ports) send(p, { type: "enabled", enabled: on, tip, reason });
+    const message = { type: "enabled", ...settings(on, tip, reason) };
+    for (const p of ports) send(p, message);
     if (!on) queue.length = 0;
     else next();
   }
   function attachPort(port) {
-    if (port.name !== "zhihu-feed") return;
+    if (port.name !== name) return;
     ports.add(port);
-    send(port, { type: "hello", ...hello() });
+    gate?.attach(port);
+    send(port, { type: "hello", ...settings(), ...gate?.hello() });
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) {
         onStats?.(port.sender?.tab?.id, m.stats);
+        return;
+      }
+      if (gate?.message(port, m)) return;
+      if (m?.type === "peek" && Array.isArray(m.keys)) {
+        if (!isEnabled()) {
+          for (const key of m.keys) send(port, { type: "hold", key });
+          return;
+        }
+        for (const key of m.keys.map(String)) {
+          const e = recall(key);
+          send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
+        }
+        return;
+      }
+      if (m?.type === "note" && typeof m.key === "string" && typeof m.status === "string") {
+        keep(m.key, { status: m.status.slice(0, 20), ...typeof m.label === "string" ? { label: m.label.slice(0, 20) } : {}, ...typeof m.tip === "string" ? { tip: m.tip.slice(0, 300) } : {} });
         return;
       }
       if (m?.type !== "score" && m?.type !== "detail" || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
@@ -297,7 +328,7 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
         return;
       }
       const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
-      const hit = allowlist2?.()?.match({ key: allowKey(m.key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null });
+      const hit = allowlist2?.()?.match(allowQuery(m.key, meta));
       if (hit) send(port, { type: "allow", key: m.key, mode: hit.mode, text: describeMatch(hit), link: allowLink?.(hit.entry.id) ?? "" });
       if (hit?.mode === "verified") return;
       const paragraphs = m.paragraphs.map(String);
@@ -323,20 +354,22 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
         send(port, { type: "error", key: m.key, message: "\u6CA1\u6709\u53EF\u68C0\u6D4B\u7684\u6587\u5B57" });
         return;
       }
-      if (detail) queue.unshift({ port, key: m.key, chunks, cacheKey, detail });
-      else queue.push({ port, key: m.key, chunks, cacheKey });
+      const job2 = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : void 0 };
+      if (detail) queue.unshift({ ...job2, detail });
+      else queue.push(job2);
       next();
     });
     port.onDisconnect.addListener(() => {
       ports.delete(port);
+      gate?.disconnect(port);
       onStats?.(port.sender?.tab?.id, null);
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].port === port) queue.splice(i, 1);
     });
   }
   const extension = globalThis.chrome;
   extension?.runtime?.onConnect?.addListener(attachPort);
-  extension?.tabs?.query({ url: "https://www.zhihu.com/*" }).then((tabs) => {
-    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: "zhihu-feed-panel-ready" }).catch(() => {
+  extension?.tabs?.query({ url: tabsUrl }).then((tabs) => {
+    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: `${name}-panel-ready` }).catch(() => {
     });
   }).catch(() => {
   });

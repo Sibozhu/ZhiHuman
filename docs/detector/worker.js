@@ -3300,6 +3300,47 @@ var Sha256 = class {
   }
 };
 
+// src/assemble.js
+function stepInput(step) {
+  const [op, a, b, c] = step;
+  if (op === "copy") return [a, b];
+  if (op === "t") return [a, b * c * 2];
+  if (op === "f32") return [a, b * 2];
+  if (op === "lit") return null;
+  throw new Error(`unknown step ${op}`);
+}
+function widenBits(h) {
+  const sign = (h & 32768) << 16, exp = h >> 10 & 31, frac = h & 1023;
+  if (exp === 0) {
+    if (frac === 0) return sign;
+    let e = -1, f = frac;
+    do {
+      e++;
+      f <<= 1;
+    } while (!(f & 1024));
+    return (sign | 112 - e << 23 | (f & 1023) << 13) >>> 0;
+  }
+  if (exp === 31) return (sign | 2139095040 | frac << 13) >>> 0;
+  return (sign | exp + 112 << 23 | frac << 13) >>> 0;
+}
+function runStep(step, input) {
+  const [op, a, b, c] = step;
+  if (op === "copy") return input;
+  if (op === "lit") return Uint8Array.from(atob(a), (ch) => ch.charCodeAt(0));
+  const src = new Uint16Array(input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength));
+  if (op === "t") {
+    const rows = b, cols = c, out = new Uint16Array(rows * cols);
+    for (let r = 0; r < rows; r++) for (let k = 0, at = r * cols; k < cols; k++) out[k * rows + r] = src[at + k];
+    return new Uint8Array(out.buffer);
+  }
+  if (op === "f32") {
+    const out = new Uint32Array(b);
+    for (let i = 0; i < b; i++) out[i] = widenBits(src[i]);
+    return new Uint8Array(out.buffer);
+  }
+  throw new Error(`unknown step ${op}`);
+}
+
 // src/modelstore.js
 var DIR = "model-laya3-v1";
 var STATE = "state.json";
@@ -3335,6 +3376,7 @@ async function remove(d, name) {
   }
 }
 var local = (file) => file.path.split("/").pop();
+var partName = (file) => `${local(file)}.${file.sha256.slice(0, 12)}.part`;
 function storedHashes(st, manifest) {
   if (st?.files) return st.files;
   if (st?.prepared && st.prepared === manifest.weights?.sha256) return Object.fromEntries(manifest.files.map((f) => [local(f), f.sha256]));
@@ -3351,6 +3393,13 @@ async function missing(d, manifest) {
   const have = storedHashes(await readJson(d, STATE), manifest), out = [];
   for (const f of manifest.files) if (have[local(f)] !== f.sha256 || await sizeOf(d, local(f)) !== f.size) out.push(f);
   return out;
+}
+async function toFetch(d, manifest, need, st) {
+  const made = manifest.assemble ? need.filter((f) => manifest.assemble.outputs[f.path]) : [];
+  if (!made.length) return { fetch: need, made, source: null };
+  const source = manifest.assemble.source;
+  const have = st?.source === source.sha256 && await sizeOf(d, local(source)) === source.size;
+  return { fetch: [...have ? [] : [source], ...need.filter((f) => !made.includes(f))], made, source };
 }
 async function fetchRange(url, from, to, signal) {
   const headers = from || to != null ? { Range: `bytes=${from}-${to ?? ""}` } : {};
@@ -3381,8 +3430,17 @@ async function rankSources(sources, path, log) {
   log(timed.map((t) => `${t.s.name}:${Number.isFinite(t.ms) ? `${Math.round(t.ms)} \u6BEB\u79D2` : `\u8FDE\u4E0D\u4E0A(${t.err})`}`).join(";"));
   return timed.sort((a, b) => a.ms - b.ms).map((t) => t.s);
 }
+function hashOf(h, size) {
+  const sha = new Sha256(), buf = new Uint8Array(4 << 20);
+  for (let o = 0; o < size; o += buf.length) {
+    const n = h.read(buf, { at: o });
+    if (n <= 0) break;
+    sha.update(n === buf.length ? buf : buf.subarray(0, n));
+  }
+  return sha.hex();
+}
 async function download(d, file, order, onProgress, isCancelled) {
-  const name = local(file), part = name + ".part";
+  const name = local(file), part = partName(file);
   const fh = await d.getFileHandle(part, { create: true });
   const h = await fh.createSyncAccessHandle();
   try {
@@ -3398,6 +3456,10 @@ async function download(d, file, order, onProgress, isCancelled) {
       const src = order[si % order.length];
       const ac = new AbortController();
       let timer = setTimeout(() => ac.abort(), CONNECT_MS);
+      if (src.range === false && off > 0) {
+        h.truncate(0);
+        off = 0;
+      }
       const before = off, t0 = performance.now();
       try {
         const res = await fetchRange(src.base + file.path, off, null, ac.signal);
@@ -3434,12 +3496,7 @@ async function download(d, file, order, onProgress, isCancelled) {
       }
     }
     onProgress({ file, done: off, verifying: true });
-    const sha = new Sha256(), buf = new Uint8Array(4 << 20);
-    for (let o = 0; o < file.size; o += buf.length) {
-      const n = h.read(buf, { at: o });
-      sha.update(n === buf.length ? buf : buf.subarray(0, n));
-    }
-    if (sha.hex() !== file.sha256) {
+    if (hashOf(h, file.size) !== file.sha256) {
       h.truncate(0);
       throw new Error(`${file.path} \u4E0B\u8F7D\u540E\u6821\u9A8C\u4E0D\u901A\u8FC7,\u5DF2\u4E22\u5F03`);
     }
@@ -3449,8 +3506,60 @@ async function download(d, file, order, onProgress, isCancelled) {
   await remove(d, name);
   await fh.move(name);
 }
+async function assemble(d, source, file, steps, onProgress) {
+  const tmp = `${local(file)}.build`;
+  const src = await (await d.getFileHandle(local(source))).createSyncAccessHandle();
+  let out = null;
+  try {
+    const fh = await d.getFileHandle(tmp, { create: true });
+    out = await fh.createSyncAccessHandle();
+    out.truncate(0);
+    const sha = new Sha256();
+    let at = 0;
+    const read = (offset, bytes) => {
+      const buf = new Uint8Array(bytes);
+      if (src.read(buf, { at: offset }) !== bytes) throw new Error(`\u8BFB\u53D6 ${source.path} \u5931\u8D25`);
+      return buf;
+    };
+    const full = () => new Error("\u4FDD\u5B58\u6A21\u578B\u7684\u7A7A\u95F4\u4E0D\u591F\u4E86:\u8F6C\u6362\u65F6\u9700\u8981\u7EA6 1.3 GB \u7684\u53EF\u7528\u78C1\u76D8\u7A7A\u95F4\u3002\u817E\u51FA\u7A7A\u95F4\u540E\u518D\u70B9\u4E00\u6B21,\u5DF2\u4E0B\u8F7D\u7684\u90E8\u5206\u4E0D\u7528\u91CD\u4E0B\u3002");
+    const write = (bytes) => {
+      sha.update(bytes);
+      let n;
+      try {
+        n = out.write(bytes, { at });
+      } catch (e) {
+        throw e?.name === "QuotaExceededError" ? full() : e;
+      }
+      if (n !== bytes.length) throw full();
+      at += bytes.length;
+    };
+    for (const step of steps) {
+      const input = stepInput(step);
+      if (step[0] === "copy") for (let o = 0; o < input[1]; o += 4 << 20) {
+        write(read(input[0] + o, Math.min(4 << 20, input[1] - o)));
+        onProgress(at);
+      }
+      else write(runStep(step, input ? read(input[0], input[1]) : null));
+      onProgress(at);
+    }
+    out.flush();
+    if (at !== file.size || sha.hex() !== file.sha256) throw new Error(`${file.path} \u8F6C\u6362\u540E\u6821\u9A8C\u4E0D\u901A\u8FC7`);
+    out.close();
+    out = null;
+    await remove(d, local(file));
+    await fh.move(local(file));
+  } catch (e) {
+    out?.close();
+    out = null;
+    await remove(d, tmp);
+    throw e;
+  } finally {
+    src.close();
+    out?.close();
+  }
+}
 async function tidy(d, manifest) {
-  const keep = /* @__PURE__ */ new Set([STATE, ...manifest.files.flatMap((f) => [local(f), local(f) + ".part"])]);
+  const keep = /* @__PURE__ */ new Set([STATE, ...[...manifest.files, ...manifest.assemble ? [manifest.assemble.source] : []].flatMap((f) => [local(f), partName(f)])]);
   for await (const name of d.keys()) if (!keep.has(name)) await remove(d, name);
 }
 async function readAll(d, name) {
@@ -3471,21 +3580,45 @@ async function loadModel(manifest, { allowDownload, prefer, sources, status, isC
   const d = await dir();
   const need = await missing(d, manifest), before = await readJson(d, STATE);
   if (!need.length && !before?.files) await writeJson(d, STATE, { files: storedHashes(before, manifest), done: true, at: Date.now() });
+  if (!need.length && manifest.assemble) {
+    const source = manifest.assemble.source;
+    if (await sizeOf(d, local(source)) >= 0) await remove(d, local(source));
+    await remove(d, partName(source));
+    if (before?.files && !before.done) await writeJson(d, STATE, { files: before.files, done: true, at: Date.now() });
+  }
   if (need.length) {
-    if (!allowDownload) throw Object.assign(new Error("\u68C0\u6D4B\u6A21\u578B\u8FD8\u6CA1\u6709\u4E0B\u8F7D"), { code: "need-model" });
+    const src = manifest.assemble?.source;
+    let known = before;
+    if (src && before?.source !== src.sha256 && await sizeOf(d, local(src)) === src.size) {
+      status({ stage: "verify", text: `\u6821\u9A8C ${src.path}\u2026` });
+      const h = await (await d.getFileHandle(local(src))).createSyncAccessHandle();
+      let ok;
+      try {
+        ok = hashOf(h, src.size) === src.sha256;
+      } finally {
+        h.close();
+      }
+      if (ok) {
+        known = { ...before, source: src.sha256 };
+        await writeJson(d, STATE, { ...known, files: storedHashes(before, manifest), done: void 0, had: !!(before?.done || before?.had || before?.prepared), at: Date.now() });
+      } else await remove(d, local(src));
+    }
+    const plan = await toFetch(d, manifest, need, known);
+    if (plan.fetch.length && !allowDownload) throw Object.assign(new Error("\u68C0\u6D4B\u6A21\u578B\u8FD8\u6CA1\u6709\u4E0B\u8F7D"), { code: "need-model" });
     await tidy(d, manifest);
     try {
       await navigator.storage.persist?.();
     } catch {
     }
     const all = sources ?? manifest.sources;
-    let order = all;
-    const chosen = all.find((s) => s.id === prefer);
+    if (plan.fetch.length && !all?.length) throw new Error("\u8FD9\u4E2A\u5B89\u88C5\u5305\u6CA1\u6709\u5199\u660E\u68C0\u6D4B\u6A21\u578B\u7684\u4E0B\u8F7D\u5730\u5740");
+    let order = all ?? [];
+    const chosen = order.find((s) => s.id === prefer);
     if (chosen) order = [chosen, ...all.filter((s) => s !== chosen)];
-    else {
+    else if (plan.fetch.length) {
       status({ stage: "probe", text: "\u6D4B\u8BD5\u4E0B\u8F7D\u6E90\u2026" });
       let note = "";
-      order = await rankSources(all, need[0].path, (t) => {
+      order = await rankSources(all, plan.fetch[0].path, (t) => {
         note = t;
       });
       status({ stage: "probe", text: "\u5F00\u59CB\u4E0B\u8F7D\u2026", note: `\u4E0B\u8F7D\u6E90\u6D4B\u901F:${note}` });
@@ -3493,9 +3626,10 @@ async function loadModel(manifest, { allowDownload, prefer, sources, status, isC
     const kept = storedHashes(before, manifest);
     const had = !!(before?.done || before?.had || before?.prepared);
     const files = Object.fromEntries(manifest.files.filter((f) => !need.includes(f)).map((f) => [local(f), kept[local(f)]]));
-    const totalBytes = need.reduce((a, f) => a + f.size, 0);
-    let base = 0;
-    for (const file of need) {
+    const totalBytes = plan.fetch.reduce((a, f) => a + f.size, 0);
+    const source = plan.source && { source: plan.source.sha256 };
+    let base = 0, haveSource = plan.source && !plan.fetch.includes(plan.source);
+    for (const file of plan.fetch) {
       await download(d, file, order, (p) => {
         const mb = (x) => (x / 1e6).toFixed(0);
         status({
@@ -3505,10 +3639,19 @@ async function loadModel(manifest, { allowDownload, prefer, sources, status, isC
           note: p.note
         });
       }, isCancelled);
-      files[local(file)] = file.sha256;
-      await writeJson(d, STATE, { files, had, at: Date.now() });
+      if (file === plan.source) haveSource = true;
+      else files[local(file)] = file.sha256;
+      await writeJson(d, STATE, { files, had, ...haveSource ? source : {}, at: Date.now() });
       base += file.size;
     }
+    for (const file of plan.made) await remove(d, local(file));
+    for (const file of plan.made) {
+      status({ stage: "convert", progress: 0, text: `\u8F6C\u6362\u6A21\u578B ${file.path}\u2026` });
+      await assemble(d, plan.source, file, manifest.assemble.outputs[file.path], (done) => status({ stage: "convert", progress: done / file.size, text: `\u8F6C\u6362\u6A21\u578B ${file.path}\u2026` }));
+      files[local(file)] = file.sha256;
+      await writeJson(d, STATE, { files, had, ...source, at: Date.now() });
+    }
+    if (plan.source) await remove(d, local(plan.source));
     await writeJson(d, STATE, { files, done: true, at: Date.now() });
   }
   status({ stage: "embeddings", text: "\u8BFB\u53D6\u8BCD\u8868\u5411\u91CF\u2026" });
@@ -3518,6 +3661,57 @@ async function loadModel(manifest, { allowDownload, prefer, sources, status, isC
   const text = async (name) => new TextDecoder().decode(await readAll(d, name));
   return { emb, weights, tokenizerJson: JSON.parse(await text(RUNTIME.tok)), tokenizerConfig: JSON.parse(await text(RUNTIME.tokCfg)) };
 }
+
+// src/encode.js
+function bodyStart(pieces, full, prefixLength) {
+  if (!prefixLength) return 1;
+  const norm = full.replaceAll(" ", "\u2581");
+  let pos = 0;
+  for (let i = 1; i < pieces.length - 1; i++) {
+    if (pos >= prefixLength) return i;
+    let piece = pieces[i];
+    if (piece.startsWith("\u2581") && norm[pos] !== "\u2581") piece = piece.slice(1);
+    if (!norm.startsWith(piece, pos)) throw new Error("\u5206\u8BCD\u7ED3\u679C\u7684\u524D\u7F00\u5E03\u5C40\u4E0E\u9884\u671F\u4E0D\u7B26,\u65E0\u6CD5\u6784\u9020\u6C60\u5316\u63A9\u7801");
+    pos += piece.length;
+  }
+  return pieces.length - 1;
+}
+function encodeText(tokenizer2, { bosId: bosId2, eosId: eosId2 }, prefix, text, maxLength) {
+  const full = prefix + text.replaceAll("<mask>", "< mask>");
+  let ids, pieces;
+  if (!full.includes("\u2581")) ({ ids, tokens: pieces } = tokenizer2.encode(full));
+  else {
+    ids = [bosId2];
+    pieces = [""];
+    for (const piece of full.match(/▁{2,}|[ ▁]?[^ ▁]+|[ ▁]/g) ?? []) {
+      const e = tokenizer2.encode(piece, { add_special_tokens: false });
+      ids.push(...e.ids);
+      pieces.push(...e.tokens);
+    }
+    ids.push(eosId2);
+    pieces.push("");
+  }
+  if (ids[0] !== bosId2 || ids[ids.length - 1] !== eosId2) throw new Error("\u5206\u8BCD\u7ED3\u679C\u7684\u524D\u7F00\u5E03\u5C40\u4E0E\u9884\u671F\u4E0D\u7B26,\u65E0\u6CD5\u6784\u9020\u6C60\u5316\u63A9\u7801");
+  if (pieces.length < ids.length) throw new Error("\u5206\u8BCD\u5668\u6CA1\u6709\u8FD4\u56DE token \u6587\u672C");
+  const head = bodyStart(pieces, full, prefix.length);
+  let truncated = false;
+  if (ids.length > maxLength) {
+    ids = [...ids.slice(0, maxLength - 1), eosId2];
+    truncated = true;
+  }
+  const bodyTokens = ids.length - head - 1;
+  if (bodyTokens < 1) throw Object.assign(new Error("\u6587\u672C\u4E3A\u7A7A"), { emptyBody: true });
+  return { ids, head, bodyTokens, truncated, pieces: pieces.slice(head, head + bodyTokens) };
+}
+
+// src/language.js
+var ENGLISH = typeof __ENGLISH__ !== "undefined" && __ENGLISH__ === true;
+function hanShare(text) {
+  const han = (text.match(new RegExp("\\p{Script=Han}", "gu")) ?? []).length;
+  const words = (text.replace(new RegExp("\\p{Script=Han}", "gu"), " ").match(/[\p{L}\p{N}]+/gu) ?? []).length;
+  return han / (han + words || 1);
+}
+var textTypeOf = (text) => new RegExp("\\p{Script=Latin}", "u").test(text) && hanShare(text) < 0.5 ? "en" : "zh";
 
 // src/worker.js
 var BASE = new URL("./", import.meta.url).href;
@@ -3531,7 +3725,6 @@ var embHalf;
 var halfToFloat;
 var session;
 var backendInfo;
-var prefixIds;
 var bosId;
 var eosId;
 var selfCheck;
@@ -3569,35 +3762,20 @@ function buildHalfTable() {
   }
   return t;
 }
-function encode(text) {
-  const maxLen = cfg.max_length;
-  const full = cfg.prefix + text.replaceAll("<mask>", "< mask>");
-  let ids, pieces;
-  if (!full.includes("\u2581")) ({ ids, tokens: pieces } = tokenizer.encode(full));
-  else {
-    ids = [bosId];
-    pieces = [""];
-    for (const piece of full.match(/\u2581{2,}|[ \u2581]?[^ \u2581]+|[ \u2581]/g) ?? []) {
-      const e = tokenizer.encode(piece, { add_special_tokens: false });
-      ids.push(...e.ids);
-      pieces.push(...e.tokens);
-    }
-    ids.push(eosId);
-    pieces.push("");
+function textTypeFor(text, asked) {
+  if (!cfg.prefixes) return null;
+  const type = textTypeOf(text) === "en" ? "en" : asked ?? "zh";
+  return cfg.prefixes[type] != null ? type : "zh";
+}
+function encode(text, type) {
+  const enc = (t) => ({ ...encodeText(tokenizer, { bosId, eosId }, t ? cfg.prefixes[t] : cfg.prefix, text, cfg.max_length), textType: t });
+  if (type !== "en") return enc(type);
+  try {
+    return enc("en");
+  } catch (e) {
+    if (!e.emptyBody) throw e;
+    return enc("zh");
   }
-  const head = 1 + prefixIds.length;
-  if (ids[0] !== bosId || ids[ids.length - 1] !== eosId || prefixIds.some((p, i) => ids[1 + i] !== p)) {
-    throw new Error("\u5206\u8BCD\u7ED3\u679C\u7684\u524D\u7F00\u5E03\u5C40\u4E0E\u9884\u671F\u4E0D\u7B26,\u65E0\u6CD5\u6784\u9020\u6C60\u5316\u63A9\u7801");
-  }
-  let truncated = false;
-  if (ids.length > maxLen) {
-    ids = [...ids.slice(0, maxLen - 1), eosId];
-    truncated = true;
-  }
-  const bodyTokens = ids.length - head - 1;
-  if (bodyTokens < 1) throw new Error("\u6587\u672C\u4E3A\u7A7A");
-  if (pieces.length < ids.length) throw new Error("\u5206\u8BCD\u5668\u6CA1\u6709\u8FD4\u56DE token \u6587\u672C");
-  return { ids, head, bodyTokens, truncated, pieces: pieces.slice(head, head + bodyTokens) };
 }
 function softmax(a) {
   let m = -Infinity;
@@ -3646,8 +3824,8 @@ async function forwardSeq(sess, ids, head) {
   return { bin, gen, seg, prop };
 }
 var sigmoid = (x) => 1 / (1 + Math.exp(-x));
-function scoreSeq(text, wantTokens) {
-  const enc = encode(text);
+function scoreSeq(text, wantTokens, asked) {
+  const enc = encode(text, textTypeFor(text, asked)), textType = enc.textType;
   return forwardSeq(session, enc.ids, enc.head).then(({ bin, gen, seg, prop }) => {
     const pAi = softmax(bin)[1];
     const g = mapping ? softmax(gen) : null;
@@ -3659,6 +3837,7 @@ function scoreSeq(text, wantTokens) {
       pAi,
       margin: bin[1] - bin[0],
       top,
+      textType,
       tokens: enc.ids.length,
       bodyTokens: enc.bodyTokens,
       truncated: enc.truncated,
@@ -3736,7 +3915,7 @@ async function scoreRbt3(text, wantTokens) {
     tokenProbs: wantTokens ? Array.from(probs) : void 0
   };
 }
-var score = (text, wantTokens) => kind === "rbt3" ? scoreRbt3(text, wantTokens) : scoreSeq(text, wantTokens);
+var score = (text, wantTokens, textType) => kind === "rbt3" ? scoreRbt3(text, wantTokens) : scoreSeq(text, wantTokens, textType);
 async function createSession(bytes, ep) {
   const opts = { executionProviders: [ep], graphOptimizationLevel: "all" };
   if (externalData) opts.externalData = externalData;
@@ -3752,8 +3931,9 @@ async function passesSelfCheck(sess) {
     for (let i = 0; i < seg2.length; i++) dSeg2 = Math.max(dSeg2, Math.abs(seg2[i] - selfCheck.segmentation_logits[i]));
     return { ok: dBin2 <= selfCheck.tolerance && dSeg2 <= selfCheck.tolerance, dBin: dBin2, dGen: 0, dSeg: dSeg2 };
   }
-  const enc = encode(selfCheck.text);
-  if (enc.ids.length !== selfCheck.token_count) throw new Error("\u81EA\u68C0\u6587\u672C\u7684\u5206\u8BCD\u957F\u5EA6\u4E0E\u53C2\u8003\u4E0D\u7B26");
+  const enc = encode(selfCheck.text, cfg.prefixes ? selfCheck.text_type ?? "zh" : null);
+  const prefixIds = selfCheck.prefix_token_ids ?? [];
+  if (enc.ids.length !== selfCheck.token_count || enc.head !== 1 + prefixIds.length || prefixIds.some((x, i) => enc.ids[1 + i] !== x)) throw new Error("\u81EA\u68C0\u6587\u672C\u7684\u5206\u8BCD\u7ED3\u679C\u4E0E\u53C2\u8003\u4E0D\u7B26");
   const { bin, gen, seg, prop } = await forwardSeq(sess, enc.ids, enc.head);
   const dBin = Math.max(...bin.map((x, i) => Math.abs(x - selfCheck.binary_logits[i])));
   const dGen = mapping ? Math.max(...gen.map((x, i) => Math.abs(x - selfCheck.generator_logits[i]))) : 0;
@@ -3777,16 +3957,16 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }
     wordpiece = new WordPiece2(await fetchJson("tokenizer.json"));
   } else if (kind === "laya3") {
     const manifest = await fetchJson("model_manifest.json");
+    manifest.sources = manifest.sources.map((src) => ({ ...src, base: new URL(src.base, BASE).href }));
     stopLoading = false;
     const load = () => loadModel(manifest, { allowDownload, prefer, sources: testSources, status: (s) => post({ type: "status", ...s }), isCancelled: () => stopLoading });
     const files = navigator.locks ? await navigator.locks.request("zhihuman-model", load) : await load();
     tokenizer = new Tokenizer_default(files.tokenizerJson, files.tokenizerConfig);
     mapping = null;
-    const pre = tokenizer.encode(cfg.prefix).ids;
+    const pre = tokenizer.encode("").ids;
     if (pre.length !== 2) throw new Error("\u5206\u8BCD\u5668\u5BF9\u7A7A\u6587\u672C\u7684\u7F16\u7801\u4E0E\u9884\u671F\u4E0D\u7B26");
     bosId = pre[0];
     eosId = pre[1];
-    prefixIds = [];
     if (files.emb.byteLength !== manifest.embeddings.bytes) throw new Error("\u8BCD\u8868\u5411\u91CF\u6587\u4EF6\u5927\u5C0F\u4E0D\u6B63\u786E");
     embHalf = new Uint16Array(files.emb.buffer, files.emb.byteOffset, files.emb.byteLength / 2);
     halfToFloat = buildHalfTable();
@@ -3799,10 +3979,6 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }
     const pre = tokenizer.encode(cfg.prefix).ids;
     bosId = pre[0];
     eosId = pre[pre.length - 1];
-    prefixIds = pre.slice(1, -1);
-    if (prefixIds.length !== selfCheck.prefix_token_ids.length || prefixIds.some((x, i) => x !== selfCheck.prefix_token_ids[i])) {
-      throw new Error("\u5206\u8BCD\u5668\u5BF9\u56FA\u5B9A\u524D\u7F00\u7684\u7F16\u7801\u4E0E\u53C2\u8003\u4E0D\u7B26");
-    }
     const emb = await fetchBytes("token_embeddings_fp16.bin", (f) => post({ type: "status", stage: "embeddings", progress: f, text: "\u8BFB\u53D6\u8BCD\u8868\u5411\u91CF\u2026" }));
     if (emb.byteLength % (HIDDEN * 2) !== 0) throw new Error("\u8BCD\u8868\u5411\u91CF\u6587\u4EF6\u5927\u5C0F\u4E0D\u6B63\u786E");
     embHalf = new Uint16Array(emb.buffer, emb.byteOffset, emb.byteLength / 2);
@@ -3884,7 +4060,7 @@ self.onmessage = (ev) => {
             return;
           }
           const t = performance.now();
-          const r = await score(msg.chunks[i], msg.wantTokens === true);
+          const r = await score(msg.chunks[i], msg.wantTokens === true, msg.textType);
           post({ type: "chunk", job: msg.job, index: i, result: r, ms: Math.round(performance.now() - t) });
         }
         post({ type: "done", job: msg.job });
