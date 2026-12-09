@@ -988,16 +988,31 @@ async function setBili(on) {
   }
   toEngine({ t: "settings" });
 }
-if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) $("bili-row").hidden = true;
+// What is in place can fall behind the switch: the permission can be taken away in the browser's settings, and an
+// update of the extension drops the registration. Without the permission the badges are switched off; with it, a
+// lost registration is put back.
+async function reconcileBili() {
+  let wanted = false; try { wanted = localStorage.getItem("bili-feed") === "1"; } catch { /* storage unavailable */ }
+  if (!wanted) return false;
+  try {
+    if (!(await ext.permissions.contains(BILI))) { await setBili(false); return false; }
+    if (!(await ext.scripting.getRegisteredContentScripts({ ids: [BILI_SCRIPT.id] })).length) await ext.scripting.registerContentScripts([BILI_SCRIPT]);
+    return true;
+  } catch { return biliInPlace(); }
+}
+if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) $("bili-row").remove();
 else if (biliEl) {
-  biliInPlace().then((on) => { biliEl.checked = on; });
+  reconcileBili().then((on) => { biliEl.checked = on; });
+  ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; }); });
   biliEl.addEventListener("change", async () => {
     const want = biliEl.checked;
+    biliEl.disabled = true; // one change at a time: a second click cannot overtake the first
     try {
       // permissions.request must run inside this click.
       if (want && !(await ext.permissions.request(BILI))) { biliEl.checked = false; return; }
       await setBili(want);
-    } catch (e) { biliEl.checked = false; $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
+    } catch (e) { biliEl.checked = false; await setBili(false).catch(() => {}); $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
+    finally { biliEl.disabled = false; }
   });
 }
 els.feedBg?.addEventListener("change", () => {

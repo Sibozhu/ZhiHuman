@@ -77,7 +77,7 @@ export async function readBilibiliSubtitles(href = location.href, fetchJson = de
     const nav = fresh ? shared.nav : await fetchJson(`${API}/x/web-interface/nav`);
     if (shared && !fresh && nav.data?.wbi_img) { shared.nav = nav; shared.navAt = Date.now(); }
     const img = nav.data?.wbi_img;
-    if (!img?.img_url || !img?.sub_url) return { status: "error", message: "没有拿到 B站的请求签名参数" };
+    if (!img?.img_url || !img?.sub_url) return { status: "error", code: nav.code || null, message: nav.code && !nav.data ? nav.message || `签名参数请求失败(${nav.code})` : "没有拿到 B站的请求签名参数" };
     const player = await fetchJson(`${API}/x/player/wbi/v2?${wbiQuery({ aid, cid }, img.img_url, img.sub_url)}`);
     if (player.code !== 0) return { status: "error", code: player.code, message: player.message || `字幕列表请求失败(${player.code})` };
     const subtitles = player.data?.subtitle?.subtitles ?? [];

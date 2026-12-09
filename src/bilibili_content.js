@@ -6,13 +6,14 @@ import { ext } from "./ext.js";
 if (!globalThis.__zhBiliFeed) {
   const alive = () => Boolean(ext.runtime?.id);
   const feed = globalThis.__zhBiliFeed = startBilibiliFeed(() => {
-    if (!alive()) return null;
+    if (!alive()) { queueMicrotask(off); return null; } // the extension was updated or removed: this copy is done
     const port = ext.runtime.connect({ name: "bili-feed" });
     port.onDisconnect.addListener(() => { void ext.runtime.lastError; });
     return port;
   }, { wake: () => (alive() ? ext.runtime.sendMessage({ type: "wake" }) : Promise.reject(new Error("extension reloaded"))) });
+  function off() { feed.stop(); if (globalThis.__zhBiliFeed === feed) globalThis.__zhBiliFeed = null; }
   ext.runtime.onMessage.addListener((m) => {
     if (m?.type === "bili-feed-panel-ready") feed.reconnect();
-    else if (m?.type === "bili-feed-off") { feed.stop(); globalThis.__zhBiliFeed = null; }
+    else if (m?.type === "bili-feed-off") off();
   });
 }

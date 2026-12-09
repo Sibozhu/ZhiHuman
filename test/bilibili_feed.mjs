@@ -5,7 +5,8 @@ import { buildSync } from "esbuild";
 import { readFileSync } from "node:fs";
 import puppeteer from "puppeteer";
 
-const code = buildSync({ entryPoints: ["src/bilibili_feed.js"], bundle: true, write: false, format: "iife", globalName: "ZhBili" }).outputFiles[0].text;
+import { makeGate } from "../src/bilibili_gate.js";
+const code = buildSync({ stdin: { contents: 'export * from "./src/bilibili_feed.js"; export * from "./src/bilibili_gate.js";', resolveDir: "." }, bundle: true, write: false, format: "iife", globalName: "ZhBili" }).outputFiles[0].text;
 const css = readFileSync("static/bilibili_feed.css", "utf8");
 const id = (n) => `BV1xx411c7${String(n).padStart(2, "0")}`;
 const card = (n) => `<div class="bili-video-card"><a class="bili-video-card__image--link" href="https://www.bilibili.com/en/video/${id(n)}?trackid=x"><img width="240" height="135" alt=""></a><a href="/video/${id(n)}">标题 ${n}</a></div>`;
@@ -35,14 +36,20 @@ try {
         return { status: what };
       };
       const listeners = [];
+      const say = (x) => setTimeout(() => listeners.forEach((f) => f(x)), 5);
+      // The host's side: the real gate, a stand-in for the model.
+      const gate = window.gate = ZhBili.makeGate({ gapMs: limits.GAP_MS ?? 300, pauseMs: limits.PAUSE_MS ?? 600 }), hostEnd = { postMessage: say };
+      gate.attach(hostEnd);
+      window.host = { say, enabled: true };
       const port = { onMessage: { addListener: (f) => listeners.push(f) }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage(m) {
           window.log.push({ t: m.type, key: m.key ?? m.keys?.[0], textType: m.textType, chars: m.paragraphs?.join("").length });
-          const say = (x) => setTimeout(() => listeners.forEach((f) => f(x)), 5);
+          if (gate.message(hostEnd, m)) return;
+          if (m.type === "score" && !window.host.enabled) { say({ type: "hold", key: m.key }); return; }
           if (m.type === "peek") for (const key of m.keys) say(known[key.slice(5)] ? { type: "known", key, ...known[key.slice(5)] } : { type: "unknown", key });
           if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }), 30); }
         } };
-      window.feed = ZhBili.startBilibiliFeed(() => { setTimeout(() => listeners.forEach((f) => f({ type: "hello", enabled: true })), 0); return port; }, { read, limits: { GAP_MS: 300, SETTLE_MS: 100, PAUSE_MS: 600, ...limits } });
+      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
     }, plan, limits, known);
     return p;
   }
@@ -86,10 +93,30 @@ try {
     const b = await badges(p), r = await reads(p);
     assert.equal(r.length, 1, "nothing is read after Bilibili refused once");
     assert.equal(Object.values(b).filter((x) => x === "paused:已暂停").length, 3); assert.equal(Object.values(b).filter((x) => x === "error:失败").length, 1);
-    assert.match(await p.evaluate(() => document.querySelector('.zhb-badge[data-state="paused"]').title), /B站拒绝了读取字幕的请求\(请求过于频繁\),已暂停约 1 分钟/);
+    assert.match(await p.evaluate(() => document.querySelector('.zhb-badge[data-state="paused"]').title), /B站拒绝了读取字幕的请求\(请求过于频繁\),所有 B站页面已暂停约 1 分钟/);
     await p.evaluate(() => document.querySelector('.zhb-badge[data-state="paused"]').click());
     await settle(p, () => window.log.filter((x) => x.t === "read").length === 2);
     ok("an answer that says too many requests stops all reading and says so on the badges; a click tries again");
+    await p.close();
+  }
+  { // The model host says no while a video is being read: nothing hangs, and reading goes on when it says yes again.
+    const p = await open(HOME, page([1, 2, 3].map(card).join("")));
+    await p.evaluate(() => { window.host.enabled = false; });
+    await settle(p, () => window.log.some((x) => x.t === "score"));
+    await p.evaluate(() => window.host.say({ type: "enabled", enabled: false, tip: "已关闭" }));
+    await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "hold") && !window.feed.state.busy);
+    assert.equal((await reads(p)).length, 1);
+    await p.evaluate(() => { window.host.enabled = true; window.host.say({ type: "enabled", enabled: true }); });
+    await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
+    ok("the host switching off in the middle of a video leaves nothing stuck; switching on again finishes the page");
+    // A done badge leaves the click to the cover; the script stopping removes everything and reads no more.
+    const went = await p.evaluate(() => { let n = 0; document.querySelector("a.bili-video-card__image--link").addEventListener("click", (e) => { n++; e.preventDefault(); }); document.querySelector(".zhb-badge").click(); return n; });
+    assert.equal(went, 1);
+    const before = (await reads(p)).length;
+    await p.evaluate(() => { document.querySelector(".grid").insertAdjacentHTML("beforeend", '<a class="bili-video-card__image--link" href="/video/BV1xx411c7zz"><img width="240" height="135"></a>'); window.feed.stop(); });
+    await new Promise((x) => setTimeout(x, 900));
+    assert.equal(await p.$$eval(".zhb-badge, .zhb-host", (x) => x.length), 0); assert.equal((await reads(p)).length, before);
+    ok("a click on a finished badge goes to the cover; after stop() the badges are gone and nothing is read");
     await p.close();
   }
   { // Without a login there are no subtitles to read: stop at once.
@@ -122,4 +149,33 @@ try {
     await p.close();
   }
 } finally { await browser.close(); }
+
+// ---- the gate shared by all tabs ----
+{
+  let t = 0; const sent = [], port = (n) => ({ n, postMessage: (m) => sent.push([n, m.type, m.go ?? m.paused?.why ?? m.why ?? null]) });
+  const a = port("a"), b = port("b"), saved = [];
+  const gate = makeGate({ gapMs: 0, pauseMs: 1000, now: () => t, save: (s) => saved.push(s) });
+  gate.attach(a); gate.attach(b);
+  gate.message(a, { type: "slot", id: 1 }); gate.message(b, { type: "slot", id: 1 });
+  assert.deepEqual(sent, [["a", "gate", true]]); // b waits while a reads
+  gate.message(a, { type: "slot-done" });
+  assert.deepEqual(sent.at(-1), ["b", "gate", true]);
+  gate.message(b, { type: "slot-done", refused: "请求过于频繁", kind: "refused" });
+  assert.deepEqual(sent.slice(-2), [["a", "gate-paused", "请求过于频繁"], ["b", "gate-paused", "请求过于频繁"]]);
+  gate.message(a, { type: "slot", id: 2 });
+  assert.deepEqual(sent.at(-1), ["a", "gate", "请求过于频繁"]);
+  assert.equal(saved.at(-1).until, 1000); assert.equal(saved.at(-1).next, 2000);
+  // A page opened later, or the host restarted, starts paused; the next refusal pauses for twice as long.
+  const again = makeGate({ gapMs: 0, pauseMs: 1000, now: () => t, load: () => saved.at(-1) });
+  assert.equal(again.hello().pause.why, "请求过于频繁");
+  t = 1500; assert.equal(again.hello().pause, null);
+  const c = port("c"); again.attach(c); again.message(c, { type: "slot", id: 1 }); again.message(c, { type: "slot-done", refused: "x" });
+  assert.equal(again.state.paused.until, 3500);
+  again.message(c, { type: "gate-resume" }); assert.equal(again.state.paused, null);
+  // A page that goes away while it holds the slot gives it up.
+  gate.message(a, { type: "gate-resume" }); gate.message(a, { type: "slot", id: 3 }); gate.message(b, { type: "slot", id: 3 }); gate.disconnect(a);
+  assert.deepEqual(sent.at(-1), ["b", "gate", true]);
+  ok("the gate: one read at a time across tabs, a refusal pauses all of them and survives a restart, doubling each time");
+  passed;
+}
 console.log(`${passed} Bilibili feed tests passed`);

@@ -4,6 +4,7 @@
 // after a while without work, and closes itself when nothing is connected.
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN } from "./language.js";
 import { initFeed } from "./feed.js";
+import { makeGate } from "./bilibili_gate.js";
 import { summarizeChunk } from "./score_summary.js";
 import { modelStatus } from "./modelstore.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
@@ -128,13 +129,17 @@ const feed = initFeed({
 const biliOn = () => flag("bili-feed", false);
 const biliReason = () => (!modelOk ? "model" : !biliOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
 const BILI_TIPS = { ...TIPS, off: "「B站视频封面上的检测标记」已在人乎的侧边栏里关闭。" };
-const BILI_KNOWN = "bili-known";
+const BILI_KNOWN = "bili-known", BILI_PAUSE = "bili-pause";
+const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
+const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or unavailable */ } };
 const biliFeed = initFeed({
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: "https://www.bilibili.com/*",
+  gate: makeGate({ load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
   allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
   remember: {
-    load: () => { try { return JSON.parse(localStorage.getItem(BILI_KNOWN) ?? "{}"); } catch { return {}; } },
-    save: (all) => { try { localStorage.setItem(BILI_KNOWN, JSON.stringify(all)); } catch { /* storage full or unavailable */ } },
+    // Results belong to the model and thresholds of the version that made them.
+    load: () => { const s = stored(BILI_KNOWN); return s?.v === VERSION ? s.all : {}; },
+    save: (all) => store(BILI_KNOWN, { v: VERSION, all }),
     ttlMs: 14 * 86400e3, statusTtlMs: 86400e3, max: 400,
   },
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
