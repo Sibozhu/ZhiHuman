@@ -230,6 +230,7 @@
     return b;
   }
   var SCOPE_NOTE = { full: "\u68C0\u6D4B\u8303\u56F4:\u5168\u6587", preview: "\u68C0\u6D4B\u8303\u56F4:\u8BD5\u8BFB\u90E8\u5206(\u4ED8\u8D39\u5185\u5BB9\u672A\u5C55\u5F00)", excerpt: "\u68C0\u6D4B\u8303\u56F4:\u53EA\u6709\u6298\u53E0\u65F6\u663E\u793A\u7684\u6458\u8981,\u6CA1\u80FD\u8BFB\u5230\u5168\u6587" };
+  var HIGHLIGHTS_OFF = "\u8BF7\u5728\u4FA7\u680F\u6253\u5F00\u300C\u5728\u7F51\u9875\u4E2D\u9AD8\u4EAE\u300D\u3002";
   function paint(card, st) {
     const b = badgeOf(card);
     if (!b) return;
@@ -238,9 +239,10 @@
     b.dataset.level = st.level ?? "";
     b.dataset.scope = st.scope ?? "";
     b.dataset.allow = st.allow?.mode ?? "";
-    b.dataset.hl = st.hl ? "on" : "";
-    b.setAttribute("aria-pressed", st.hl ? "true" : "false");
-    const shown = st.hl && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
+    const pressed = highlightsVisible && !!st.hl;
+    b.dataset.hl = pressed ? "on" : "";
+    b.setAttribute("aria-pressed", String(pressed));
+    const shown = pressed && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
     b.dataset.hlShown = shown;
     let pctWeak = 0, pctStrong = 0, label = "", tip = "";
     if (st.state === "done") {
@@ -253,7 +255,8 @@
 ${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,\u53EA\u770B\u4E86\u524D ${st.used} \u5B57(\u5171 ${st.total} \u5B57)` : `,${st.used} \u5B57`}\u3002
 \u6709 AI \u4FE1\u53F7\u4E0D\u7B49\u4E8E\u786E\u5B9A\u662F AI \u5199\u7684\u3002` + (st.allow ? `
 ${st.allow.text}` : "") + (shown ? `
-\u5DF2\u5728\u9875\u9762\u91CC\u9AD8\u4EAE ${shown.replace("/", " / ")} \u53E5\u3002` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7684\u53E5\u5B50\u9AD8\u4EAE\u3002" : "\n\u5C55\u5F00\u5168\u6587\u65F6\u4F1A\u9AD8\u4EAE\u6709 AI \u4FE1\u53F7\u7684\u53E5\u5B50,\u4E5F\u53EF\u4EE5\u70B9\u8FD9\u91CC\u3002");
+\u5DF2\u5728\u9875\u9762\u91CC\u9AD8\u4EAE ${shown.replace("/", " / ")} \u53E5\u3002` : "") + (!highlightsVisible ? `
+${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7684\u53E5\u5B50\u9AD8\u4EAE\u3002" : "\n\u5C55\u5F00\u5168\u6587\u65F6\u4F1A\u9AD8\u4EAE\u6709 AI \u4FE1\u53F7\u7684\u53E5\u5B50,\u4E5F\u53EF\u4EE5\u70B9\u8FD9\u91CC\u3002");
     } else if (st.state === "verified") {
       label = "\u5DF2\u6838\u9A8C";
       tip = `${st.allow.text}
@@ -292,6 +295,7 @@ ${st.allow.text}` : "") + (shown ? `
   var idleTip = null;
   var reason = null;
   var hooks = {};
+  var highlightsVisible = true;
   function setState(key, st) {
     states.set(key, st);
     for (const el of cards.get(key) ?? []) if (el.isConnected) paint(el, st);
@@ -339,6 +343,7 @@ ${st.allow.text}` : "") + (shown ? `
         enabled = m.enabled !== false;
         idleTip = m.tip ?? null;
         reason = m.reason ?? null;
+        setHighlightsVisible(m.highlights !== false);
         if (enabled) pump();
         else idleAll();
         repaintIdle();
@@ -369,10 +374,7 @@ ${st.allow.text}` : "") + (shown ? `
         const st = states.get(m.key);
         if (st) {
           setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result });
-          if (st.want && m.result.flagged > 0) {
-            const card = [...cards.get(m.key) ?? []].find((c) => c.isConnected && isExpanded(c));
-            if (card) requestMarks(card);
-          }
+          highlightExpanded(m.key, states.get(m.key));
         }
         pump();
       } else if (m.type === "skip") {
@@ -540,9 +542,20 @@ ${st.allow.text}` : "") + (shown ? `
     for (const r of m.ranges) for (const name of Object.values(HL)) globalThis.CSS?.highlights?.get(name)?.delete(r);
     marks.delete(key);
   }
+  function setHighlightsVisible(visible) {
+    if (highlightsVisible === visible) return;
+    highlightsVisible = visible;
+    if (!visible) for (const key of marks.keys()) dropMarks(key);
+    for (const [key, st] of states) {
+      if (st.state !== "done") continue;
+      if (visible && st.hl) applyMarks(key);
+      setState(key, st);
+      highlightExpanded(key, st);
+    }
+  }
   function applyMarks(key) {
     const st = states.get(key), before = marks.get(key);
-    if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
+    if (!highlightsVisible || !st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
     const roots = [...cards.get(key) ?? []].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
     const indexes = roots.map(textIndex), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
     if (before && before.text === text && before.nodes.length === nodes.length && before.nodes.every((n, i) => n === nodes[i])) return before.ranges.length;
@@ -582,7 +595,7 @@ ${st.allow.text}` : "") + (shown ? `
   }
   function showMarks(key) {
     const st = states.get(key);
-    if (!st?.hl) return;
+    if (!highlightsVisible || !st?.hl) return;
     if (!globalThis.CSS?.highlights) {
       setState(key, { ...st, hl: null });
       hint(key, "\u8FD9\u4E2A\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u53E5\u5B50\u9AD8\u4EAE");
@@ -601,7 +614,7 @@ ${st.allow.text}` : "") + (shown ? `
   }
   function requestMarks(card) {
     const key = card.dataset.zhaiKey, st = states.get(key);
-    if (!st || st.state !== "done" || !port || !enabled) return;
+    if (!highlightsVisible || !st || st.state !== "done" || !port || !enabled) return;
     const full = readCard(card, DETAIL_MAX);
     if (st.flagged && (!full || full.used <= st.used)) {
       setState(key, { ...st, hl: true, want: false });
@@ -616,9 +629,14 @@ ${st.allow.text}` : "") + (shown ? `
       setState(key, { ...st, hl: null });
     }
   }
+  function highlightExpanded(key, st) {
+    if (!highlightsVisible || !st.want || !st.result.flagged) return;
+    const card = [...cards.get(key) ?? []].find((c) => c.isConnected && isExpanded(c));
+    if (card) requestMarks(card);
+  }
   function onExpanded(card) {
     const key = card.dataset.zhaiKey, st = states.get(key);
-    if (!st || st.hl || st.off) return;
+    if (!highlightsVisible || !st || st.hl || st.off) return;
     if (st.state === "done") {
       if (st.result.flagged > 0) requestMarks(card);
     } else if (st.state === "idle" || st.state === "queued" || st.state === "running") setState(key, { ...st, want: true });
@@ -633,6 +651,10 @@ ${st.allow.text}` : "") + (shown ? `
       return;
     }
     if (!st) return;
+    if (!highlightsVisible && st.state === "done") {
+      hint(key, HIGHLIGHTS_OFF);
+      return;
+    }
     if (st.hl) {
       dropMarks(key);
       setState(key, { ...st, hl: null, off: true });
