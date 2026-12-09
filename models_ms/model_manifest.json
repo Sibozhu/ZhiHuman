@@ -1,16 +1,16 @@
 {
  "version": 2,
- "model": "laya-multilingual-zh-ai-detector-fp16",
+ "model": "laya-multilingual-zh-ai-detector-023",
  "files": [
   {
    "path": "token_embeddings_fp16.bin",
    "size": 393216000,
-   "sha256": "9fcc23eb2398edf79b658434c4e085add8aeb8e88dce18e81fc2b149205883a3"
+   "sha256": "844766e0b60e1df45dacd215375cbb5f67e1cf065c570b4a366a0b7f5ccf3f58"
   },
   {
    "path": "weights_fp16.bin",
    "size": 225166864,
-   "sha256": "3c9f1ad06912f7415a29501a2473a465a8e4fb46b74351a801776bed95346c56"
+   "sha256": "7b8c3f9531c13acce41c30936e42cc4ab4b27a2d64ef862478de4d62524e2185"
   },
   {
    "path": "tokenizer/tokenizer.json",
@@ -23,31 +23,20 @@
    "sha256": "a610934a0c3e4f0287078cfaf77b6931fd13598445d27f860cc436b8bf2c4454"
   }
  ],
- "sources": [
-  {
-   "id": "hf",
-   "name": "Hugging Face",
-   "base": "https://huggingface.co/chengli-thu/laya-multilingual-zh-ai-detector-fp16/resolve/a5de49deb06ddb25b058b72e15b4e714ad369672/"
-  },
-  {
-   "id": "ms",
-   "name": "魔搭 ModelScope",
-   "base": "https://modelscope.cn/models/LuoTuo2023/laya-multilingual-zh-ai-detector-fp16/resolve/436b7dd5f07a81dc3990cd3e53fb0e07a6d62fbb/"
-  }
- ],
+ "sources": [],
  "embeddings": {
   "rows": 256000,
   "dim": 768,
   "bytes": 393216000,
-  "sha256": "9fcc23eb2398edf79b658434c4e085add8aeb8e88dce18e81fc2b149205883a3"
+  "sha256": "844766e0b60e1df45dacd215375cbb5f67e1cf065c570b4a366a0b7f5ccf3f58"
  },
  "weights": {
   "bytes": 225166864,
-  "sha256": "3c9f1ad06912f7415a29501a2473a465a8e4fb46b74351a801776bed95346c56"
+  "sha256": "7b8c3f9531c13acce41c30936e42cc4ab4b27a2d64ef862478de4d62524e2185"
  },
  "source": {
-  "repo_id": "chengli-thu/laya-multilingual-zh-ai-detector",
-  "revision": "9abec03ecf90d52df205b03a350b9126596a1241",
-  "sha256": "eb72443b128b294eb1b65000bf00345ea968bef87719c55d3cb5782298a23b60"
+  "checkpoint": "candidate-epoch-3",
+  "task": "023-07",
+  "sha256": "8c4492625c29ef4eb47a0ecf76818d00d4ad0f672ffb1949bfee2b00be9a863a"
  }
 }

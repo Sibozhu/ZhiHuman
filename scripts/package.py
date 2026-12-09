@@ -19,6 +19,10 @@ model_assets = {"encoder_graph.onnx", "encoder_graph_fp16.onnx", "inference_conf
 if {file.name for file in (dist / "models").iterdir()} != model_assets:
     raise SystemExit("The release must use the default model with weights downloaded on first use.")
 
+sources = json.loads((dist / "models" / "model_manifest.json").read_text(encoding="utf-8")).get("sources") or []
+if not sources or not all(str(source.get("base", "")).startswith("https://") for source in sources):
+    raise SystemExit("models_ms/model_manifest.json must list where the model files are published.")
+
 out = root / "release"
 out.mkdir(exist_ok=True)
 

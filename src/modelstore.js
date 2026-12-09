@@ -23,6 +23,8 @@ async function remove(d, name) { try { await d.removeEntry(name); } catch { /* n
 
 // Which stored file holds each manifest file: its last path segment.
 const local = (file) => file.path.split("/").pop();
+// An unfinished download, named after the file's hash so that it is never resumed into another version of the file.
+const partName = (file) => `${local(file)}.${file.sha256.slice(0, 12)}.part`;
 
 // Hash of each stored file, by name. Versions up to 0.8.0 converted a float32 download in the browser and
 // recorded only the weights hash; what they stored is byte-identical to the published FP16 files.
@@ -76,7 +78,7 @@ async function rankSources(sources, path, log) {
 
 // Download one file into `<name>.part`, resuming from whatever is already there, then verify its hash.
 async function download(d, file, order, onProgress, isCancelled) {
-  const name = local(file), part = name + ".part";
+  const name = local(file), part = partName(file);
   const fh = await d.getFileHandle(part, { create: true });
   const h = await fh.createSyncAccessHandle();
   try {
@@ -89,6 +91,8 @@ async function download(d, file, order, onProgress, isCancelled) {
       const src = order[si % order.length];
       const ac = new AbortController();
       let timer = setTimeout(() => ac.abort(), CONNECT_MS);
+      // A source that cannot serve part of a file (the package itself) is read from the start.
+      if (src.range === false && off > 0) { h.truncate(0); off = 0; }
       const before = off, t0 = performance.now();
       try {
         const res = await fetchRange(src.base + file.path, off, null, ac.signal);
@@ -130,7 +134,7 @@ async function download(d, file, order, onProgress, isCancelled) {
 
 // Remove what this manifest does not use: files of an older model, and downloads an older version left unfinished.
 async function tidy(d, manifest) {
-  const keep = new Set([STATE, ...manifest.files.flatMap((f) => [local(f), local(f) + ".part"])]);
+  const keep = new Set([STATE, ...manifest.files.flatMap((f) => [local(f), partName(f)])]);
   for await (const name of d.keys()) if (!keep.has(name)) await remove(d, name);
 }
 
@@ -154,6 +158,7 @@ export async function loadModel(manifest, { allowDownload, prefer, sources, stat
     await tidy(d, manifest); // free the space first
     try { await navigator.storage.persist?.(); } catch { /* best effort */ }
     const all = sources ?? manifest.sources;
+    if (!all?.length) throw new Error("这个安装包没有写明检测模型的下载地址");
     let order = all;
     const chosen = all.find((s) => s.id === prefer);
     if (chosen) order = [chosen, ...all.filter((s) => s !== chosen)];

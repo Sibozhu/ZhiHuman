@@ -36,7 +36,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
   set("input-hint", `选中文字时只检测所选内容。在 PDF 上会读取整个文件（最多前 ${PDF_MAX_PAGES} 页）。至少需要 ${MIN_TEXT_CHARS} 字才会检测，字数只统计文字和数字。`);
   set("foot-thr", `模型给每个 token 一个 AI 概率,但单个 token 的边界不准,所以这里按句子取平均:平均值达到 ${MODEL.token.toFixed(3)} 记为弱信号(黄色),达到 ${MODEL.strong.toFixed(2)} 记为强信号(红色)。${MODEL.token.toFixed(3)} 是模型自带的阈值,${MODEL.strong.toFixed(2)} 是本扩展自己定的分界。`);
   set("foot-train", MODEL.kind === "laya3"
-    ? `当前模型:${MODEL.name}(中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;模型卡自己说明评测用的知乎数据不是盲测,在其他文体上没有独立验证。「判为 AI」用的是模型卡里的通用阈值 ${MODEL.ai},不是它保存的 ${MODEL.modelAi}(后者在人写文本上的误报率约 8%)。`
+    ? `当前模型:${MODEL.name}(中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;模型卡自己说明评测用的知乎数据不是盲测,在其他文体上没有独立验证。「判为 AI」用的是通用阈值 ${MODEL.ai},不是模型自己保存的 ${Number(MODEL.modelAi).toFixed(3)}。`
     : BILINGUAL
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
@@ -466,7 +466,8 @@ async function analyse({ paragraphs, sections = null, title, source, tabId, key,
   setStatus(`正在检测第 1/${chunks.length} 块…`);
   els.progress.hidden = false; els.progress.value = 0;
   scoring = true;
-  worker.postMessage({ type: "score", job: job.id, chunks, wantTokens: params.has("tokens") });
+  // Subtitles without punctuation are a kind of text the model has a prefix of its own for.
+  worker.postMessage({ type: "score", job: job.id, chunks, wantTokens: params.has("tokens"), textType: video?.unit === "段" ? "zh_subtitle" : undefined });
 }
 
 function beginRun() {

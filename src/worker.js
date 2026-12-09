@@ -5,13 +5,15 @@ import { Tokenizer } from "@huggingface/tokenizers";
 import { scoreSentences, scoreSentencesAt } from "./sentences.js";
 import { WordPiece } from "./wordpiece.js";
 import { loadModel } from "./modelstore.js";
+import { encodeText } from "./encode.js";
+import { textTypeOf } from "./language.js";
 
 const BASE = new URL("./", import.meta.url).href;
 const MODELS = BASE + "models/";
 const HIDDEN = 768;
 const N_GEN = 11;
 
-let tokenizer, cfg, mapping, embHalf, halfToFloat, session, backendInfo, prefixIds, bosId, eosId;
+let tokenizer, cfg, mapping, embHalf, halfToFloat, session, backendInfo, bosId, eosId;
 let selfCheck, kind, wordpiece, externalData = null, stopLoading = false;
 
 const post = (m) => self.postMessage(m);
@@ -48,34 +50,18 @@ function buildHalfTable() {
   return t;
 }
 
-function encode(text) {
-  // Layout produced by the tokenizer: <bos> + prefix tokens + body tokens + <eos>.
-  const maxLen = cfg.max_length;
-  // The JS tokenizer lets a literal "<mask>" swallow the line break before it (and with it the prefix layout); break the literal up.
-  const full = cfg.prefix + text.replaceAll("<mask>", "< mask>");
-  let ids, pieces;
-  if (!full.includes("\u2581")) ({ ids, tokens: pieces } = tokenizer.encode(full));
-  else {
-    // The JS tokenizer ignores Metaspace split:true, so BPE merges across a literal U+2581.
-    // Encode piece by piece on the same word boundaries the Python tokenizer uses.
-    ids = [bosId]; pieces = [""];
-    for (const piece of full.match(/\u2581{2,}|[ \u2581]?[^ \u2581]+|[ \u2581]/g) ?? []) {
-      const e = tokenizer.encode(piece, { add_special_tokens: false });
-      ids.push(...e.ids); pieces.push(...e.tokens);
-    }
-    ids.push(eosId); pieces.push("");
-  }
-  const head = 1 + prefixIds.length;
-  if (ids[0] !== bosId || ids[ids.length - 1] !== eosId || prefixIds.some((p, i) => ids[1 + i] !== p)) {
-    throw new Error("分词结果的前缀布局与预期不符,无法构造池化掩码");
-  }
-  let truncated = false;
-  if (ids.length > maxLen) { ids = [...ids.slice(0, maxLen - 1), eosId]; truncated = true; }
-  const bodyTokens = ids.length - head - 1;
-  if (bodyTokens < 1) throw new Error("文本为空");
-  if (pieces.length < ids.length) throw new Error("分词器没有返回 token 文本");
-  // Token strings of the body only (prefix and special tokens removed), aligned with the per-token output.
-  return { ids, head, bodyTokens, truncated, pieces: pieces.slice(head, head + bodyTokens) };
+// The prefix that tells the model what kind of text follows. A model with one prefix per kind lists them in
+// inference_config.json; the caller may ask for a kind (subtitles), otherwise the text's language decides.
+function textTypeFor(text, asked) {
+  if (!cfg.prefixes) return null;
+  const type = textTypeOf(text) === "en" ? "en" : asked ?? "zh";
+  return cfg.prefixes[type] != null ? type : "zh";
+}
+function encode(text, type) {
+  const enc = (t) => ({ ...encodeText(tokenizer, { bosId, eosId }, t ? cfg.prefixes[t] : cfg.prefix, text, cfg.max_length), textType: t });
+  if (type !== "en") return enc(type);
+  // The English prefix has no separator and can swallow a very short body whole ("A", "TV"): such a text gets the Chinese prefix.
+  try { return enc("en"); } catch (e) { if (!e.emptyBody) throw e; return enc("zh"); }
 }
 
 function softmax(a) {
@@ -117,15 +103,15 @@ async function forwardSeq(sess, ids, head) {
 
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 
-function scoreSeq(text, wantTokens) {
-  const enc = encode(text);
+function scoreSeq(text, wantTokens, asked) {
+  const enc = encode(text, textTypeFor(text, asked)), textType = enc.textType;
   return forwardSeq(session, enc.ids, enc.head).then(({ bin, gen, seg, prop }) => {
     const pAi = softmax(bin)[1];
     const g = mapping ? softmax(gen) : null;
     const top = mapping ? mapping.map((c, i) => ({ key: c.generator_key, p: g[i] })).sort((a, b) => b.p - a.p).slice(0, 3) : null;
     const probs = seg.map(sigmoid);
     let hit = 0; for (const p of probs) if (p >= cfg.token_threshold) hit++;
-    return { pAi, margin: bin[1] - bin[0], top, tokens: enc.ids.length, bodyTokens: enc.bodyTokens, truncated: enc.truncated,
+    return { pAi, margin: bin[1] - bin[0], top, textType, tokens: enc.ids.length, bodyTokens: enc.bodyTokens, truncated: enc.truncated,
       proportion: sigmoid(prop), tokenFrac: hit / probs.length, sentences: scoreSentences(text, enc.pieces, probs, cfg.token_threshold),
       tokenProbs: wantTokens ? Array.from(probs) : undefined };
   });
@@ -182,7 +168,7 @@ async function scoreRbt3(text, wantTokens) {
     sentences: scoreSentencesAt(text, enc.starts, probs, cfg.token_threshold), tokenProbs: wantTokens ? Array.from(probs) : undefined };
 }
 
-const score = (text, wantTokens) => (kind === "rbt3" ? scoreRbt3(text, wantTokens) : scoreSeq(text, wantTokens));
+const score = (text, wantTokens, textType) => (kind === "rbt3" ? scoreRbt3(text, wantTokens) : scoreSeq(text, wantTokens, textType));
 
 async function createSession(bytes, ep) {
   const opts = { executionProviders: [ep], graphOptimizationLevel: "all" };
@@ -201,8 +187,9 @@ async function passesSelfCheck(sess) {
     for (let i = 0; i < seg.length; i++) dSeg = Math.max(dSeg, Math.abs(seg[i] - selfCheck.segmentation_logits[i]));
     return { ok: dBin <= selfCheck.tolerance && dSeg <= selfCheck.tolerance, dBin, dGen: 0, dSeg };
   }
-  const enc = encode(selfCheck.text);
-  if (enc.ids.length !== selfCheck.token_count) throw new Error("自检文本的分词长度与参考不符");
+  const enc = encode(selfCheck.text, cfg.prefixes ? selfCheck.text_type ?? "zh" : null);
+  const prefixIds = selfCheck.prefix_token_ids ?? [];
+  if (enc.ids.length !== selfCheck.token_count || enc.head !== 1 + prefixIds.length || prefixIds.some((x, i) => enc.ids[1 + i] !== x)) throw new Error("自检文本的分词结果与参考不符");
   const { bin, gen, seg, prop } = await forwardSeq(sess, enc.ids, enc.head);
   const dBin = Math.max(...bin.map((x, i) => Math.abs(x - selfCheck.binary_logits[i])));
   const dGen = mapping ? Math.max(...gen.map((x, i) => Math.abs(x - selfCheck.generator_logits[i]))) : 0;
@@ -229,14 +216,16 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }
   } else if (kind === "laya3") {
     // Weights are not in the package: taken from the browser's private storage, downloaded on first use.
     const manifest = await fetchJson("model_manifest.json");
+    // A source inside the package is given relative to it.
+    manifest.sources = manifest.sources.map((src) => ({ ...src, base: new URL(src.base, BASE).href }));
     stopLoading = false;
     const load = () => loadModel(manifest, { allowDownload, prefer, sources: testSources, status: (s) => post({ type: "status", ...s }), isCancelled: () => stopLoading });
     // A hosted detector can be open in multiple tabs that share the same model cache.
     const files = navigator.locks ? await navigator.locks.request("zhihuman-model", load) : await load();
     tokenizer = new Tokenizer(files.tokenizerJson, files.tokenizerConfig); mapping = null;
-    const pre = tokenizer.encode(cfg.prefix).ids;
+    const pre = tokenizer.encode("").ids;
     if (pre.length !== 2) throw new Error("分词器对空文本的编码与预期不符");
-    bosId = pre[0]; eosId = pre[1]; prefixIds = [];
+    bosId = pre[0]; eosId = pre[1];
     if (files.emb.byteLength !== manifest.embeddings.bytes) throw new Error("词表向量文件大小不正确");
     embHalf = new Uint16Array(files.emb.buffer, files.emb.byteOffset, files.emb.byteLength / 2);
     halfToFloat = buildHalfTable();
@@ -247,10 +236,7 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }
     mapping = (await fetchJson("generator_mapping.json")).classes;
     tokenizer = new Tokenizer(tj, tc);
     const pre = tokenizer.encode(cfg.prefix).ids;
-    bosId = pre[0]; eosId = pre[pre.length - 1]; prefixIds = pre.slice(1, -1);
-    if (prefixIds.length !== selfCheck.prefix_token_ids.length || prefixIds.some((x, i) => x !== selfCheck.prefix_token_ids[i])) {
-      throw new Error("分词器对固定前缀的编码与参考不符");
-    }
+    bosId = pre[0]; eosId = pre[pre.length - 1];
     const emb = await fetchBytes("token_embeddings_fp16.bin", (f) => post({ type: "status", stage: "embeddings", progress: f, text: "读取词表向量…" }));
     if (emb.byteLength % (HIDDEN * 2) !== 0) throw new Error("词表向量文件大小不正确");
     embHalf = new Uint16Array(emb.buffer, emb.byteOffset, emb.byteLength / 2);
@@ -315,7 +301,7 @@ self.onmessage = (ev) => {
           await new Promise((r) => setTimeout(r, 0));
           if (cancelled.has(msg.job)) { cancelled.delete(msg.job); post({ type: "cancelled", job: msg.job }); return; }
           const t = performance.now();
-          const r = await score(msg.chunks[i], msg.wantTokens === true);
+          const r = await score(msg.chunks[i], msg.wantTokens === true, msg.textType);
           post({ type: "chunk", job: msg.job, index: i, result: r, ms: Math.round(performance.now() - t) });
         }
         post({ type: "done", job: msg.job });
