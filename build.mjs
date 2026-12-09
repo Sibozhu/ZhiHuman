@@ -66,6 +66,7 @@ if (process.env.MODEL_FILES) {
     try { linkSync(`${process.env.MODEL_FILES}/${f.path}`, `${OUT}/models/files/${f.path}`); } catch { copyFileSync(`${process.env.MODEL_FILES}/${f.path}`, `${OUT}/models/files/${f.path}`); }
   }
   manifest.sources = [{ id: "package", name: "安装包", base: "models/files/", range: false }];
+  delete manifest.assemble; // the finished files are in the package: nothing is made from a checkpoint
   writeFileSync(`${OUT}/models/model_manifest.json`, JSON.stringify(manifest));
   const mf = JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"));
   mf.version_name = `${mf.version} (${manifest.model}, model in package)`;
