@@ -22,7 +22,7 @@ const SITE = process.env.SITE_URL || "https://sibozhu.github.io/ZhiHuman/", REPO
 const entries = loadEntries(), problems = validateAll(entries);
 if (problems.length) throw new Error(`allowlist: ${problems.map((p) => `${p.file}: ${p.message}`).join("; ")}`);
 const allowlist = buildIndex(entries);
-const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
+const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
 if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
   // Firefox runs the background as a classic event page, and the model host lives in it.
@@ -56,5 +56,20 @@ for (const f of ["ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "o
 for (const f of readdirSync(src)) {
   // Hard-link large files so the build does not duplicate them on disk.
   if (statSync(`${src}/${f}`).size > 50e6) linkSync(`${src}/${f}`, `${OUT}/models/${f}`); else copyFileSync(`${src}/${f}`, `${OUT}/models/${f}`);
+}
+// MODEL_FILES=<dir>: a build that carries the model files itself (the files/ directory scripts/build_web_model.py
+// writes), for trying a model before its files are published. "Downloading" the model then copies it out of the package.
+if (process.env.MODEL_FILES) {
+  const manifest = JSON.parse(readFileSync(`${OUT}/models/model_manifest.json`, "utf8"));
+  for (const f of manifest.files) {
+    mkdirSync(`${OUT}/models/files/${f.path}`.replace(/\/[^/]*$/, ""), { recursive: true });
+    try { linkSync(`${process.env.MODEL_FILES}/${f.path}`, `${OUT}/models/files/${f.path}`); } catch { copyFileSync(`${process.env.MODEL_FILES}/${f.path}`, `${OUT}/models/files/${f.path}`); }
+  }
+  manifest.sources = [{ id: "package", name: "安装包", base: "models/files/", range: false }];
+  delete manifest.assemble; // the finished files are in the package: nothing is made from a checkpoint
+  writeFileSync(`${OUT}/models/model_manifest.json`, JSON.stringify(manifest));
+  const mf = JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"));
+  mf.version_name = `${mf.version} (${manifest.model}, model in package)`;
+  writeFileSync(`${OUT}/manifest.json`, JSON.stringify(mf, null, 2));
 }
 console.log("built", OUT, "browser", BROWSER, "model", MODEL);

@@ -1,11 +1,16 @@
 {
  "kind": "laya3",
- "name": "laya-multilingual-zh-ai-detector",
+ "name": "laya-multilingual-zh-ai-detector-023",
  "prefix": "",
+ "prefixes": {
+  "zh": "判断下面 中文文本 是否由AI编写:\n",
+  "zh_subtitle": "判断下面 中文字幕 是否由AI编写:\n",
+  "en": "Determine whether the following English text was written by AI"
+ },
  "max_length": 2048,
  "graph_fp16": "encoder_graph_fp16.onnx",
  "ai_threshold": 0.5,
- "model_ai_threshold": 0.05,
- "token_threshold": 0.45,
+ "model_ai_threshold": 0.07751765847206116,
+ "token_threshold": 0.4,
  "strong_threshold": 0.8
 }
