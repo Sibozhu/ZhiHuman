@@ -20,7 +20,7 @@ const CLOSE_MS = testMs("test-close-ms", 60e3);        // nothing connected for 
 let worker = null, gen = 0, phase = "none", readyMsg = null, lastStatus = null, initParams = null;
 let whenReady = null, settle = null;
 let thresholds = null, fallback = null, lastUse = Date.now();
-let modelOk = !REMOTE;
+let modelOk = !REMOTE, modelUpdate = false; // modelUpdate: an older model is stored and this version needs a newer one
 const panels = new Map(); // port -> id
 const jobs = new Map();   // host job id -> { port, job }
 const stats = new Map();  // tab id -> counts from that zhihu page
@@ -99,7 +99,7 @@ function onWorker(m) {
 async function refreshModel() {
   if (!REMOTE) return;
   let ok = false;
-  try { ok = (await modelStatus(await (await fetch(new URL("models/model_manifest.json", location.href))).json())).ready; } catch { ok = false; }
+  try { const st = await modelStatus(await (await fetch(new URL("models/model_manifest.json", location.href))).json()); ok = st.ready; modelUpdate = !ok && st.update; } catch { ok = false; }
   modelOk = ok;
   if (!ok && phase === "ready") reset("检测模型已删除");
   feed.setEnabled(); biliFeed.setEnabled();
@@ -109,7 +109,7 @@ async function refreshModel() {
 const feedOn = () => flag("feed", true), bgOn = () => flag("feed-bg", true);
 const disabledReason = () => (!modelOk ? "model" : !feedOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
 const TIPS = {
-  model: "还没有下载检测模型。在人乎的侧边栏里下载后,这里会自动检测。",
+  get model() { return modelUpdate ? "这个版本更新了检测模型,需要重新下载。在人乎的侧边栏里点「更新模型」,下载完成后这里会继续检测。" : "还没有下载检测模型。在人乎的侧边栏里下载后,这里会自动检测。"; },
   off: "「知乎卡片自动检测」已在人乎的侧边栏里关闭。",
   panel: "已设为只在侧边栏打开时检测。打开人乎的侧边栏后继续。",
 };
@@ -128,7 +128,7 @@ const feed = initFeed({
 // Off until the reader turns it on in the side panel, which is also when the content script is registered.
 const biliOn = () => flag("bili-feed", false);
 const biliReason = () => (!modelOk ? "model" : !biliOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
-const BILI_TIPS = { ...TIPS, off: "「B站视频封面上的检测标记」已在人乎的侧边栏里关闭。" };
+const BILI_TIPS = { get model() { return TIPS.model; }, panel: TIPS.panel, off: "「B站视频封面上的检测标记」已在人乎的侧边栏里关闭。" };
 const BILI_KNOWN = "bili-known", BILI_PAUSE = "bili-pause";
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or unavailable */ } };

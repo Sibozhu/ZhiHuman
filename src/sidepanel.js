@@ -1000,8 +1000,30 @@ async function reconcileBili() {
     return true;
   } catch { return biliInPlace(); }
 }
-if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) $("bili-row").remove();
+// The badges are not switched on for anyone: that would need access to bilibili.com for every installation. A
+// reader who has a Bilibili page in front of them is asked once instead, and one click switches them on.
+const biliOffer = $("bili-offer");
+async function offerBili() {
+  if (!biliOffer || !biliEl?.isConnected) return;
+  let show = false;
+  try {
+    const asked = localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0";
+    if (!asked && !biliEl.checked) {
+      // The address is readable only where this extension has been let in (the toolbar icon was clicked there).
+      const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
+      show = /^https:\/\/([\w-]+\.)?bilibili\.com\//.test(tab?.url ?? "");
+    }
+  } catch { show = false; }
+  biliOffer.hidden = !show;
+}
+if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) { $("bili-row").remove(); biliOffer?.remove(); }
 else if (biliEl) {
+  $("btn-bili-on").addEventListener("click", () => { biliOffer.hidden = true; biliEl.click(); }); // the switch's own handler asks for the permission, inside this click
+  $("btn-bili-no").addEventListener("click", () => { biliOffer.hidden = true; try { localStorage.setItem("bili-offer", "0"); } catch { /* storage unavailable */ } });
+  ext.runtime?.onMessage?.addListener((m) => { if (m?.type === "action-clicked") setTimeout(offerBili, 300); });
+  ext.tabs?.onActivated?.addListener(() => { offerBili(); });
+  ext.tabs?.onUpdated?.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === "complete")) offerBili(); });
+  offerBili();
   reconcileBili().then((on) => { biliEl.checked = on; });
   ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; }); });
   biliEl.addEventListener("change", async () => {
@@ -1012,7 +1034,7 @@ else if (biliEl) {
       if (want && !(await ext.permissions.request(BILI))) { biliEl.checked = false; return; }
       await setBili(want);
     } catch (e) { biliEl.checked = false; await setBili(false).catch(() => {}); $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
-    finally { biliEl.disabled = false; }
+    finally { biliEl.disabled = false; offerBili(); }
   });
 }
 els.feedBg?.addEventListener("change", () => {
