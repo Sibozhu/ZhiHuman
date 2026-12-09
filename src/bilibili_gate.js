@@ -1,0 +1,66 @@
+// One gate for every Bilibili page that is open: the cover badges of all tabs together read one video at a time,
+// a gap apart, and when Bilibili turns one page away all of them stop. It lives in the model host, which every page
+// is connected to. A page asks for a slot before it reads a video and reports back what happened.
+//   page -> { type: "slot", id }                         answered by { type: "gate", id, go: true } or { ..., paused: { until, why, kind } }
+//   page -> { type: "slot-done", refused?, kind?, unused? }   kind: "refused" (Bilibili said so) or "errors" (several failures in a row)
+//   page -> { type: "gate-resume" }                      the reader clicked a paused badge
+//   all  <- { type: "gate-paused", until, why, kind } / { type: "gate-resumed" }
+export function makeGate({ gapMs = 2500, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now() } = {}) {
+  const ports = new Set(), waiters = [];
+  let holder = null, lastDone = -Infinity, timer = null;
+  let { until = 0, why = null, kind = null, next = pauseMs } = load() ?? {};
+  const tell = (port, m) => { try { port.postMessage(m); } catch { /* page gone */ } };
+  const pause = () => (now() < until ? { until, why, kind } : null);
+  const persist = () => save({ until, why, kind, next });
+
+  function release(used) {
+    if (!holder) return;
+    clearTimeout(holder.timer); holder = null;
+    if (used) lastDone = now();
+    grant();
+  }
+  function grant() {
+    clearTimeout(timer); timer = null;
+    if (holder || !waiters.length) return;
+    const p = pause();
+    if (p) { for (const w of waiters.splice(0)) tell(w.port, { type: "gate", id: w.id, paused: p }); return; }
+    const wait = lastDone + gapMs - now();
+    if (wait > 0) { timer = setTimeout(grant, wait); return; }
+    const w = waiters.shift();
+    // A page that never reports back (closed mid-read, crashed) gives the slot up after a while.
+    holder = { port: w.port, timer: setTimeout(() => release(true), holdMs) };
+    tell(w.port, { type: "gate", id: w.id, go: true });
+  }
+
+  return {
+    attach(port) { ports.add(port); },
+    hello: () => ({ pause: pause() }),
+    disconnect(port) {
+      ports.delete(port);
+      for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i].port === port) waiters.splice(i, 1);
+      if (holder?.port === port) release(true);
+    },
+    // True when the message was for the gate.
+    message(port, m) {
+      if (m?.type === "slot") { waiters.push({ port, id: m.id }); grant(); return true; }
+      if (m?.type === "slot-done") {
+        if (holder?.port !== port) return true;
+        if (typeof m.refused === "string") {
+          until = now() + next; why = m.refused.slice(0, 80); kind = m.kind === "errors" ? "errors" : "refused"; next = Math.min(pauseMaxMs, next * 2);
+          persist();
+          for (const p of ports) tell(p, { type: "gate-paused", until, why, kind });
+        } else if (!m.unused && next !== pauseMs) { next = pauseMs; persist(); }
+        release(!m.unused);
+        return true;
+      }
+      if (m?.type === "gate-resume") {
+        until = 0; why = kind = null; persist();
+        for (const p of ports) tell(p, { type: "gate-resumed" });
+        grant();
+        return true;
+      }
+      return false;
+    },
+    get state() { return { paused: pause(), waiting: waiters.length, held: Boolean(holder), next }; },
+  };
+}
