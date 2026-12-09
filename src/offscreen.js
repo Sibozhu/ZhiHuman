@@ -37,7 +37,7 @@ function reset(message, except = null) {
   s?.reject(new Error(message ?? "推理线程已重置"));
   broadcast({ t: "gone", gen: old, message }, except);
   setPhase("none");
-  feed.onWorkerReset();
+  feed.onWorkerReset(); biliFeed.onWorkerReset();
 }
 
 // After a backend failure at run time: first leave the float16 graph, then leave the GPU.
@@ -71,7 +71,7 @@ function onWorker(m) {
     readyMsg = m; thresholds = { ai: m.aiThreshold, token: m.tokenThreshold, strong: m.strongThreshold }; modelOk = true;
     broadcast({ t: "w", gen, m }); setPhase("ready");
     settle?.resolve(); settle = null;
-    feed.setEnabled();
+    feed.setEnabled(); biliFeed.setEnabled();
     return;
   }
   if (m.type === "error" && m.phase === "init") {
@@ -79,11 +79,11 @@ function onWorker(m) {
     const s = settle; settle = null;
     worker.terminate(); worker = null; whenReady = null; initParams = null; setPhase("none");
     s?.reject(Object.assign(new Error(m.message), { code: m.code }));
-    feed.onWorkerReset();
+    feed.onWorkerReset(); biliFeed.onWorkerReset();
     refreshModel();
     return;
   }
-  if (feed.onWorkerMessage(m)) {
+  if (feed.onWorkerMessage(m) || biliFeed.onWorkerMessage(m)) {
     // A badge job hit a backend failure: reload the model, on the CPU if the GPU was in use.
     if (m.type === "error" && m.fatal) { stepDown(); reset("推理后端出错,已重新加载"); }
     return;
@@ -101,7 +101,7 @@ async function refreshModel() {
   try { ok = (await modelStatus(await (await fetch(new URL("models/model_manifest.json", location.href))).json())).ready; } catch { ok = false; }
   modelOk = ok;
   if (!ok && phase === "ready") reset("检测模型已删除");
-  feed.setEnabled();
+  feed.setEnabled(); biliFeed.setEnabled();
 }
 
 // ---- zhihu badges ----
@@ -121,6 +121,28 @@ const feed = initFeed({
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
   onStats: (tabId, s) => { if (tabId == null) return; if (s) stats.set(tabId, s); else stats.delete(tabId); broadcast({ t: "stats", tabId, stats: s }); },
+});
+
+// ---- Bilibili cover badges ----
+// Off until the reader turns it on in the side panel, which is also when the content script is registered.
+const biliOn = () => flag("bili-feed", false);
+const biliReason = () => (!modelOk ? "model" : !biliOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
+const BILI_TIPS = { ...TIPS, off: "「B站视频封面上的检测标记」已在人乎的侧边栏里关闭。" };
+const BILI_KNOWN = "bili-known";
+const biliFeed = initFeed({
+  name: "bili-feed", jobPrefix: "bili:", tabsUrl: "https://www.bilibili.com/*",
+  allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
+  remember: {
+    load: () => { try { return JSON.parse(localStorage.getItem(BILI_KNOWN) ?? "{}"); } catch { return {}; } },
+    save: (all) => { try { localStorage.setItem(BILI_KNOWN, JSON.stringify(all)); } catch { /* storage full or unavailable */ } },
+    ttlMs: 14 * 86400e3, statusTtlMs: 86400e3, max: 400,
+  },
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
+  isEnabled: () => biliReason() == null, disabledReason: biliReason, disabledTip: () => BILI_TIPS[biliReason()] ?? null,
+  ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
+  postToWorker: (m) => worker?.postMessage(m),
+  chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
+  thresholds: () => thresholds ?? {},
 });
 
 // ---- side panels ----
@@ -146,7 +168,7 @@ ext.runtime.onConnect.addListener((port) => {
       else if (w.type === "stop-loading") worker.postMessage(w);
     }
     else if (m.t === "terminate") { if (worker && m.gen === gen) reset("侧边栏重置了模型", port); }
-    else if (m.t === "settings") feed.setEnabled();
+    else if (m.t === "settings") { feed.setEnabled(); biliFeed.setEnabled(); }
     else if (m.t === "model-changed") refreshModel();
   });
   port.onDisconnect.addListener(() => {
@@ -155,9 +177,9 @@ ext.runtime.onConnect.addListener((port) => {
     for (const [job, owner] of jobs) if (owner.port === port) { worker?.postMessage({ type: "cancel", job }); jobs.delete(job); }
     // A download nobody is watching is paused; what was downloaded is kept.
     if (!panels.size && phase === "init" && initParams?.allowDownload) reset("侧边栏已关闭,下载暂停");
-    feed.setEnabled();
+    feed.setEnabled(); biliFeed.setEnabled();
   });
-  feed.setEnabled();
+  feed.setEnabled(); biliFeed.setEnabled();
 });
 
 // ---- lifetime ----
@@ -168,10 +190,10 @@ ext.runtime.onConnect.addListener((port) => {
 const OWN_PAGE = !__FIREFOX__;
 setInterval(() => {
   const idle = Date.now() - lastUse;
-  if (worker && phase === "ready" && !panels.size && !feed.pending && idle > UNLOAD_MS) reset("长时间没有检测,已释放模型占用的内存");
-  if (OWN_PAGE && !worker && !panels.size && !feed.ports && idle > CLOSE_MS) window.close();
+  if (worker && phase === "ready" && !panels.size && !feed.pending && !biliFeed.pending && idle > UNLOAD_MS) reset("长时间没有检测,已释放模型占用的内存");
+  if (OWN_PAGE && !worker && !panels.size && !feed.ports && !biliFeed.ports && idle > CLOSE_MS) window.close();
 }, Math.min(30e3, CLOSE_MS));
-if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feed.ports) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
+if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feed.ports || biliFeed.ports) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
 
 loadAllowlist();
 refreshModel();

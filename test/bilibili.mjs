@@ -188,6 +188,17 @@ function bilibili(url, { login, seen = [] }) {
   r = await readBilibiliSubtitles("https://www.bilibili.com/video/BV1aa411c7Ai/", async () => { throw new Error("HTTP 412"); });
   assert.equal(subtitleProblem(r), "读取 B站字幕失败:HTTP 412");
   ok("the reader: AI and uploaded tracks, av addresses, the part asked for, logged out, no subtitles, machine translations, other languages, errors");
+  // Reading many videos (the cover badges): the signing keys are asked for once, and a refusal carries its code.
+  const asked = [], shared = {};
+  const counting = async (url) => { asked.push(new URL(url.startsWith("//") ? `https:${url}` : url).pathname); return bilibili(url.startsWith("//") ? `https:${url}` : url, { login: true }); };
+  for (const bvid of ["BV1aa411c7Ai", "BV1bb411c7Up", "BV1aa411c7Ai"]) assert.equal((await readBilibiliSubtitles(`https://www.bilibili.com/video/${bvid}/`, counting, shared)).status, "ok");
+  assert.equal(asked.filter((x) => x === "/x/web-interface/nav").length, 1);
+  assert.equal(asked.filter((x) => x === "/x/web-interface/view").length, 3);
+  r = await readBilibiliSubtitles("https://www.bilibili.com/video/BV1aa411c7Ai/", async () => ({ code: -412, message: "请求被拦截" }), {});
+  assert.deepEqual([r.status, r.code, r.message], ["error", -412, "请求被拦截"]);
+  r = await readBilibiliSubtitles("https://www.bilibili.com/video/BV1aa411c7Ai/", async () => { throw Object.assign(new Error("HTTP 412"), { httpStatus: 412 }); }, {});
+  assert.deepEqual([r.status, r.code], ["error", 412]);
+  ok("read after read, the signing keys are asked for once in ten minutes; a refusal by Bilibili carries its code");
 }
 
 // ---- the side panel on a video page ----------------------------------------------------------------------------
