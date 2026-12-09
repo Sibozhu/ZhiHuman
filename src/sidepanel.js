@@ -929,7 +929,8 @@ if (REMOTE) {
     showModel(MODEL_PROMPT); setStatus("已删除下载的模型。");
   });
   fetch(new URL("./models/model_manifest.json", import.meta.url)).then((r) => r.json()).then(modelStatus).then((st) => {
-    if (st.ready) { modelReady = true; mEls.del.hidden = false; }
+    // Nothing left to download: the model is used as it is, or (bytes 0) first finished on this machine when it loads.
+    if (st.ready || st.bytes === 0) { modelReady = true; mEls.del.hidden = false; }
     else if (st.update) { mEls.go.textContent = "更新模型"; mEls.del.hidden = false; showModel(updatePrompt(st.bytes)); }
     else showModel(MODEL_PROMPT);
   }).catch(() => showModel(MODEL_PROMPT));
