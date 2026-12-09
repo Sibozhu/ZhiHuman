@@ -1,0 +1,338 @@
+// Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
+// home page, rankings, the recommendations next to a video) and beside the title of a video page.
+//
+// A badge needs the video's subtitles, and each video costs three requests to Bilibili made as the reader (video
+// details, the subtitle list, the subtitle file). A home page shows dozens of videos, so this reads slowly and
+// stops at the first sign that Bilibili objects:
+//   - only videos whose cover stayed in view for a moment are read, the newest in view first, and only while the
+//     tab is the one being looked at;
+//   - every read needs a slot from the model host (bilibili_gate.js), which hands out one at a time, a gap apart,
+//     to all open Bilibili tabs together;
+//   - what the host already knows (a result, or "no subtitles") is asked first and costs no request;
+//   - an answer that says "too many requests" or "blocked" pauses every tab, longer each time;
+//   - PAGE_MAX videos per page load, after which the reader has to ask for more by clicking a badge.
+// Only the beginning of the subtitles is scored (MAX_CHARS), as for zhihu cards.
+import { readBilibiliSubtitles } from "./bilibili.js";
+import { paragraphsFromCues } from "./subtitles.js";
+
+export const LIMITS = { SETTLE_MS: 800, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3 };
+// Bilibili's "you are being rate limited or blocked" answers: API codes, and the HTTP statuses of its gateway.
+const TURNED_AWAY = new Set([-412, -352, -509, -799, -401, 412, 429]);
+const GONE = new Set([-404, -403, 62002, 62004, 62012]); // the video was deleted or is not public
+const BV = /\/video\/(BV[0-9A-Za-z]{10})/;
+const BADGE = "zhb-badge";
+const NOTHING = { none: ["无字幕", "这个视频没有字幕(既没有上传的字幕,也没有 B站 AI 字幕),无法检测。"],
+  translated: ["译文", "这个视频说的不是中文,中文字幕是 B站机器翻译的,不检测。"],
+  foreign: ["外语", "这个视频只有外语字幕。人乎目前只检测中文。"],
+  gone: ["失效", "这个视频已经不存在或不公开。"] };
+
+const bvidOf = (href) => BV.exec(href ?? "")?.[1] ?? null;
+
+// The first paragraphs of the subtitles, up to `max` characters.
+export function clipParagraphs(cues, max = LIMITS.MAX_CHARS) {
+  const all = paragraphsFromCues(cues), out = [];
+  let used = 0;
+  for (const p of all) { if (used >= max) break; out.push(p.text); used += p.text.length; }
+  const text = all.map((p) => p.text).join("");
+  return { paragraphs: out, used, total: text.length, punctuated: (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100 };
+}
+
+// `connect()` returns a port to the model host (or null), `wake()` starts the host. The rest can be replaced in tests.
+export function startBilibiliFeed(connect, { wake = async () => true, read = readBilibiliSubtitles, limits = LIMITS, doc = document, now = () => Date.now() } = {}) {
+  const L = { ...LIMITS, ...limits };
+  const videos = new Map();   // bvid -> { state, badges: Set, label, tip, level }
+  const queue = [];           // bvids waiting to be read, the most recently seen last (read first)
+  const shared = {};          // request-signing keys, kept between videos
+  const waiting = new Map();  // bvid -> resolve, for the host's answer to a score request
+  const slots = new Map();    // id -> resolve, for the host's answer to a request for a slot
+  let port = null, connecting = null, enabled = true, disabledTip = null, stopped = false, busy = false;
+  let readCount = 0, errorsInARow = 0, slotSeq = 0;
+  let gate = null, gateTimer = null; // { until, why, kind }: every tab is paused
+  let pageCap = false, needLogin = false;
+
+  // ---- badge ----
+  function paint(v) {
+    for (const b of v.badges) {
+      b.dataset.state = v.state; b.dataset.level = v.level ?? "";
+      if (b.textContent !== v.label) b.textContent = v.label;
+      b.title = v.tip ?? "";
+    }
+  }
+  function set(bvid, state, label, tip, extra = {}) {
+    const v = videos.get(bvid); if (!v) return;
+    Object.assign(v, { state, label, tip, level: null, ...extra });
+    paint(v);
+  }
+  const SCOPE = "只看字幕文字:照着 AI 写的稿子念的视频更可能有 AI 信号,即兴说话一般不会。";
+  function showResult(bvid, r, used) {
+    const head = r.level === "ai" ? "字幕整体被模型判为 AI 写的。" : r.level === "some" ? "字幕里有一部分出现 AI 信号。" : "字幕里没有明显的 AI 信号。";
+    set(bvid, "done", `${r.level === "ai" ? "AI " : ""}${r.pct}%`,
+      `${head}\n字幕开头${used ? `约 ${used} 字` : ""}中,${r.pct}% 的文字出现 AI 信号(${r.sents} 段/句里 ${r.flagged} 个)。\n${SCOPE}\n有 AI 信号不等于确定是 AI 写的。点开视频后在人乎侧边栏可以看逐段结果。`, { level: r.level });
+  }
+  const idle = (bvid) => set(bvid, "idle", "…", "还没有检测。停留在视野里的视频会依次读取字幕并检测。");
+  const hold = (bvid) => set(bvid, "hold", "未开启", disabledTip ?? "检测没有开启。");
+  const backToIdle = (list) => { for (const bvid of list) if (["queued", "asked"].includes(videos.get(bvid)?.state)) idle(bvid); };
+
+  // ---- pauses ----
+  const gated = () => gate != null && now() < gate.until;
+  const paused = () => needLogin || pageCap || gated();
+  function showPause() {
+    const again = "点「已暂停」的标记可以提前重试。";
+    const mins = gate ? Math.max(1, Math.ceil((gate.until - now()) / 60e3)) : 0;
+    const tip = needLogin ? "B站只向已登录的用户提供字幕。登录 B站后点这个标记重试。"
+      : gated() ? (gate.kind === "errors" ? `连续多次读取字幕失败(可能是网络问题),已暂停约 ${mins} 分钟。${again}` : `B站拒绝了读取字幕的请求(${gate.why}),所有 B站页面已暂停约 ${mins} 分钟,避免影响你的账号。${again}`)
+      : `这个页面已经读取了 ${readCount} 个视频的字幕,先停在这里。点「已暂停」的标记继续。`;
+    for (const [bvid, v] of videos) if (["idle", "queued", "asked", "paused"].includes(v.state)) set(bvid, "paused", needLogin ? "需登录" : "已暂停", tip);
+    queue.length = 0;
+  }
+  function unpause() {
+    if (paused()) { showPause(); return; }
+    for (const [bvid, v] of videos) if (v.state === "paused") { idle(bvid); consider(bvid); }
+    pump();
+  }
+  function setGate(g) {
+    clearTimeout(gateTimer); gate = g && now() < g.until ? g : null;
+    if (gate) { showPause(); gateTimer = setTimeout(() => { gate = null; unpause(); }, gate.until - now() + 50); }
+    else unpause();
+  }
+  // The reader clicked a paused badge.
+  function resume() {
+    if (needLogin) needLogin = false;
+    if (pageCap) { pageCap = false; readCount = 0; }
+    if (gated()) { post({ type: "gate-resume" }); return; } // the host tells every tab, this one included
+    unpause();
+  }
+
+  // ---- host ----
+  function dropped() {
+    for (const [, done] of waiting) done({ type: "error", message: "与模型的连接断开了" });
+    for (const [, done] of slots) done({});
+    waiting.clear(); slots.clear();
+    backToIdle([...videos.keys()]); queue.length = 0;
+  }
+  async function open() {
+    if (stopped) return null;
+    if (port) return port;
+    connecting ??= (async () => {
+      try { await wake(); } catch { return null; }
+      const p = stopped ? null : connect(); if (!p) return null;
+      p.onMessage.addListener((m) => { if (port === p && !stopped) onHost(m); });
+      p.onDisconnect.addListener(() => { if (port === p) { port = null; dropped(); } });
+      port = p; return p;
+    })().finally(() => { connecting = null; });
+    return connecting;
+  }
+  async function post(m) { const p = await open(); if (!p) return false; try { p.postMessage(m); return true; } catch { port = null; dropped(); return false; } }
+  function onHost(m) {
+    if (m?.type === "hello" || m?.type === "enabled") {
+      enabled = m.enabled !== false; disabledTip = m.tip ?? null;
+      if (m.type === "hello") setGate(m.pause ?? null);
+      if (enabled) { for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } pump(); }
+      else {
+        // Whatever was waiting on the host is over: it dropped its queue.
+        for (const [, done] of waiting) done({ type: "hold" });
+        waiting.clear(); queue.length = 0;
+        for (const [bvid, v] of videos) if (["idle", "queued", "asked", "hold", "scoring", "running"].includes(v.state)) hold(bvid);
+      }
+      return;
+    }
+    if (m?.type === "gate") { slots.get(m.id)?.(m); slots.delete(m.id); return; }
+    if (m?.type === "gate-paused") { setGate({ until: m.until, why: m.why, kind: m.kind }); return; }
+    if (m?.type === "gate-resumed") { setGate(null); return; }
+    const bvid = typeof m?.key === "string" && m.key.startsWith("bili:") ? m.key.slice(5) : null;
+    if (!bvid) return;
+    const finish = () => { waiting.get(bvid)?.(m); waiting.delete(bvid); };
+    if (m.type === "known") {
+      if (m.result) showResult(bvid, m.result, m.used);
+      else if (NOTHING[m.status]) set(bvid, "skip", ...NOTHING[m.status]);
+      else if (m.status === "skip" && m.label) set(bvid, "skip", m.label, m.tip ?? "");
+      else if (m.status === "verified") set(bvid, "verified", "已核验", m.tip ?? "");
+      else enqueue(bvid);
+    } else if (m.type === "unknown") enqueue(bvid);
+    else if (m.type === "hold") { hold(bvid); finish(); }
+    else if (m.type === "running") { if (videos.get(bvid)?.state === "scoring") set(bvid, "running", "检测中", "正在检测字幕…"); }
+    else if (m.type === "allow" && m.mode === "verified") finish();
+    else if (["result", "skip", "error"].includes(m.type)) finish();
+  }
+
+  // ---- reading, one video at a time ----
+  const visible = () => doc.visibilityState !== "hidden";
+  const inView = (v) => [...v.badges].some((b) => b.isConnected && b.dataset.seen === "1");
+  function enqueue(bvid) {
+    const v = videos.get(bvid); if (!v || v.state !== "asked") return;
+    if (paused()) { showPause(); return; }
+    set(bvid, "queued", "排队", "排队读取字幕。为了不打扰 B站,每几秒只读取一个视频。");
+    queue.push(bvid); pump();
+  }
+  // A video whose cover is in view and that nothing is known about yet: ask the host first.
+  function consider(bvid) {
+    const v = videos.get(bvid);
+    if (stopped || !v || v.state !== "idle" || !inView(v) || !visible()) return;
+    if (!enabled) { hold(bvid); return; }
+    if (paused()) { showPause(); return; }
+    v.state = "asked";
+    post({ type: "peek", keys: [`bili:${bvid}`] }).then((ok) => { if (!ok && v.state === "asked") v.state = "idle"; });
+  }
+  const slot = () => new Promise((done) => {
+    const id = ++slotSeq; slots.set(id, done);
+    post({ type: "slot", id }).then((ok) => { if (!ok && slots.delete(id)) done({}); });
+  });
+  const going = () => !stopped && enabled && !paused() && visible();
+  async function pump() {
+    if (busy || stopped) return;
+    busy = true;
+    try {
+      while (queue.length && going()) {
+        const bvid = queue.pop(), v = videos.get(bvid);
+        if (!v || v.state !== "queued") continue;
+        // Scrolled past before its turn: not read. It is considered again when it comes back into view.
+        if (!inView(v)) { idle(bvid); continue; }
+        if (readCount >= L.PAGE_MAX) { pageCap = true; showPause(); break; }
+        const g = await slot();
+        if (stopped) return;
+        if (!g.go) { if (g.paused) setGate(g.paused); else { backToIdle([bvid, ...queue]); queue.length = 0; } break; }
+        // The wait for the slot can take a while: look again before spending requests.
+        if (videos.get(bvid) !== v || v.state !== "queued" || !inView(v) || !going()) {
+          post({ type: "slot-done", unused: true });
+          if (videos.get(bvid) === v && v.state === "queued") idle(bvid);
+          continue;
+        }
+        set(bvid, "reading", "读取中", "正在读取这个视频的字幕…");
+        readCount++;
+        const url = `https://www.bilibili.com/video/${bvid}/`;
+        const r = await read(url, undefined, shared);
+        if (stopped) return;
+        const refused = r.status === "error" && TURNED_AWAY.has(Number(r.code ?? NaN));
+        const gone = r.status === "error" && GONE.has(Number(r.code ?? NaN));
+        errorsInARow = r.status === "error" && !gone ? errorsInARow + 1 : 0;
+        const tooMany = !refused && errorsInARow >= L.ERRORS_IN_A_ROW;
+        post({ type: "slot-done", ...(refused ? { refused: r.message || `代码 ${r.code}`, kind: "refused" } : tooMany ? { refused: "连续多次失败", kind: "errors" } : {}) });
+        if (r.status === "login") { needLogin = true; idle(bvid); showPause(); break; }
+        if (r.status === "error" && !gone) {
+          set(bvid, "error", "失败", `读取字幕失败:${r.message}。点标记重试。`);
+          if (refused || tooMany) { errorsInARow = 0; break; } // the host pauses every tab, this one included
+          continue;
+        }
+        const nothing = gone ? "gone" : NOTHING[r.status] ? r.status : null;
+        if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", key: `bili:${bvid}`, status: nothing }); continue; }
+        if (!enabled) { hold(bvid); break; }
+        const clip = clipParagraphs(r.cues, L.MAX_CHARS);
+        set(bvid, "scoring", "检测中", "字幕已读取,等待模型检测…");
+        const answer = await new Promise((done) => {
+          waiting.set(bvid, done);
+          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url }, textType: clip.punctuated ? undefined : "zh_subtitle" })
+            .then((ok) => { if (!ok && waiting.get(bvid) === done) { waiting.delete(bvid); done({ type: "error", message: "模型没有启动" }); } });
+        });
+        if (stopped) return;
+        if (answer.type === "result") showResult(bvid, answer.result, clip.used);
+        else if (answer.type === "skip") { set(bvid, "skip", answer.label, answer.tip); post({ type: "note", key: `bili:${bvid}`, status: "skip", label: answer.label, tip: answer.tip }); }
+        else if (answer.type === "allow") {
+          const tip = `${answer.text}${answer.link ? `\n核验名单:${answer.link}` : ""}`;
+          set(bvid, "verified", "已核验", tip); post({ type: "note", key: `bili:${bvid}`, status: "verified", tip });
+        }
+        else if (answer.type === "hold") { hold(bvid); break; }
+        else set(bvid, "error", "失败", `检测失败:${answer.message}。点标记重试。`);
+      }
+    } finally { busy = false; }
+  }
+
+  // ---- finding covers ----
+  const seenTimers = new WeakMap();
+  const observer = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const b = e.target.querySelector?.(`:scope > .${BADGE}`) ?? (e.target.classList?.contains(BADGE) ? e.target : null);
+      if (!b) continue;
+      clearTimeout(seenTimers.get(b));
+      if (!e.isIntersecting) { b.dataset.seen = "0"; continue; }
+      // In view long enough to be more than a scroll past.
+      seenTimers.set(b, setTimeout(() => { if (stopped || !b.isConnected) return; b.dataset.seen = "1"; consider(b.dataset.bvid); }, L.SETTLE_MS));
+    }
+  }, { threshold: 0.6 });
+
+  const mine = (b) => videos.get(b.dataset.bvid)?.badges.has(b) === true;
+  function attach(host, bvid, kind) {
+    const b = doc.createElement("span");
+    b.className = BADGE; b.dataset.bvid = bvid; b.dataset.kind = kind; b.dataset.seen = "0";
+    b.setAttribute("role", "status");
+    b.addEventListener("click", (ev) => {
+      // Only a badge that offers something on a click takes it; otherwise the click is the cover's.
+      const v = videos.get(bvid);
+      if (stopped || !v || !["paused", "error"].includes(v.state)) return;
+      ev.preventDefault(); ev.stopPropagation();
+      if (v.state === "paused") resume();
+      else { idle(bvid); b.dataset.seen = "1"; consider(bvid); }
+    });
+    let v = videos.get(bvid);
+    if (!v) { v = { state: "idle", badges: new Set(), label: "…", tip: "" }; videos.set(bvid, v); }
+    v.badges.add(b);
+    const watched = kind === "cover" ? host : b;
+    if (kind === "cover") { host.classList.add("zhb-host"); host.append(b); } else host.after(b);
+    observer.unobserve(watched); observer.observe(watched); // observed again, so that where it is now is reported
+    if (v.state === "idle") idle(bvid); else paint(v);
+    if (paused() && v.state === "idle") showPause();
+  }
+  function detach(b) {
+    videos.get(b.dataset.bvid)?.badges.delete(b);
+    clearTimeout(seenTimers.get(b));
+    const host = b.dataset.kind === "cover" ? b.parentElement : null;
+    if (host) { observer.unobserve(host); host.classList.remove("zhb-host"); } else observer.unobserve(b);
+    b.remove();
+  }
+
+  function scan() {
+    if (stopped) return;
+    // Badges that are no longer right: left by an earlier copy of this script, or on a link that now leads elsewhere.
+    for (const b of doc.querySelectorAll(`.${BADGE}`)) {
+      if (!mine(b)) { b.remove(); continue; }
+      if (b.dataset.kind === "cover" && bvidOf(b.parentElement?.getAttribute("href")) !== b.dataset.bvid) detach(b);
+    }
+    // Covers: links to a video that hold its picture.
+    for (const a of doc.querySelectorAll('a[href*="/video/BV"]')) {
+      if (!a.querySelector("img, picture, .bili-video-card__cover")) continue;
+      const bvid = bvidOf(a.getAttribute("href"));
+      if (bvid && !a.querySelector(`:scope > .${BADGE}`)) attach(a, bvid, "cover");
+    }
+    // The video being watched: a badge after its title.
+    const here = bvidOf(doc.location?.pathname), title = here ? doc.querySelector("h1.video-title, .video-info-title h1, #viewbox_report h1") : null;
+    const old = doc.querySelector(`.${BADGE}[data-kind="title"]`);
+    if (old && (old.dataset.bvid !== here || !title || old.previousElementSibling !== title)) detach(old);
+    if (title && !doc.querySelector(`.${BADGE}[data-kind="title"]`)) attach(title, here, "title");
+    // A cover that is in view and still unasked (the host was not reachable the first time).
+    if (enabled && !paused()) for (const [bvid, v] of videos) if (v.state === "idle") consider(bvid);
+    // Badges whose card left the page.
+    for (const [bvid, v] of videos) {
+      for (const b of v.badges) if (!b.isConnected) v.badges.delete(b);
+      if (!v.badges.size && !["reading", "scoring", "running"].includes(v.state)) { videos.delete(bvid); const i = queue.indexOf(bvid); if (i >= 0) queue.splice(i, 1); }
+    }
+  }
+
+  let scanTimer = null;
+  const soon = () => { scanTimer ??= setTimeout(() => { scanTimer = null; scan(); }, 400); };
+  // Our own writes to the badges are not news.
+  const ours = (n) => (n?.nodeType === 1 ? n.classList.contains(BADGE) : n?.parentElement?.classList.contains(BADGE) === true);
+  const news = (m) => !ours(m.target) && (m.type === "attributes" || ![...m.addedNodes, ...m.removedNodes].every(ours));
+  const mutations = new MutationObserver((list) => { if (list.some(news)) soon(); });
+  mutations.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
+  const interval = setInterval(scan, 3000); // the address can change without the page changing (the next part of a video)
+  // A tab in the background reads nothing: what was queued goes back, and is looked at again when the tab returns.
+  const onVisibility = () => { if (!visible()) backToIdle(queue.splice(0)); else { scan(); pump(); } };
+  doc.addEventListener("visibilitychange", onVisibility);
+  scan();
+  open();
+
+  return {
+    reconnect: () => { open().then(() => { for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } }); },
+    stop() {
+      stopped = true; enabled = false;
+      mutations.disconnect(); observer.disconnect(); clearInterval(interval); clearTimeout(scanTimer); clearTimeout(gateTimer);
+      doc.removeEventListener("visibilitychange", onVisibility);
+      for (const [, done] of waiting) done({ type: "hold" });
+      for (const [, done] of slots) done({});
+      waiting.clear(); slots.clear();
+      for (const b of doc.querySelectorAll(`.${BADGE}`)) { b.parentElement?.classList.remove("zhb-host"); b.remove(); }
+      videos.clear(); queue.length = 0;
+      const p = port; port = null; try { p?.disconnect(); } catch { /* gone */ }
+    },
+    get state() { return { readCount, queued: queue.length, paused: paused(), pauseWhy: needLogin ? "login" : pageCap ? "page" : gated() ? gate.kind : null, needLogin, videos: videos.size, busy }; },
+  };
+}

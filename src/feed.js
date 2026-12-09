@@ -1,5 +1,6 @@
-// Side-panel end of the zhihu list badges: content scripts send card texts over a port, this scores
-// them one at a time on the shared worker and sends back a small summary per card.
+// The model host's end of the badges on list pages (zhihu cards, Bilibili video covers): content scripts send texts
+// over a port, this scores them one at a time on the shared worker and sends back a small summary per card.
+// One instance per site: `name` is the port's name, `jobPrefix` marks its jobs on the worker.
 import { makeChunks } from "./chunk.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 import { describeMatch } from "./allowlist.js";
@@ -12,11 +13,21 @@ const SOME_PCT = 10; // share of flagged text at which a card not judged AI is s
 // A card key ("answer:123", "article:456") as the allowlist files the same content.
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity }) {
+export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity }) {
   const ports = new Set();
   const queue = [];           // { port, key, chunks }
   const cache = new Map();    // key|length -> { result, flagged }: the summary, and the flagged sentences for highlighting
   let current = null, seq = 0;
+  // `remember` ({ load, save, ttlMs, max }) keeps summaries by key across restarts of the host, so a page can ask
+  // what is already known before it fetches a text again. Entries: { result, at } or { status, at } (nothing to score).
+  const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
+  const recall = (key) => { const e = known?.get(key); return e && Date.now() - e.at < (e.status ? remember.statusTtlMs : remember.ttlMs) ? e : null; };
+  function keep(key, entry) {
+    if (!known) return;
+    known.delete(key); known.set(key, { ...entry, at: Date.now() });
+    while (known.size > remember.max) known.delete(known.keys().next().value);
+    remember.save(Object.fromEntries(known));
+  }
 
   function summarise(results) {
     const tot = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0, strong: 0 };
@@ -51,16 +62,16 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
     onActivity?.();
     const item = queue.shift();
     if (!ports.has(item.port)) return next();
-    current = { ...item, id: `feed:${++seq}`, results: [] };
+    current = { ...item, id: `${jobPrefix}${++seq}`, results: [] };
     try { await ensureWorker(); } catch (e) { send(item.port, { type: "error", key: item.key, message: `模型加载失败:${e.message}` }); current = null; return next(); }
     if (!current) return;
     send(item.port, { type: "running", key: item.key });
-    postToWorker({ type: "score", job: current.id, chunks: current.chunks });
+    postToWorker({ type: "score", job: current.id, chunks: current.chunks, textType: current.textType });
   }
 
   // Worker messages for feed jobs. Returns true when the message belonged to the feed.
   function onWorkerMessage(m) {
-    if (typeof m.job !== "string" || !m.job.startsWith("feed:")) return false;
+    if (typeof m.job !== "string" || !m.job.startsWith(jobPrefix)) return false;
     if (!current || m.job !== current.id) return true;
     if (m.type === "chunk") current.results[m.index] = m.result;
     else {
@@ -68,6 +79,7 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
       if (m.type === "done") {
         const entry = { result: summarise(c.results.filter(Boolean)), flagged: flaggedOf(c.chunks, c.results) };
         cache.set(c.cacheKey, entry);
+        keep(c.key, { result: entry.result, used: c.used });
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
         send(c.port, c.detail ? { type: "detail", key: c.key, ...entry } : { type: "result", key: c.key, result: entry.result });
       } else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
@@ -91,17 +103,29 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
   }
 
   function attachPort(port) {
-    if (port.name !== "zhihu-feed") return;
-    ports.add(port);
-    send(port, { type: "hello", ...settings() });
+    if (port.name !== name) return;
+    ports.add(port); gate?.attach(port);
+    send(port, { type: "hello", ...settings(), ...gate?.hello() });
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
+      if (gate?.message(port, m)) return;
+      // What is already known about these keys: answered without running anything.
+      if (m?.type === "peek" && Array.isArray(m.keys)) {
+        if (!isEnabled()) { for (const key of m.keys) send(port, { type: "hold", key }); return; }
+        for (const key of m.keys.map(String)) { const e = recall(key); send(port, e ? { type: "known", key, ...e } : { type: "unknown", key }); }
+        return;
+      }
+      // The page found nothing to score for this key (a video without subtitles): remembered, so it is not read again soon.
+      if (m?.type === "note" && typeof m.key === "string" && typeof m.status === "string") {
+        keep(m.key, { status: m.status.slice(0, 20), ...(typeof m.label === "string" ? { label: m.label.slice(0, 20) } : {}), ...(typeof m.tip === "string" ? { tip: m.tip.slice(0, 300) } : {}) });
+        return;
+      }
       if ((m?.type !== "score" && m?.type !== "detail") || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
       const detail = m.type === "detail"; // the reader asked for this card's sentences: answered ahead of the queue
       if (!isEnabled()) { send(port, { type: "hold", key: m.key }); return; } // never leave a request unanswered
       // Reviewed content is not scored; a reviewed author's newer content is scored with a note.
       const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
-      const hit = allowlist?.()?.match({ key: allowKey(m.key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null });
+      const hit = allowlist?.()?.match(allowQuery(m.key, meta));
       if (hit) send(port, { type: "allow", key: m.key, mode: hit.mode, text: describeMatch(hit), link: allowLink?.(hit.entry.id) ?? "" });
       if (hit?.mode === "verified") return;
       const paragraphs = m.paragraphs.map(String);
@@ -118,11 +142,12 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
         if (hanShare(chunks.join("")) < minHan) { send(port, { type: "skip", key: m.key, label: "非中文", tip: nonChineseTip }); return; }
       }
       if (!chunks.length) { send(port, { type: "error", key: m.key, message: "没有可检测的文字" }); return; }
-      if (detail) queue.unshift({ port, key: m.key, chunks, cacheKey, detail }); else queue.push({ port, key: m.key, chunks, cacheKey });
+      const job = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : undefined };
+      if (detail) queue.unshift({ ...job, detail }); else queue.push(job);
       next();
     });
     port.onDisconnect.addListener(() => {
-      ports.delete(port); onStats?.(port.sender?.tab?.id, null);
+      ports.delete(port); gate?.disconnect(port); onStats?.(port.sender?.tab?.id, null);
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].port === port) queue.splice(i, 1);
     });
   }
@@ -130,8 +155,8 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
   const extension = globalThis.chrome;
   extension?.runtime?.onConnect?.addListener(attachPort);
   // Content scripts that loaded before the panel opened are told to connect now.
-  extension?.tabs?.query({ url: "https://www.zhihu.com/*" }).then((tabs) => {
-    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: "zhihu-feed-panel-ready" }).catch(() => {});
+  extension?.tabs?.query({ url: tabsUrl }).then((tabs) => {
+    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: `${name}-panel-ready` }).catch(() => {});
   }).catch(() => {});
 
   return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, get pending() { return queue.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
