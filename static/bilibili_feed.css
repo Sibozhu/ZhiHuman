@@ -13,6 +13,7 @@
 .zhb-badge[data-state="idle"] { opacity: .5; }
 .zhb-badge[data-state="reading"], .zhb-badge[data-state="scoring"], .zhb-badge[data-state="running"] { --zhb-fg: #1d4f9c; }
 .zhb-badge[data-state="paused"], .zhb-badge[data-state="error"] { --zhb-fg: #8a5200; --zhb-bg: #fff6e2; --zhb-bd: #ecc98a; cursor: pointer; }
+.zhb-badge[data-state="partial"] { opacity: .8; border-style: dashed; }
 .zhb-badge[data-level="ai"] { --zhb-fg: #b3261e; --zhb-bg: #fdeceb; --zhb-bd: #e9a59f; }
 .zhb-badge[data-level="some"] { --zhb-fg: #8a5200; --zhb-bg: #fff6e2; --zhb-bd: #ecc98a; }
 .zhb-badge[data-level="clear"] { --zhb-fg: #2f6f3e; }

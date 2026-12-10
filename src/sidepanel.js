@@ -1118,6 +1118,7 @@ function renderSpeed() {
       el("span", `${s.count} ${unit},共 ${secs(s.wallMs)}`, "big"), el("span", ` · 第一个标记 ${secs(s.firstMs)} · 平均每${unit.replace("个", "")} ${secs(s.perItemMs)}`));
     const dl = el("dl");
     const row = (k, v) => dl.append(el("dt", k), el("dd", v));
+    if (s.staged) row("全部出现初步标记", secs(s.allFirstMs));
     if (s.slotMs != null) { row("在页面里排队(平均)", secs(s.lineMs)); row("等待轮到读取(平均)", secs(s.slotMs)); row("读取字幕(平均)", secs(s.readMs)); }
     row("排队等模型(平均)", secs(s.queueMs));
     row("模型检测(平均 / 中位)", `${secs(s.inferMs)} / ${secs(s.inferMedianMs)}`);
