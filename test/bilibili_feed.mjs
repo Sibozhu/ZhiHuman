@@ -47,7 +47,7 @@ try {
           if (gate.message(hostEnd, m)) return;
           if (m.type === "score" && !window.host.enabled) { say({ type: "hold", key: m.key }); return; }
           if (m.type === "peek") for (const key of m.keys) say(known[key.slice(5)] ? { type: "known", key, ...known[key.slice(5)] } : { type: "unknown", key });
-          if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }), 30); }
+          if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => { window.log.push({ t: "result", key: m.key, at: performance.now() }); say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }); }, limits.SCORE_MS ?? 30); }
         } };
       window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
     }, plan, limits, known);
@@ -58,13 +58,25 @@ try {
   const settle = (p, fn, arg) => p.waitForFunction(fn, { timeout: 15000, polling: 50 }, arg);
   const HOME = "https://www.bilibili.com/";
 
+  { // A slow model: the next video is read while one is scored, and no further ahead than that.
+    const p = await open(HOME, page([1, 2, 3, 4].map(card).join("")), {}, { GAP_MS: 100, SCORE_MS: 900 });
+    await settle(p, () => [...document.querySelectorAll(".zhb-badge")].filter((b) => b.dataset.state === "done").length === 4);
+    const log = await p.evaluate(() => window.log.filter((x) => ["read", "score", "result"].includes(x.t)).map((x) => x.t));
+    let out = 0, ahead = 0, most = 0;
+    for (const t of log) { if (t === "score") out++; if (t === "result") out--; if (t === "read" && out > 0) ahead++; most = Math.max(most, out); }
+    assert.ok(ahead >= 2, `videos are read while the one before is being scored: ${log.join(" ")}`);
+    assert.equal(most, 1, `one at a time with the model: ${log.join(" ")}`);
+    assert.ok(log.indexOf("result") > log.lastIndexOf("read") - 6 && log.filter((t, i) => t === "read" && i < log.indexOf("result")).length <= 2, `at most one read ahead: ${log.join(" ")}`);
+    ok("with a slow model the next video is read while one is scored, one ahead at most");
+    await p.close();
+  }
   { // In view: read one at a time with a gap. Out of view: left alone until scrolled to.
     const p = await open(HOME, page([1, 2, 3].map(card).join("") + `<div class="far"></div>` + [4, 5].map(card).join("")));
     await settle(p, () => window.log.filter((x) => x.t === "read").length === 3 && [...document.querySelectorAll(".zhb-badge")].filter((b) => b.dataset.state === "done").length === 3);
     let r = await reads(p), b = await badges(p);
     assert.deepEqual(new Set(r.map((x) => x.bvid.slice(-2))), new Set(["01", "02", "03"]));
     assert.ok(r.every((x) => !x.overlapping), "one video at a time");
-    assert.ok(r.slice(1).every((x, i) => x.at - r[i].at >= 300), `at least the gap between two videos: ${r.map((x) => Math.round(x.at)).join(", ")}`);
+    assert.ok(r.slice(1).every((x, i) => x.at - r[i].at >= 270), `the gap (300 ms from start to start; the log is written a message later) between two videos between two videos: ${r.map((x) => Math.round(x.at)).join(", ")}`);
     assert.equal(b["01"], "done:42% AI"); assert.equal(b["04"], "idle:…");
     assert.equal(await p.$eval(".zhb-badge", (x) => x.parentElement.matches("a.bili-video-card__image--link.zhb-host")), true);
     const sent = await p.evaluate(() => window.log.filter((x) => x.t === "score"));
@@ -151,6 +163,20 @@ try {
 } finally { await browser.close(); }
 
 // ---- the gate shared by all tabs ----
+{ // The gap runs from the start of one read to the start of the next, and a slot handed back unused does not count.
+  const got = [], port = { postMessage: (m) => got.push([m.id, Date.now()]) }, gate = makeGate({ gapMs: 300 });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  gate.attach(port);
+  gate.message(port, { type: "slot", id: 1 }); await wait(200); gate.message(port, { type: "slot-done" });
+  gate.message(port, { type: "slot", id: 2 }); await wait(250);
+  assert.equal(got.length, 2);
+  const d = got[1][1] - got[0][1]; assert.ok(d >= 295 && d < 420, `the second read starts a gap after the first started, not after it ended: ${d} ms`);
+  gate.message(port, { type: "slot-done", unused: true });
+  gate.message(port, { type: "slot", id: 3 }); await wait(120);
+  assert.equal(got.length, 3, "a slot handed back unused does not make the next one wait");
+  gate.message(port, { type: "slot-done" });
+  ok("the gap between two reads runs from start to start; an unused slot does not count");
+}
 {
   let t = 0; const sent = [], port = (n) => ({ n, postMessage: (m) => sent.push([n, m.type, m.go ?? m.paused?.why ?? m.why ?? null]) });
   const a = port("a"), b = port("b"), saved = [];
