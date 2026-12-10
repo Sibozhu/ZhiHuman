@@ -153,6 +153,16 @@ try {
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
     assert.equal((await reads(p)).length, 3, "the video that was read before the host stopped is not read again");
     ok("the host switching off in the middle of a video leaves nothing stuck; switching on again finishes the page");
+    { // Switched off and on again while one video is scored and the pump waits for its next turn: reading goes on.
+      const q = await open(HOME, page([1, 2, 3, 4].map(card).join("")), {}, { GAP_MS: 700, SCORE_MS: 1500 });
+      await settle(q, () => window.log.filter((x) => x.t === "read").length === 2);
+      await q.evaluate(() => { window.host.say({ type: "enabled", enabled: false, tip: "已关闭" }); });
+      await new Promise((x) => setTimeout(x, 60));
+      await q.evaluate(() => { window.host.say({ type: "enabled", enabled: true }); });
+      await settle(q, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
+      ok("switching off and straight on again while the pump waits for its turn leaves no video waiting for ever");
+      await q.close();
+    }
     { // Switched off while the last video is still being scored and nothing is being read: nothing is left over for later.
       const q = await open(HOME, page([1].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 1500 });
       await settle(q, () => window.log.filter((x) => x.t === "score").length === 1 && !window.feed.state.busy);

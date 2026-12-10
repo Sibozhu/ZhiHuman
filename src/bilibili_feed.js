@@ -143,7 +143,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (m?.type === "hello" || m?.type === "enabled") {
       enabled = m.enabled !== false; disabledTip = m.tip ?? null;
       if (m.type === "hello") setGate(m.pause ?? null);
-      if (enabled) { for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } pump(); }
+      if (enabled) { halted = false; for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } pump(); }
       else {
         // Whatever was waiting on the host is over: it dropped its queue.
         for (const [, done] of waiting) done({ type: "hold" });
