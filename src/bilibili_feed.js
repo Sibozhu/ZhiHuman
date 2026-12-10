@@ -180,6 +180,8 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     else if (m.type === "running") { if (videos.get(bvid)?.state === "scoring") set(bvid, "running", "检测中", "正在检测字幕…"); }
     else if (m.type === "allow" && m.mode === "verified") finish();
     else if (m.type === "partial-final") settlePartial(bvid);
+    // Asked what is known about a video whose first stretch has been scored (its card was redrawn meanwhile).
+    else if (m.type === "result" && m.partial && !waiting.has(bvid)) { if (videos.get(bvid)?.state === "asked") showPartial(bvid, m.result, null); }
     // The result of the whole text, after a partial one: nobody is waiting for it any more.
     else if (m.type === "result" && !m.partial && !waiting.has(bvid)) { if (videos.get(bvid)?.state === "partial") showResult(bvid, m.result, videos.get(bvid).used); }
     else if (["result", "skip", "error"].includes(m.type)) finish();

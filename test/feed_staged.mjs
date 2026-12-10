@@ -13,7 +13,7 @@ function setup({ staged = true } = {}) {
   const posted = [], timings = []; let enabled = true;
   const feed = initFeed({ name: "bili-feed", jobPrefix: "bili:", staged, restDelayMs: 0, ensureWorker: async () => {}, postToWorker: (m) => posted.push(m), bilingual: true,
     chunkStats: (r) => ({ chars: r.chars, weakChars: r.weak, strongChars: 0, sents: 1, flagged: r.weak ? 1 : 0, strong: 0 }), thresholds: () => ({ ai: 0.5, token: 0.4, strong: 0.8 }),
-    isEnabled: () => enabled, onTiming: (t) => timings.push(t) });
+    isEnabled: () => enabled, onTiming: (t) => timings.push(t), remember: { load: () => ({}), save() {}, ttlMs: 1e9, statusTtlMs: 1e9, max: 50 } });
   const connect = () => { const sent = []; let listener = null, gone = null;
     onConnect({ name: "bili-feed", sender: { tab: { id: 1 } }, postMessage: (m) => sent.push(m), onMessage: { addListener: (fn) => { listener = fn; } }, onDisconnect: { addListener: (fn) => { gone = fn; } } });
     return { sent, say: (m) => listener(m), close: () => gone(), results: () => sent.filter((m) => m.type === "result") }; };
@@ -49,22 +49,41 @@ function setup({ staged = true } = {}) {
   p.say({ type: "score", key: "bili:a", paragraphs: long("a"), meta: {} }); assert.ok(!p.sent.at(-1).partial && p.sent.at(-1).type === "result");
   ok("a newcomer goes ahead of the rests; a text of one chunk gets one result; the whole result is what is remembered");
 }
-{ // Switched off between the turns: the rest waits and is finished when the switch comes back. A tab that left is forgotten.
-  const h = setup(), p = h.connect(), q = h.connect();
-  q.say({ type: "score", key: "bili:z", paragraphs: long("z"), meta: {} }); q.say({ type: "score", key: "bili:y", paragraphs: long("y"), meta: {} }); await tick();
-  h.work(); await tick(); // z's first chunk; y's is with the worker now
-  h.enable(false); h.work(); await tick(); // y's first chunk comes back while switched off
-  assert.deepEqual(q.results().map((m) => !!m.partial), [true, true]);
-  const n = h.posted.length; await tick(); assert.equal(h.posted.length, n, "nothing is started while switched off"); assert.equal(h.feed.pending, 2);
-  h.enable(true); await tick(); assert.equal(h.posted.length, n + 1); h.work(); await tick(); h.work(); await tick();
-  assert.deepEqual(q.results().map((m) => `${m.key}${m.partial ? "?" : ""}`), ["bili:z?", "bili:y?", "bili:z"]);
-  p.say({ type: "score", key: "bili:a", paragraphs: long("a"), meta: {} }); await tick(); // waits for y's chunk, which is with the worker
-  q.close(); h.work(); await tick(); // it comes back for a tab that left: a's first chunk is next, and y is not gone on with
+{ // Switched off between the turns: what has a first result is finished all the same; what has not started is handed back.
+  const h = setup(), q = h.connect();
+  for (const k of ["z", "y", "x"]) q.say({ type: "score", key: `bili:${k}`, paragraphs: long(k), meta: {} });
+  await tick(); h.work(); await tick(); // z's first chunk; y's is with the worker now
+  h.enable(false); await tick();
+  assert.equal(q.sent.at(-1).type, "enabled"); // the page takes back what was not started (x) on this message
   const order = [];
   while (h.feed.pending) { order.push(h.posted.at(-1).chunks[0][0]); h.work(); await tick(); }
-  assert.deepEqual(order, ["a", "a", "a"]);
-  assert.deepEqual(p.results().map((m) => !!m.partial), [true, false]); assert.equal(h.feed.pending, 0);
-  ok("a rest waits while detection is switched off, and is dropped with its tab");
+  assert.deepEqual(order, ["y", "z", "z", "y", "y"]);
+  assert.deepEqual(q.results().map((m) => `${m.key}${m.partial ? "?" : ""}`), ["bili:z?", "bili:y?", "bili:z", "bili:y"]);
+  const n = h.posted.length; q.say({ type: "score", key: "bili:w", paragraphs: long("w"), meta: {} }); await tick();
+  assert.equal(h.posted.length, n); assert.equal(q.sent.at(-1).type, "hold"); assert.equal(h.feed.pending, 0, "nothing is left that keeps the model in memory");
+  ok("switched off: a text with a first result is finished, the others are handed back, and nothing is left pending");
+}
+{ // The tab leaves after the first result: the text is finished and remembered, so the next page does not read the video again.
+  const h = setup(), p = h.connect();
+  p.say({ type: "score", key: "bili:a", paragraphs: long("a"), meta: {} }); await tick(); h.work(); await tick();
+  p.close(); const sentBefore = p.sent.length;
+  const fresh = h.connect(); fresh.say({ type: "peek", keys: ["bili:a"] });
+  assert.ok(fresh.sent.at(-1).type === "result" && fresh.sent.at(-1).partial, "a page that asks meanwhile is told the first result");
+  while (h.feed.pending) { h.work(); await tick(); }
+  assert.deepEqual(fresh.results().map((m) => !!m.partial), [true, false], "and gets the whole one");
+  assert.equal(p.sent.length, sentBefore);
+  const later = h.connect(); later.say({ type: "peek", keys: ["bili:a"] }); assert.equal(later.sent.at(-1).type, "known");
+  ok("a text with a first result is finished and remembered after its tab left; a page asking meanwhile joins it");
+}
+{ // Asked to score a text that is already on its way: joined, not scored twice.
+  const h = setup(), p = h.connect();
+  p.say({ type: "score", key: "bili:a", paragraphs: long("a"), meta: {} }); await tick();
+  p.say({ type: "score", key: "bili:a", paragraphs: long("a"), meta: {} }); assert.equal(p.sent.at(-1).type, "running"); // its first chunk is with the worker
+  h.work(); await tick();
+  p.say({ type: "score", key: "bili:a", paragraphs: long("a"), meta: {} }); assert.ok(p.sent.at(-1).partial); // its rest is
+  while (h.feed.pending) { h.work(); await tick(); }
+  assert.equal(h.posted.length, 3, "three chunks, each scored once"); assert.equal(p.results().filter((m) => !m.partial).length, 1);
+  ok("a text asked for again while it is being scored is not scored twice");
 }
 { // The worker is reset or fails during the rest: tried once more, then the first result stands. During a first chunk: an error.
   const h = setup(), p = h.connect();

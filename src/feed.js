@@ -61,12 +61,16 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   }
   const settings = (enabled = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) =>
     ({ enabled, tip, reason, highlights: highlightsOn?.() !== false });
+  // A staged text whose first chunk has been answered and whose whole result is still to come.
+  const halfDone = (is) => [current, ...rest].find((j) => j && j.results?.[0] && (j !== current || j.from > 0) && !j.detail && is(j)) ?? null;
   const send = (port, m) => { try { port.postMessage(m); } catch { /* tab gone */ } };
 
   async function next() {
     if (current || !(queue.length || rest.length)) return;
-    // Switched off: what was not started is handed back. What is half done waits in `rest` for the switch to come back.
-    if (!isEnabled()) { for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key }); return; }
+    // Switched off: what was not started is handed back. A text whose first chunk has been answered is always finished
+    // (two chunks at most), whether or not detection is still on or its tab still there: the page was promised the
+    // whole result, and what is remembered spares Bilibili a second reading.
+    if (!isEnabled()) { for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key }); if (!rest.length) return; }
     onActivity?.();
     const second = !queue.length;
     if (second) {
@@ -74,14 +78,14 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       if (wait > 0) { clearTimeout(restTimer); restTimer = setTimeout(next, wait); return; }
     }
     const item = second ? rest.shift() : queue.shift();
-    if (!ports.has(item.port)) return next();
+    if (!second && !ports.has(item.port)) return next();
     const split = staged && !item.detail && item.chunks.length > 1;
     // `from`, `to`: the chunks of this turn.
     current = second ? { ...item, id: `${jobPrefix}${++seq}`, from: item.to, to: item.to + 1 }
       : { ...item, id: `${jobPrefix}${++seq}`, results: [], startedAt: performance.now(), chunkMs: [], from: 0, to: split ? 1 : item.chunks.length };
     const mine = current;
     try { await ensureWorker(); if (!second) mine.loadedAt = performance.now(); }
-    catch (e) { if (current === mine) current = null; if (!second) send(item.port, { type: "error", key: item.key, message: `模型加载失败:${e.message}` }); return next(); }
+    catch (e) { if (current === mine) { current = null; send(item.port, second ? { type: "partial-final", key: item.key } : { type: "error", key: item.key, message: `模型加载失败:${e.message}` }); } return next(); }
     if (current !== mine) return;
     if (!second) send(item.port, { type: "running", key: item.key });
     postToWorker({ type: "score", job: current.id, chunks: current.chunks.slice(current.from, current.to), textType: current.textType });
@@ -132,7 +136,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     const message = { type: "enabled", ...settings(on, tip, reason) };
     for (const p of ports) send(p, message);
     if (!on) queue.length = 0;
-    else next();
+    next();
   }
 
   function attachPort(port) {
@@ -146,7 +150,12 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       // What is already known about these keys: answered without running anything.
       if (m?.type === "peek" && Array.isArray(m.keys)) {
         if (!isEnabled()) { for (const key of m.keys) send(port, { type: "hold", key }); return; }
-        for (const key of m.keys.map(String)) { const e = recall(key); send(port, e ? { type: "known", key, ...e } : { type: "unknown", key }); }
+        for (const key of m.keys.map(String)) {
+          const e = recall(key), half = e ? null : halfDone((j) => j.key === key);
+          // Half done: the page is told what there is, and gets the whole result with everyone else.
+          if (half) { half.port = port; send(port, { type: "result", key, partial: true, result: summarise([half.results[0]]) }); }
+          else send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
+        }
         return;
       }
       // The page found nothing to score for this key (a video without subtitles): remembered, so it is not read again soon.
@@ -176,6 +185,14 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         if (hanShare(chunks.join("")) < minHan) { send(port, { type: "skip", key: m.key, label: "非中文", tip: nonChineseTip }); return; }
       }
       if (!chunks.length) { send(port, { type: "error", key: m.key, message: "没有可检测的文字" }); return; }
+      // The same text is already on its way (asked again after detection was switched off and on): not scored twice.
+      const same = detail ? null : [current, ...rest].find((j) => j && j.cacheKey === cacheKey && !j.detail);
+      if (same) {
+        same.port = port;
+        const part = !!same.results?.[0] && (same !== current || same.from > 0);
+        send(port, part ? { type: "result", key: m.key, partial: true, result: summarise([same.results[0]]) } : { type: "running", key: m.key });
+        return;
+      }
       const num = (x) => (Number.isFinite(x) && x >= 0 && x < 36e5 ? Math.round(x) : null);
       const timing = m.timing && typeof m.timing === "object" ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
       const job = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : undefined, queuedAt: performance.now(), timing, load, quiet };
@@ -184,7 +201,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     });
     port.onDisconnect.addListener(() => {
       ports.delete(port); gate?.disconnect(port); onStats?.(port.sender?.tab?.id, null);
-      for (const list of [queue, rest]) for (let i = list.length - 1; i >= 0; i--) if (list[i].port === port) list.splice(i, 1);
+      for (let i = queue.length - 1; i >= 0; i--) if (queue[i].port === port) queue.splice(i, 1);
     });
   }
 
