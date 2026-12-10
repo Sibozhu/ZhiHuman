@@ -5,18 +5,27 @@
 //   page -> { type: "slot-done", refused?, kind?, unused? }   kind: "refused" (Bilibili said so) or "errors" (several failures in a row)
 //   page -> { type: "gate-resume" }                      the reader clicked a paused badge
 //   all  <- { type: "gate-paused", until, why, kind } / { type: "gate-resumed" }
-export function makeGate({ gapMs = 2500, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now() } = {}) {
+//
+// How often: an allowance of `burst` reads that fills up again at one per `gapMs`. While there is allowance, reads
+// follow one another `burstGapMs` apart (a screenful of covers shows its badges quickly); once it is used up they
+// come one per `gapMs`, so over any long stretch Bilibili is asked no more often than without the allowance. After
+// Bilibili has turned a page away the allowance is one read for `cautionMs`: the steady pace only, no bursts.
+export function makeGate({ gapMs = 2500, burst = 6, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now() } = {}) {
   const ports = new Set(), waiters = [];
   let holder = null, lastStart = -Infinity, before = -Infinity, timer = null;
-  let { until = 0, why = null, kind = null, next = pauseMs } = load() ?? {};
+  let { until = 0, why = null, kind = null, next = pauseMs, tokens = burst, at = now(), cautious = 0 } = load() ?? {};
+  if (!Number.isFinite(tokens) || !Number.isFinite(at) || at > now()) { tokens = 1; at = now(); } // a record that makes no sense: start slowly
+  if (!Number.isFinite(cautious)) cautious = 0;
   const tell = (port, m) => { try { port.postMessage(m); } catch { /* page gone */ } };
   const pause = () => (now() < until ? { until, why, kind } : null);
-  const persist = () => save({ until, why, kind, next });
+  const persist = () => save({ until, why, kind, next, tokens, at, cautious });
+  const room = () => (now() < cautious ? 1 : Math.max(1, burst));
+  function refill() { const t = now(); tokens = Math.max(0, Math.min(room(), tokens + Math.max(0, t - at) / gapMs)); at = t; }
 
   function release(used) {
     if (!holder) return;
     clearTimeout(holder.timer); holder = null;
-    if (!used) lastStart = before; // a slot handed back unused does not make the next one wait
+    if (!used) { lastStart = before; refill(); tokens = Math.min(room(), tokens + 1); persist(); } // a slot handed back unused costs nothing
     grant();
   }
   function grant() {
@@ -24,12 +33,14 @@ export function makeGate({ gapMs = 2500, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 6
     if (holder || !waiters.length) return;
     const p = pause();
     if (p) { for (const w of waiters.splice(0)) tell(w.port, { type: "gate", id: w.id, paused: p }); return; }
-    const wait = lastStart + gapMs - now();
+    refill();
+    const wait = Math.max(lastStart + Math.min(burstGapMs, gapMs) - now(), tokens >= 1 ? 0 : Math.ceil((1 - tokens) * gapMs));
     if (wait > 0) { timer = setTimeout(grant, wait); return; }
     const w = waiters.shift();
     // A page that never reports back (closed mid-read, crashed) gives the slot up after a while.
     holder = { port: w.port, timer: setTimeout(() => release(true), holdMs) };
     before = lastStart; lastStart = now();
+    tokens -= 1; persist();
     tell(w.port, { type: "gate", id: w.id, go: true });
   }
 
@@ -47,6 +58,7 @@ export function makeGate({ gapMs = 2500, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 6
       if (m?.type === "slot-done") {
         if (holder?.port !== port) return true;
         if (typeof m.refused === "string") {
+          cautious = now() + cautionMs; tokens = 0; at = now();
           until = now() + next; why = m.refused.slice(0, 80); kind = m.kind === "errors" ? "errors" : "refused"; next = Math.min(pauseMaxMs, next * 2);
           persist();
           for (const p of ports) tell(p, { type: "gate-paused", until, why, kind });
@@ -62,6 +74,6 @@ export function makeGate({ gapMs = 2500, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 6
       }
       return false;
     },
-    get state() { return { paused: pause(), waiting: waiters.length, held: Boolean(holder), next }; },
+    get state() { refill(); return { paused: pause(), waiting: waiters.length, held: Boolean(holder), next, tokens, cautious: now() < cautious }; },
   };
 }

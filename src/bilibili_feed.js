@@ -15,7 +15,7 @@
 import { readBilibiliSubtitles } from "./bilibili.js";
 import { paragraphsFromCues } from "./subtitles.js";
 
-export const LIMITS = { SETTLE_MS: 800, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3 };
+export const LIMITS = { SETTLE_MS: 800, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3, AHEAD: 3 };
 // Bilibili's "you are being rate limited or blocked" answers: API codes, and the HTTP statuses of its gateway.
 const TURNED_AWAY = new Set([-412, -352, -509, -799, -401, 412, 429]);
 const GONE = new Set([-404, -403, 62002, 62004, 62012]); // the video was deleted or is not public
@@ -195,7 +195,9 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   });
   const going = () => !stopped && enabled && !paused() && visible();
   // `halted`: the host answered that it is not scoring (switched off, no model). The pump stops reading ahead, once.
+  // Videos read and not yet scored wait in `pending`, scored one after another; reading goes at most AHEAD of the model.
   let scoring = Promise.resolve(), halted = false;
+  const pending = [];
   async function score(bvid, clip, url) {
         const answer = await new Promise((done) => {
           waiting.set(bvid, done);
@@ -253,12 +255,13 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         if (!enabled) { hold(bvid); break; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
         set(bvid, "scoring", "检测中", "字幕已读取,等待模型检测…");
-        // The model scores this one while the next one is read: one being scored, one read ahead, no more.
-        const before = scoring;
-        await before;
+        // The model scores one at a time, in the order read; reading waits when AHEAD videos are waiting for it.
+        while (pending.length >= Math.max(1, L.AHEAD) && !stopped) await pending[0];
         if (stopped) return;
         if (halted) { halted = false; hold(bvid); break; } // read, not scored: asked again when the host is back
-        scoring = score(bvid, clip, url);
+        const mine = scoring.then(() => (stopped || videos.get(bvid) !== v || v.state !== "scoring" ? undefined : score(bvid, clip, url))).catch(() => {})
+          .then(() => { pending.splice(pending.indexOf(mine), 1); });
+        pending.push(mine); scoring = mine;
       }
     } finally { busy = false; halted = false; }
   }
