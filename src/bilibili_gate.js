@@ -1,5 +1,5 @@
 // One gate for every Bilibili page that is open: the cover badges of all tabs together read one video at a time,
-// a gap apart, and when Bilibili turns one page away all of them stop. It lives in the model host, which every page
+// a gap apart from start to start, and when Bilibili turns one page away all of them stop. It lives in the model host, which every page
 // is connected to. A page asks for a slot before it reads a video and reports back what happened.
 //   page -> { type: "slot", id }                         answered by { type: "gate", id, go: true } or { ..., paused: { until, why, kind } }
 //   page -> { type: "slot-done", refused?, kind?, unused? }   kind: "refused" (Bilibili said so) or "errors" (several failures in a row)
@@ -7,7 +7,7 @@
 //   all  <- { type: "gate-paused", until, why, kind } / { type: "gate-resumed" }
 export function makeGate({ gapMs = 2500, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now() } = {}) {
   const ports = new Set(), waiters = [];
-  let holder = null, lastDone = -Infinity, timer = null;
+  let holder = null, lastStart = -Infinity, before = -Infinity, timer = null;
   let { until = 0, why = null, kind = null, next = pauseMs } = load() ?? {};
   const tell = (port, m) => { try { port.postMessage(m); } catch { /* page gone */ } };
   const pause = () => (now() < until ? { until, why, kind } : null);
@@ -16,7 +16,7 @@ export function makeGate({ gapMs = 2500, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 6
   function release(used) {
     if (!holder) return;
     clearTimeout(holder.timer); holder = null;
-    if (used) lastDone = now();
+    if (!used) lastStart = before; // a slot handed back unused does not make the next one wait
     grant();
   }
   function grant() {
@@ -24,11 +24,12 @@ export function makeGate({ gapMs = 2500, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 6
     if (holder || !waiters.length) return;
     const p = pause();
     if (p) { for (const w of waiters.splice(0)) tell(w.port, { type: "gate", id: w.id, paused: p }); return; }
-    const wait = lastDone + gapMs - now();
+    const wait = lastStart + gapMs - now();
     if (wait > 0) { timer = setTimeout(grant, wait); return; }
     const w = waiters.shift();
     // A page that never reports back (closed mid-read, crashed) gives the slot up after a while.
     holder = { port: w.port, timer: setTimeout(() => release(true), holdMs) };
+    before = lastStart; lastStart = now();
     tell(w.port, { type: "gate", id: w.id, go: true });
   }
 

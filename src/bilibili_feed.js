@@ -179,6 +179,24 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     post({ type: "slot", id }).then((ok) => { if (!ok && slots.delete(id)) done({}); });
   });
   const going = () => !stopped && enabled && !paused() && visible();
+  // `halted`: the host answered that it is not scoring (switched off, no model). The pump stops reading ahead, once.
+  let scoring = Promise.resolve(), halted = false;
+  async function score(bvid, clip, url) {
+        const answer = await new Promise((done) => {
+          waiting.set(bvid, done);
+          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url }, textType: clip.punctuated ? undefined : "zh_subtitle" })
+            .then((ok) => { if (!ok && waiting.get(bvid) === done) { waiting.delete(bvid); done({ type: "error", message: "模型没有启动" }); } });
+        });
+        if (stopped) return;
+        if (answer.type === "result") showResult(bvid, answer.result, clip.used);
+        else if (answer.type === "skip") { set(bvid, "skip", answer.label, answer.tip); post({ type: "note", key: `bili:${bvid}`, status: "skip", label: answer.label, tip: answer.tip }); }
+        else if (answer.type === "allow") {
+          const tip = `${answer.text}${answer.link ? `\n核验名单:${answer.link}` : ""}`;
+          set(bvid, "verified", "已核验", tip); post({ type: "note", key: `bili:${bvid}`, status: "verified", tip });
+        }
+        else if (answer.type === "hold") { hold(bvid); halted = busy; } // only a pump that is running has anything to stop
+        else set(bvid, "error", "失败", `检测失败:${answer.message}。点标记重试。`);
+  }
   async function pump() {
     if (busy || stopped) return;
     busy = true;
@@ -193,9 +211,10 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         if (stopped) return;
         if (!g.go) { if (g.paused) setGate(g.paused); else { backToIdle([bvid, ...queue]); queue.length = 0; } break; }
         // The wait for the slot can take a while: look again before spending requests.
-        if (videos.get(bvid) !== v || v.state !== "queued" || !inView(v) || !going()) {
+        if (videos.get(bvid) !== v || v.state !== "queued" || !inView(v) || !going() || halted) {
           post({ type: "slot-done", unused: true });
-          if (videos.get(bvid) === v && v.state === "queued") idle(bvid);
+          if (videos.get(bvid) === v && v.state === "queued") { if (halted) hold(bvid); else idle(bvid); }
+          if (halted) { halted = false; break; }
           continue;
         }
         set(bvid, "reading", "读取中", "正在读取这个视频的字幕…");
@@ -219,22 +238,14 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         if (!enabled) { hold(bvid); break; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
         set(bvid, "scoring", "检测中", "字幕已读取,等待模型检测…");
-        const answer = await new Promise((done) => {
-          waiting.set(bvid, done);
-          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url }, textType: clip.punctuated ? undefined : "zh_subtitle" })
-            .then((ok) => { if (!ok && waiting.get(bvid) === done) { waiting.delete(bvid); done({ type: "error", message: "模型没有启动" }); } });
-        });
+        // The model scores this one while the next one is read: one being scored, one read ahead, no more.
+        const before = scoring;
+        await before;
         if (stopped) return;
-        if (answer.type === "result") showResult(bvid, answer.result, clip.used);
-        else if (answer.type === "skip") { set(bvid, "skip", answer.label, answer.tip); post({ type: "note", key: `bili:${bvid}`, status: "skip", label: answer.label, tip: answer.tip }); }
-        else if (answer.type === "allow") {
-          const tip = `${answer.text}${answer.link ? `\n核验名单:${answer.link}` : ""}`;
-          set(bvid, "verified", "已核验", tip); post({ type: "note", key: `bili:${bvid}`, status: "verified", tip });
-        }
-        else if (answer.type === "hold") { hold(bvid); break; }
-        else set(bvid, "error", "失败", `检测失败:${answer.message}。点标记重试。`);
+        if (halted) { halted = false; hold(bvid); break; } // read, not scored: asked again when the host is back
+        scoring = score(bvid, clip, url);
       }
-    } finally { busy = false; }
+    } finally { busy = false; halted = false; }
   }
 
   // ---- finding covers ----
