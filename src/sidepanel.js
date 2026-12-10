@@ -9,6 +9,7 @@ import { ext } from "./ext.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
 import { bilibiliVideo, subtitleProblem } from "./bilibili.js";
+import { getSeen, news, setSeen } from "./changelog.js";
 import { clock, paragraphsFromCues, timeAt } from "./subtitles.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1011,7 +1012,7 @@ async function offerBili() {
   if (!biliOffer || !biliEl?.isConnected) return;
   let show = false;
   try {
-    const asked = localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0";
+    const asked = localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0" || !$("news").hidden; // the news card makes the same offer
     if (!asked && !biliEl.checked) {
       // The address is readable only where this extension has been let in (the toolbar icon was clicked there).
       const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
@@ -1028,7 +1029,7 @@ else if (biliEl) {
   ext.tabs?.onActivated?.addListener(() => { offerBili(); });
   ext.tabs?.onUpdated?.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === "complete")) offerBili(); });
   offerBili();
-  reconcileBili().then((on) => { biliEl.checked = on; syncBg(); });
+  reconcileBili().then((on) => { biliEl.checked = on; syncBg(); showNews(); });
   ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; syncBg(); }); });
   biliEl.addEventListener("change", async () => {
     const want = biliEl.checked;
@@ -1041,6 +1042,42 @@ else if (biliEl) {
     finally { biliEl.disabled = false; syncBg(); offerBili(); }
   });
 }
+// ---- what is new since the reader last looked ----
+// Shown after an update that brought something worth telling (changelog.js), until "知道了" is clicked; the mark on
+// the toolbar icon goes away with it.
+async function showNews() {
+  const box = $("news"); if (!box) return;
+  const { entries, more } = news(await getSeen(), __VERSION__);
+  if (!entries.length) { box.hidden = true; return; }
+  $("news-title").textContent = entries.length === 1 ? `${entries[0].version} 更新了什么` : "最近更新了什么";
+  const list = $("news-list"); list.textContent = "";
+  for (const e of entries) {
+    if (entries.length > 1) { const h = document.createElement("h3"); h.textContent = e.version; list.append(h); }
+    const ul = document.createElement("ul");
+    for (const item of e.items) {
+      const li = document.createElement("li"); li.textContent = item.text;
+      const bili = $("opt-bili");
+      if (item.action === "bili" && bili?.isConnected && !bili.checked) {
+        const b = document.createElement("button"); b.textContent = "开启";
+        b.addEventListener("click", () => { b.remove(); bili.click(); }); // the switch's own handler asks for the permission, inside this click
+        li.append(b);
+      }
+      ul.append(li);
+    }
+    list.append(ul);
+  }
+  if (more) { const p = document.createElement("p"); p.id = "news-more"; p.textContent = `更早还有 ${more} 个版本的更新,见「全部更新记录」。`; list.append(p); }
+  box.hidden = false;
+  offerBili();
+}
+$("btn-news-ok")?.addEventListener("click", async () => {
+  $("news").hidden = true;
+  await setSeen(__VERSION__);
+  ext.runtime.sendMessage({ type: "news-seen" }).catch(() => {});
+  offerBili();
+});
+if (!$("opt-bili")?.isConnected) showNews(); // otherwise shown once the Bilibili switch knows its state
+
 els.feedBg?.addEventListener("change", () => {
   feedBg = els.feedBg.checked;
   try { localStorage.setItem("feed-bg", feedBg ? "1" : "0"); } catch { /* storage unavailable */ }

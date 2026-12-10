@@ -1,4 +1,5 @@
 import { ext } from "./ext.js";
+import { badgeFor, getSeen, news, setSeen } from "./changelog.js";
 
 // Chrome opens the panel through the sidePanel API; Firefox has no such API and shows the same
 // page in a sidebar instead. Chrome's call names the window, Firefox's acts on the active window,
@@ -41,7 +42,20 @@ ext.runtime.onMessage.addListener((m, sender, respond) => {
   }
 });
 
-// A new install has no model yet: show how to get it. Updates stay quiet.
-ext.runtime.onInstalled.addListener(({ reason }) => {
-  if (reason === "install") ext.tabs.create({ url: ext.runtime.getURL("welcome.html") });
+// After an update that brought something worth telling, the toolbar icon carries a mark until the reader has
+// looked at the card in the side panel. Nothing is opened: an update happens while the reader is busy elsewhere.
+const VERSION = ext.runtime.getManifest().version;
+async function markNews() {
+  const text = badgeFor(news(await getSeen(), VERSION).entries);
+  try {
+    await ext.action.setBadgeText({ text });
+    if (text) { await ext.action.setBadgeBackgroundColor({ color: "#b3261e" }); await ext.action.setBadgeTextColor?.({ color: "#ffffff" }); }
+  } catch (e) { console.warn("marking the icon failed", e); }
+}
+// A new install has no model yet: show how to get it; there is no news for someone who just arrived.
+ext.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason === "install") { await setSeen(VERSION); ext.tabs.create({ url: ext.runtime.getURL("welcome.html") }); }
+  markNews();
 });
+ext.runtime.onStartup.addListener(markNews); // the mark does not survive a restart of the browser by itself
+ext.runtime.onMessage.addListener((m) => { if (m?.type === "news-seen") markNews(); });

@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildIndex, loadEntries, validateAll } from "./allowlist.mjs";
 import { CONTENT_TYPES, REASON_LABEL, TYPE_LABEL } from "../src/allowlist.js";
+import { CHANGELOG } from "../src/changelog.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
@@ -60,7 +61,7 @@ ${body}
 <footer class="bottom">
   <div class="wrap">
     <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
-    <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}${ext(`${GH}/releases`, "版本记录")}${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
+    <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}<a href="${up}changelog/">更新记录</a>${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
     <p class="fine">项目网站没有访问统计。</p>
   </div>
 </footer>
@@ -431,6 +432,21 @@ function notFound() {
 }
 
 // The policy text lives in site/privacy.html; the Chrome Web Store listing links to /privacy/.
+function changelogPage() {
+  return page({
+    path: "changelog/", title: "更新记录 · 人乎（ZhiHuman）",
+    description: "人乎（ZhiHuman）每个版本改了什么。",
+    body: `
+<section class="wrap page-head guide-head">
+  <h1>更新记录</h1>
+  <p class="lead">每个版本改了什么。安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
+</section>
+<section class="wrap prose guide-body">
+${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>${esc(e.date)}</small></h2>
+  <ul>${e.items.map((i) => `<li>${esc(i.text)}</li>`).join("")}</ul>`).join("\n")}
+</section>`,
+  });
+}
 function privacyPage() {
   return page({
     path: "privacy/", title: "隐私政策 · 人乎（ZhiHuman）",
@@ -452,7 +468,7 @@ export function buildSite(out) {
   const index = buildIndex(items);
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "privacy", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh"]) mkdirSync(join(out, d), { recursive: true });
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
   writeFileSync(join(out, "install/firefox/index.html"), firefoxGuide());
@@ -461,6 +477,7 @@ export function buildSite(out) {
   writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
   writeFileSync(join(out, "submit", "index.html"), submitPage());
   writeFileSync(join(out, "privacy", "index.html"), privacyPage());
+  writeFileSync(join(out, "changelog", "index.html"), changelogPage());
   writeFileSync(join(out, "404.html"), notFound());
   writeFileSync(join(out, "allowlist.json"), JSON.stringify(index));
   copyFileSync(join(ROOT, "allowlist", "schema.json"), join(out, "allowlist", "schema.json"));
