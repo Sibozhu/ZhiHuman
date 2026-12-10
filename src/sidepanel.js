@@ -9,7 +9,7 @@ import { ext } from "./ext.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
 import { bilibiliVideo, subtitleProblem } from "./bilibili.js";
-import { getSeen, news, setSeen } from "./changelog.js";
+import { compareVersions, getSeen, news, setSeen } from "./changelog.js";
 import { clock, paragraphsFromCues, timeAt } from "./subtitles.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1039,7 +1039,7 @@ else if (biliEl) {
       if (want && !(await ext.permissions.request(BILI))) { biliEl.checked = false; return; }
       await setBili(want);
     } catch (e) { biliEl.checked = false; await setBili(false).catch(() => {}); $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
-    finally { biliEl.disabled = false; syncBg(); offerBili(); }
+    finally { biliEl.disabled = false; syncBg(); offerBili(); if (biliEl.checked) document.querySelector(".news-bili")?.remove(); }
   });
 }
 // ---- what is new since the reader last looked ----
@@ -1047,7 +1047,11 @@ else if (biliEl) {
 // the toolbar icon goes away with it.
 async function showNews() {
   const box = $("news"); if (!box) return;
-  const { entries, more } = news(await getSeen(), __VERSION__);
+  // The record is also kept here, for a browser whose extension database cannot be written.
+  let seen = await getSeen();
+  try { const mine = localStorage.getItem("changelog-seen"); if (mine && (seen == null || compareVersions(mine, seen) > 0)) seen = mine; } catch { /* storage unavailable */ }
+  const { entries, more } = news(seen, __VERSION__);
+  $("news-all").href = new URL("changelog/", SITE).href;
   if (!entries.length) { box.hidden = true; return; }
   $("news-title").textContent = entries.length === 1 ? `${entries[0].version} 更新了什么` : "最近更新了什么";
   const list = $("news-list"); list.textContent = "";
@@ -1059,7 +1063,9 @@ async function showNews() {
       const bili = $("opt-bili");
       if (item.action === "bili" && bili?.isConnected && !bili.checked) {
         const b = document.createElement("button"); b.textContent = "开启";
-        b.addEventListener("click", () => { b.remove(); bili.click(); }); // the switch's own handler asks for the permission, inside this click
+        b.className = "news-bili";
+        // The switch's own handler asks for the permission, inside this click. It may have been switched on since.
+        b.addEventListener("click", () => { if (bili.disabled) return; b.remove(); if (!bili.checked) bili.click(); });
         li.append(b);
       }
       ul.append(li);
@@ -1072,10 +1078,13 @@ async function showNews() {
 }
 $("btn-news-ok")?.addEventListener("click", async () => {
   $("news").hidden = true;
+  try { localStorage.setItem("changelog-seen", __VERSION__); } catch { /* storage unavailable */ }
   await setSeen(__VERSION__);
   ext.runtime.sendMessage({ type: "news-seen" }).catch(() => {});
   offerBili();
 });
+// Seen in another window's panel: this one's card goes too.
+ext.runtime?.onMessage?.addListener((m) => { if (m?.type === "news-seen") showNews().then(offerBili); });
 if (!$("opt-bili")?.isConnected) showNews(); // otherwise shown once the Bilibili switch knows its state
 
 els.feedBg?.addEventListener("change", () => {

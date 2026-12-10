@@ -52,10 +52,19 @@ async function markNews() {
     if (text) { await ext.action.setBadgeBackgroundColor({ color: "#b3261e" }); await ext.action.setBadgeTextColor?.({ color: "#ffffff" }); }
   } catch (e) { console.warn("marking the icon failed", e); }
 }
-// A new install has no model yet: show how to get it; there is no news for someone who just arrived.
-ext.runtime.onInstalled.addListener(async ({ reason }) => {
-  if (reason === "install") { await setSeen(VERSION); ext.tabs.create({ url: ext.runtime.getURL("welcome.html") }); }
-  markNews();
+const clearMark = () => ext.action.setBadgeText({ text: "" }).catch(() => {});
+// One at a time, in order: an install records what it has seen before the mark is worked out.
+let marking = Promise.resolve();
+const mark = (before) => (marking = marking.then(before).then(markNews).catch((e) => console.warn("marking the icon failed", e)));
+// A new install has no model yet: show how to get it; there is no news for someone who just arrived. Firefox
+// reports "install" each time the add-on is loaded again, with its storage kept: a record already there stays.
+ext.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") ext.tabs.create({ url: ext.runtime.getURL("welcome.html") });
+  mark(reason === "install" ? async () => { if ((await getSeen()) === null) await setSeen(VERSION); } : undefined);
 });
-ext.runtime.onStartup.addListener(markNews); // the mark does not survive a restart of the browser by itself
-ext.runtime.onMessage.addListener((m) => { if (m?.type === "news-seen") markNews(); });
+ext.runtime.onStartup.addListener(() => mark()); // the mark does not survive a restart of the browser by itself
+// The panel has recorded it; clearing here does not depend on reading that back.
+ext.runtime.onMessage.addListener((m) => { if (m?.type === "news-seen") marking = marking.then(clearMark); });
+// Switching the extension off and on again loses the mark without either event above. Late enough for an
+// install to have recorded itself first.
+setTimeout(() => mark(), 1500);

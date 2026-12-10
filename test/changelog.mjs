@@ -1,4 +1,4 @@
-// The changelog: every released version has an entry, and the right ones are announced.
+// The changelog: the version being released has an entry, and the right ones are announced.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CHANGELOG, UNANNOUNCED_SINCE, badgeFor, compareVersions, news, releaseNotes } from "../src/changelog.js";
@@ -36,5 +36,9 @@ assert.deepEqual(v(far), ["1.5.0", "1.4.0", "1.3.0"]); assert.equal(far.more, 2,
 assert.ok(CHANGELOG.some((e) => e.version === UNANNOUNCED_SINCE));
 assert.deepEqual(v(news(null, version)), v(news(UNANNOUNCED_SINCE, version)), "no record: told what came after the last unannounced version");
 assert.ok(news(null, version).entries.length >= 1);
+assert.deepEqual(v(news(undefined, "1.5.0", log)), [], "an unreadable record: say nothing");
+const fx = [{ version: "2.1.0", kind: "feature", items: [{ text: "a", action: "bili" }] }, { version: "2.0.0", kind: "feature", items: [{ text: "b", action: "bili" }, { text: "c" }] }];
+assert.deepEqual(news("1.0.0", "2.1.0", fx, true).entries.map((e) => [e.version, e.items.length]), [["2.0.0", 1]], "items this build cannot offer are left out, and versions left empty with them");
+assert.equal(news("1.0.0", "2.1.0", fx, false).entries.length, 2);
 assert.equal(releaseNotes("1.3.0", log), "- b\n"); assert.throws(() => releaseNotes("9.9.9", log));
 console.log("changelog ok");

@@ -439,7 +439,7 @@ function changelogPage() {
     body: `
 <section class="wrap page-head guide-head">
   <h1>更新记录</h1>
-  <p class="lead">每个版本改了什么。安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
+  <p class="lead">0.12.3 以来每个版本改了什么。更早的版本和安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
 </section>
 <section class="wrap prose guide-body">
 ${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>${esc(e.date)}</small></h2>
