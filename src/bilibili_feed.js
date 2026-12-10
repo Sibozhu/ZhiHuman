@@ -194,7 +194,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
           const tip = `${answer.text}${answer.link ? `\n核验名单:${answer.link}` : ""}`;
           set(bvid, "verified", "已核验", tip); post({ type: "note", key: `bili:${bvid}`, status: "verified", tip });
         }
-        else if (answer.type === "hold") { hold(bvid); halted = true; }
+        else if (answer.type === "hold") { hold(bvid); halted = busy; } // only a pump that is running has anything to stop
         else set(bvid, "error", "失败", `检测失败:${answer.message}。点标记重试。`);
   }
   async function pump() {
@@ -245,7 +245,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         if (halted) { halted = false; hold(bvid); break; } // read, not scored: asked again when the host is back
         scoring = score(bvid, clip, url);
       }
-    } finally { busy = false; }
+    } finally { busy = false; halted = false; }
   }
 
   // ---- finding covers ----

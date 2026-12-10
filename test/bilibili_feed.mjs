@@ -121,6 +121,17 @@ try {
     await p.evaluate(() => { window.host.enabled = true; window.host.say({ type: "enabled", enabled: true }); });
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
     ok("the host switching off in the middle of a video leaves nothing stuck; switching on again finishes the page");
+    { // Switched off while the last video is still being scored and nothing is being read: nothing is left over for later.
+      const q = await open(HOME, page([1].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 1500 });
+      await settle(q, () => window.log.filter((x) => x.t === "score").length === 1 && !window.feed.state.busy);
+      await new Promise((x) => setTimeout(x, 150));
+      await q.evaluate(() => { window.host.enabled = false; window.host.say({ type: "enabled", enabled: false, tip: "已关闭" }); });
+      await settle(q, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "hold") && !window.feed.state.busy);
+      await q.evaluate(() => { window.host.enabled = true; window.host.say({ type: "enabled", enabled: true }); });
+      await settle(q, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
+      ok("switching off while the last video is still being scored, then on again: it is finished, not left as switched off");
+      await q.close();
+    }
     // A done badge leaves the click to the cover; the script stopping removes everything and reads no more.
     const went = await p.evaluate(() => { let n = 0; document.querySelector("a.bili-video-card__image--link").addEventListener("click", (e) => { n++; e.preventDefault(); }); document.querySelector(".zhb-badge").click(); return n; });
     assert.equal(went, 1);
