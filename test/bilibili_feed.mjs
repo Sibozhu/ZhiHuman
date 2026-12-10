@@ -67,6 +67,8 @@ try {
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].filter((b) => b.dataset.state === "done").length === 2);
     assert.deepEqual(new Set((await reads(p)).map((x) => x.bvid.slice(-2))), new Set(["09", "01"]));
     assert.equal(await p.$eval(".is-rcmd a", (a) => a.querySelector(":scope > .zhb-badge")?.dataset.bvid.slice(-2) + " " + a.getAttribute("href").slice(0, 20)), "09 //cm.bilibili.com/cm");
+    const through = await p.evaluate(() => { const n = [0, 0]; document.querySelectorAll("a.bili-video-card__image--link").forEach((a, i) => { a.addEventListener("click", (e) => { n[i]++; e.preventDefault(); }); a.querySelector(".zhb-badge").click(); a.querySelector(".zhb-badge").click(); }); return n; });
+    assert.deepEqual(through, [0, 2], "a click on the badge of a promoted card never reaches the counter's link; on an ordinary card it is the cover's");
     ok("a promoted card, whose link goes to Bilibili's counter, is recognised and read");
     await p.close();
   }
@@ -173,6 +175,7 @@ try {
   assert.equal(promotedBvid(`https://www.bilibili.com/video/${id(7)}`), null, "only the counter's links are opened up");
   assert.equal(promotedBvid(`https://example.com/?to=//cm.bilibili.com/&msg=${encodeURIComponent("e|" + Buffer.from(`https://www.bilibili.com/video/${id(7)}`).toString("base64"))}`), null, "another site's link is not read this way");
   assert.equal(promotedBvid(null), null);
+  assert.equal(promotedBvid("https://cm.bilibili.com/x?msg=" + encodeURIComponent("e|" + Buffer.concat([Buffer.from([1, 2]), Buffer.from(`https://www.bilibili.com/video/${id(7)}`), Buffer.from([0x32, 0x41])]).toString("base64"))), id(7), "the address ends at the id and the bytes after it are letters");
   ok("the video of a promoted card is read out of its link");
 }
 // ---- the gate shared by all tabs ----

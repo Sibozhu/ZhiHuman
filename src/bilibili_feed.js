@@ -35,7 +35,7 @@ export function promotedBvid(href) {
     for (const part of msg.split(",")) {
       const b64 = part.replace(/^\w+\|/, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
       if (b64.length < 40 || /[^A-Za-z0-9+/]/.test(b64)) continue;
-      const found = /bilibili\.com\/video\/(BV[0-9A-Za-z]{10})(?![0-9A-Za-z])/.exec(atob(b64.slice(0, b64.length - (b64.length % 4 === 1 ? 1 : 0))));
+      const found = /bilibili\.com\/video\/(BV[0-9A-Za-z]{10})/.exec(atob(b64.slice(0, b64.length - (b64.length % 4 === 1 ? 1 : 0))));
       if (found) return found[1];
     }
   } catch { /* not the shape expected: not a video this script knows how to name */ }
@@ -273,6 +273,8 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     b.addEventListener("click", (ev) => {
       // Only a badge that offers something on a click takes it; otherwise the click is the cover's.
       const v = videos.get(bvid);
+      // On a promoted card the cover's link is Bilibili's counter of clicks: a click on the badge is never passed on to it.
+      if (kind === "cover" && promotedBvid(b.parentElement?.getAttribute("href"))) { ev.preventDefault(); ev.stopPropagation(); }
       if (stopped || !v || !["paused", "error"].includes(v.state)) return;
       ev.preventDefault(); ev.stopPropagation();
       if (v.state === "paused") resume();
