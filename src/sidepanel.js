@@ -958,10 +958,12 @@ function renderFeedStats() {
 }
 // The badges are scored in the background page; this panel only holds the switches and shows the counts.
 let feedBg = true; try { feedBg = localStorage.getItem("feed-bg") !== "0"; } catch { /* storage unavailable */ }
-if (els.feedBg) { els.feedBg.checked = feedBg; els.feedBg.disabled = !feedOn; }
+// The background switch serves every kind of badge: it is live while any of them is on.
+const syncBg = () => { if (els.feedBg) els.feedBg.disabled = !feedOn && !$("opt-bili")?.checked; };
+if (els.feedBg) { els.feedBg.checked = feedBg; syncBg(); }
 els.feed?.addEventListener("change", () => {
   feedOn = els.feed.checked;
-  if (els.feedBg) els.feedBg.disabled = !feedOn;
+  syncBg();
   try { localStorage.setItem("feed", feedOn ? "1" : "0"); } catch { /* storage unavailable */ }
   toEngine({ t: "settings" });
 });
@@ -1026,8 +1028,8 @@ else if (biliEl) {
   ext.tabs?.onActivated?.addListener(() => { offerBili(); });
   ext.tabs?.onUpdated?.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === "complete")) offerBili(); });
   offerBili();
-  reconcileBili().then((on) => { biliEl.checked = on; });
-  ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; }); });
+  reconcileBili().then((on) => { biliEl.checked = on; syncBg(); });
+  ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; syncBg(); }); });
   biliEl.addEventListener("change", async () => {
     const want = biliEl.checked;
     biliEl.disabled = true; // one change at a time: a second click cannot overtake the first
@@ -1036,7 +1038,7 @@ else if (biliEl) {
       if (want && !(await ext.permissions.request(BILI))) { biliEl.checked = false; return; }
       await setBili(want);
     } catch (e) { biliEl.checked = false; await setBili(false).catch(() => {}); $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
-    finally { biliEl.disabled = false; offerBili(); }
+    finally { biliEl.disabled = false; syncBg(); offerBili(); }
   });
 }
 els.feedBg?.addEventListener("change", () => {

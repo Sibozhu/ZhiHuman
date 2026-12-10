@@ -111,7 +111,7 @@ const disabledReason = () => (!modelOk ? "model" : !feedOn() ? "off" : !bgOn() &
 const TIPS = {
   get model() { return modelUpdate ? "这个版本更新了检测模型,需要重新下载。在人乎的侧边栏里点「更新模型」,下载完成后这里会继续检测。" : "还没有下载检测模型。在人乎的侧边栏里下载后,这里会自动检测。"; },
   off: "「知乎卡片自动检测」已在人乎的侧边栏里关闭。",
-  panel: "已设为只在侧边栏打开时检测。打开人乎的侧边栏后继续。",
+  panel: "「关掉侧边栏也继续检测」已关闭。打开人乎的侧边栏后继续。",
 };
 const feed = initFeed({
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
