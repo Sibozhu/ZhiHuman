@@ -118,6 +118,17 @@
 <h3>模型</h3>
 <p id="engine-full" class="muted">模型未加载</p>
 <button id="btn-model-del" hidden>删除已下载的模型</button>
+<h3 id="speed-h">检测速度</h3>
+<p id="speed-none" class="muted">还没有记录。打开知乎或 B站,等检测标记出来后再回来看。</p>
+<div id="speed" hidden>
+  <div id="speed-sites"></div>
+  <details class="more">
+    <summary>最近每一条</summary>
+    <div class="speed-scroll"><table id="speed-rows"></table></div>
+  </details>
+  <p class="foot-links"><button id="speed-copy" class="link">复制这些数字</button><button id="speed-clear" class="link">清空</button></p>
+</div>
+<p class="muted speed-note">只记录每一步用了多久和字数,不记录看的是什么;只存在这台电脑上,最多 80 条,人乎不会把它发到任何地方。</p>
 <h3 id="how">怎么读这个结果</h3>
 <ul>
       <li>全部计算在本机浏览器完成,页面文本不会上传。</li>

@@ -178,6 +178,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     const v = videos.get(bvid); if (!v || v.state !== "asked") return;
     if (paused()) { showPause(); return; }
     set(bvid, "queued", "排队", "排队读取字幕。为了不打扰 B站,每几秒只读取一个视频。");
+    v.queuedAt = performance.now();
     queue.push(bvid); pump();
   }
   // A video whose cover is in view and that nothing is known about yet: ask the host first.
@@ -203,7 +204,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   const kept = new Map();
   const keep = (bvid, clip, url) => { kept.delete(bvid); kept.set(bvid, { clip, url }); if (kept.size > 8) kept.delete(kept.keys().next().value); };
   // Hands a video that has been read to the model's queue. False: the pump stops here.
-  async function hand(bvid, v, clip, url) {
+  async function hand(bvid, v, clip, url, timing = null) {
     set(bvid, "scoring", "检测中", "字幕已读取,等待模型检测…");
     while (pending.length >= Math.max(1, L.AHEAD) && !stopped) await pending[0];
     if (stopped) return false;
@@ -211,15 +212,16 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     const mine = scoring.then(() => {
       if (stopped || videos.get(bvid) !== v) return undefined;
       if (v.state !== "scoring" && v.state !== "running") { if (v.state === "hold") keep(bvid, clip, url); return undefined; }
-      return score(bvid, clip, url);
+      return score(bvid, clip, url, timing && { ...timing, beforeMs: Math.round(performance.now() - timing.queuedAt) });
     }).catch(() => {}).then(() => { pending.splice(pending.indexOf(mine), 1); });
     pending.push(mine); scoring = mine;
     return true;
   }
-  async function score(bvid, clip, url) {
+  // `timing`: how long the turn and the reading took, for the speed figures in the side panel.
+  async function score(bvid, clip, url, timing = null) {
         const answer = await new Promise((done) => {
           waiting.set(bvid, done);
-          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url }, textType: clip.punctuated ? undefined : "zh_subtitle" })
+          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url }, textType: clip.punctuated ? undefined : "zh_subtitle", ...(timing ? { timing } : {}) })
             .then((ok) => { if (!ok && waiting.get(bvid) === done) { waiting.delete(bvid); done({ type: "error", message: "模型没有启动" }); } });
         });
         if (stopped) return;
@@ -245,7 +247,9 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         const had = kept.get(bvid);
         if (had) { kept.delete(bvid); if (await hand(bvid, v, had.clip, had.url)) continue; if (stopped) return; break; }
         if (readCount >= L.PAGE_MAX) { pageCap = true; showPause(); break; }
+        const t0 = performance.now();
         const g = await slot();
+        const t1 = performance.now();
         if (stopped) return;
         if (!g.go) { if (g.paused) setGate(g.paused); else { backToIdle([bvid, ...queue]); queue.length = 0; } break; }
         // The wait for the slot can take a while: look again before spending requests.
@@ -259,6 +263,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         readCount++;
         const url = `https://www.bilibili.com/video/${bvid}/`;
         const r = await read(url, undefined, shared);
+        const t2 = performance.now();
         if (stopped) return;
         const refused = r.status === "error" && TURNED_AWAY.has(Number(r.code ?? NaN));
         const gone = r.status === "error" && GONE.has(Number(r.code ?? NaN));
@@ -275,7 +280,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", key: `bili:${bvid}`, status: nothing }); continue; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
         if (!enabled) { keep(bvid, clip, url); hold(bvid); break; }
-        if (!(await hand(bvid, v, clip, url))) { if (stopped) return; break; }
+        if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt ?? t0, slotMs: Math.round(t1 - t0), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }
       }
     } finally { busy = false; halted = false; }
   }
