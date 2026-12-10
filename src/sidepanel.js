@@ -1130,7 +1130,7 @@ function renderSpeed() {
   const head = el("tr"); for (const h of ["", "字数", "等读取", "读取", "等模型", "检测", "合计"]) head.append(el("th", h)); rows.append(head);
   let prev = null;
   for (const r of [...speedLog].reverse().slice(0, 40)) {
-    const tr = el("tr", null, prev && Math.abs(began(prev) - r.at) >= BATCH_GAP_MS ? "gap" : ""), ms = (x) => (x == null ? "" : (x / 1000).toFixed(1));
+    const tr = el("tr", null, prev && began(prev) - r.at >= BATCH_GAP_MS ? "gap" : ""), ms = (x) => (x == null ? "" : (x / 1000).toFixed(1));
     const total = whole(r), queue = Math.max(0, total - r.inferMs - (r.loadMs ?? 0) - (r.page?.slotMs ?? 0) - (r.page?.readMs ?? 0));
     for (const c of [r.site === "bili" ? "B站" : "知乎", r.chars, ms(r.page?.slotMs), ms(r.page?.readMs), ms(queue), ms(r.inferMs), ms(total)]) tr.append(el("td", String(c)));
     rows.append(tr); prev = r;
