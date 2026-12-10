@@ -1,4 +1,5 @@
 import { ext } from "./ext.js";
+import { badgeFor, getSeen, news, setSeen } from "./changelog.js";
 
 // Chrome opens the panel through the sidePanel API; Firefox has no such API and shows the same
 // page in a sidebar instead. Chrome's call names the window, Firefox's acts on the active window,
@@ -41,7 +42,29 @@ ext.runtime.onMessage.addListener((m, sender, respond) => {
   }
 });
 
-// A new install has no model yet: show how to get it. Updates stay quiet.
+// After an update that brought something worth telling, the toolbar icon carries a mark until the reader has
+// looked at the card in the side panel. Nothing is opened: an update happens while the reader is busy elsewhere.
+const VERSION = ext.runtime.getManifest().version;
+async function markNews() {
+  const text = badgeFor(news(await getSeen(), VERSION).entries);
+  try {
+    await ext.action.setBadgeText({ text });
+    if (text) { await ext.action.setBadgeBackgroundColor({ color: "#b3261e" }); await ext.action.setBadgeTextColor?.({ color: "#ffffff" }); }
+  } catch (e) { console.warn("marking the icon failed", e); }
+}
+const clearMark = () => ext.action.setBadgeText({ text: "" }).catch(() => {});
+// One at a time, in order: an install records what it has seen before the mark is worked out.
+let marking = Promise.resolve();
+const mark = (before) => (marking = marking.then(before).then(markNews).catch((e) => console.warn("marking the icon failed", e)));
+// A new install has no model yet: show how to get it; there is no news for someone who just arrived. Firefox
+// reports "install" each time the add-on is loaded again, with its storage kept: a record already there stays.
 ext.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") ext.tabs.create({ url: ext.runtime.getURL("welcome.html") });
+  mark(reason === "install" ? async () => { if ((await getSeen()) === null) await setSeen(VERSION); } : undefined);
 });
+ext.runtime.onStartup.addListener(() => mark()); // the mark does not survive a restart of the browser by itself
+// The panel has recorded it; clearing here does not depend on reading that back.
+ext.runtime.onMessage.addListener((m) => { if (m?.type === "news-seen") marking = marking.then(clearMark); });
+// Switching the extension off and on again loses the mark without either event above. Late enough for an
+// install to have recorded itself first.
+setTimeout(() => mark(), 1500);
