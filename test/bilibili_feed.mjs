@@ -65,7 +65,7 @@ try {
     assert.deepEqual(new Set(r.map((x) => x.bvid.slice(-2))), new Set(["01", "02", "03"]));
     assert.ok(r.every((x) => !x.overlapping), "one video at a time");
     assert.ok(r.slice(1).every((x, i) => x.at - r[i].at >= 300), `at least the gap between two videos: ${r.map((x) => Math.round(x.at)).join(", ")}`);
-    assert.equal(b["01"], "done:42%"); assert.equal(b["04"], "idle:…");
+    assert.equal(b["01"], "done:42% AI"); assert.equal(b["04"], "idle:…");
     assert.equal(await p.$eval(".zhb-badge", (x) => x.parentElement.matches("a.bili-video-card__image--link.zhb-host")), true);
     const sent = await p.evaluate(() => window.log.filter((x) => x.t === "score"));
     assert.ok(sent.every((x) => x.textType === "zh_subtitle" && x.chars > 200 && x.chars <= 2400 + 300), JSON.stringify(sent[0]));
@@ -79,7 +79,7 @@ try {
   { // What the host already knows costs no request; a video without subtitles is noted for next time.
     const p = await open(HOME, page([1, 2, 3].map(card).join("")), { [id(3)]: "none" }, {}, { [id(1)]: { result: { pct: 91, level: "ai", sents: 9, flagged: 8 }, used: 2300 }, [id(2)]: { status: "none" } });
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => ["done", "skip"].includes(b.dataset.state)));
-    assert.deepEqual(await badges(p), { "01": "done:AI 91%", "02": "skip:无字幕", "03": "skip:无字幕" });
+    assert.deepEqual(await badges(p), { "01": "done:91% AI", "02": "skip:无字幕", "03": "skip:无字幕" });
     assert.deepEqual((await reads(p)).map((x) => x.bvid), [id(3)]);
     assert.equal(await p.evaluate(() => window.log.some((x) => x.t === "note" && x.key.endsWith("03"))), true);
     assert.match(await p.$eval(".zhb-badge", (b) => b.title), /字幕整体被模型判为 AI[\s\S]*只看字幕文字/);
@@ -141,7 +141,7 @@ try {
     const url = `https://www.bilibili.com/video/${id(7)}/`;
     const p = await open(url, page(card(1), `<h1 class="video-title">正在看的视频</h1>`));
     await settle(p, () => document.querySelector('.zhb-badge[data-kind="title"]')?.dataset.state === "done");
-    assert.equal((await badges(p))["07t"], "done:42%");
+    assert.equal((await badges(p))["07t"], "done:42% AI");
     await p.evaluate((href) => { document.querySelector("a.bili-video-card__image--link").href = href; }, `https://www.bilibili.com/video/${id(8)}`);
     await settle(p, () => document.querySelector('a .zhb-badge')?.dataset.bvid.endsWith("08") && document.querySelector('a .zhb-badge').dataset.state === "done");
     assert.equal(await p.$$eval("a .zhb-badge", (x) => x.length), 1);
