@@ -1,6 +1,7 @@
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
 import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
+import { BATCH_GAP_MS, batches, began, engineName, exportText, secs, steps, summarise, valid, verdict, whole } from "./speed.js";
 import { modelStatus, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
 import { describeMatch } from "./allowlist.js";
@@ -1103,9 +1104,49 @@ els.feedBg?.addEventListener("change", () => {
 const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); };
 // The model may already be in memory for the badges, or get loaded by another window: show that here too.
 const attachIfLoaded = ({ phase }) => { if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {}); };
+// ---- speed: how long the badges took, from the host's records ----
+let speedLog = [];
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+function renderSpeed() {
+  const box = $("speed"), sites = $("speed-sites"), rows = $("speed-rows"); if (!box) return;
+  box.hidden = !speedLog.length; $("speed-none").hidden = !!speedLog.length;
+  sites.replaceChildren(); rows.replaceChildren();
+  for (const [site, name, unit] of [["bili", "B站视频", "个视频"], ["zhihu", "知乎", "条"]]) {
+    const all = batches(speedLog, site); if (!all.length) continue;
+    const s = summarise(all[all.length - 1]), div = el("div", null, "speed-site");
+    div.append(el("b", `${name} · 最近一批`), document.createElement("br"),
+      el("span", `${s.count} ${unit},共 ${secs(s.wallMs)}`, "big"), el("span", ` · 第一个标记 ${secs(s.firstMs)} · 平均每${unit.replace("个", "")} ${secs(s.perItemMs)}`));
+    const dl = el("dl");
+    const row = (k, v) => dl.append(el("dt", k), el("dd", v));
+    if (s.slotMs != null) { row("在页面里排队(平均)", secs(s.lineMs)); row("等待轮到读取(平均)", secs(s.slotMs)); row("读取字幕(平均)", secs(s.readMs)); }
+    row("排队等模型(平均)", secs(s.queueMs));
+    row("模型检测(平均 / 中位)", `${secs(s.inferMs)} / ${secs(s.inferMedianMs)}`);
+    row("检测速度", `每秒 ${Math.round(s.charsPerSec)} 字 · ${engineName(s)}`);
+    row("模型在算的时间占比", `${Math.round(s.modelBusy * 100)}%`);
+    if (s.loadMs >= 500) row("其中加载模型", secs(s.loadMs));
+    div.append(dl, el("p", verdict(s)));
+    sites.append(div);
+  }
+  const head = el("tr"); for (const h of ["", "字数", "排队", "等读取", "读取", "等模型", "检测", "合计"]) head.append(el("th", h)); rows.append(head);
+  let prev = null;
+  for (const r of [...speedLog].reverse().slice(0, 40)) {
+    const tr = el("tr", null, prev && (prev.load !== r.load || began(prev) - r.at >= BATCH_GAP_MS) ? "gap" : ""), ms = (x) => (x == null ? "" : (x / 1000).toFixed(1));
+    const st = steps(r);
+    for (const c of [r.site === "bili" ? "B站" : "知乎", r.chars ?? "", ms(r.page?.lineMs), ms(r.page?.slotMs), ms(r.page?.readMs), ms(st.queueMs + st.loadMs), ms(st.inferMs), ms(whole(r))]) tr.append(el("td", String(c)));
+    rows.append(tr); prev = r;
+  }
+}
+$("speed-copy")?.addEventListener("click", async (e) => {
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(exportText(speedLog, __VERSION__)); b.textContent = "已复制"; } catch { b.textContent = "复制失败"; }
+  setTimeout(() => { b.textContent = "复制这些数字"; }, 2000);
+});
+$("speed-clear")?.addEventListener("click", () => { speedLog = []; renderSpeed(); toEngine({ t: "speed-clear" }); });
 openEngine({
-  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); },
+  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); speedLog = Array.isArray(m.speed) ? m.speed.filter(valid) : []; renderSpeed(); },
   stats: onFeedStats, phase: attachIfLoaded,
+  speed: (m) => { if (valid(m.entry)) { speedLog.push(m.entry); if (speedLog.length > 80) speedLog.shift(); renderSpeed(); } },
+  "speed-reset": () => { speedLog = []; renderSpeed(); },
 });
 // The welcome page's button: start the first download without a second click.
 ext.runtime?.onMessage?.addListener((m, _sender, respond) => {

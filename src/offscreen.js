@@ -2,6 +2,7 @@
 // their badges whether or not a side panel is open; side panels connect to it for page runs and for the
 // model download. It is created on demand by the background service worker, drops the model from memory
 // after a while without work, and closes itself when nothing is connected.
+import { valid } from "./speed.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN } from "./language.js";
 import { initFeed } from "./feed.js";
 import { makeGate } from "./bilibili_gate.js";
@@ -113,6 +114,15 @@ const TIPS = {
   off: "「知乎卡片自动检测」已在人乎的侧边栏里关闭。",
   panel: "「关掉侧边栏也继续检测」已关闭。打开人乎的侧边栏后继续。",
 };
+// ---- speed: how long detections took, for the side panel. Numbers only, kept on this device. ----
+const SPEED = "speed-log", SPEED_MAX = 80;
+let speed = []; try { const s = JSON.parse(localStorage.getItem(SPEED) ?? "[]"); if (Array.isArray(s)) speed = s.filter(valid).slice(-SPEED_MAX); } catch { /* storage unavailable */ }
+function timed(site, rec) {
+  const info = readyMsg?.info, entry = { site, backend: info?.backend ?? null, half: info?.half ?? null, threads: info?.threads ?? null, ...rec };
+  speed.push(entry); if (speed.length > SPEED_MAX) speed = speed.slice(-SPEED_MAX);
+  try { localStorage.setItem(SPEED, JSON.stringify(speed)); } catch { /* storage full or unavailable */ }
+  broadcast({ t: "speed", entry });
+}
 const feed = initFeed({
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
   isEnabled: () => disabledReason() == null, disabledReason, disabledTip: () => TIPS[disabledReason()] ?? null,
@@ -121,6 +131,7 @@ const feed = initFeed({
   postToWorker: (m) => worker?.postMessage(m),
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
+  onTiming: (rec) => timed("zhihu", rec),
   onStats: (tabId, s) => { if (tabId == null) return; if (s) stats.set(tabId, s); else stats.delete(tabId); broadcast({ t: "stats", tabId, stats: s }); },
 });
 
@@ -135,7 +146,7 @@ const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 const biliFeed = initFeed({
-  name: "bili-feed", jobPrefix: "bili:", tabsUrl: "https://www.bilibili.com/*",
+  name: "bili-feed", jobPrefix: "bili:", tabsUrl: "https://www.bilibili.com/*", onTiming: (rec) => timed("bili", rec),
   gate: makeGate({ load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
   allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
   remember: {
@@ -159,7 +170,8 @@ ext.runtime.onConnect.addListener((port) => {
   panels.set(port, id); touch();
   port.onMessage.addListener((m) => {
     touch();
-    if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats] });
+    if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats], speed });
+    else if (m.t === "speed-clear") { speed = []; try { localStorage.removeItem(SPEED); } catch { /* storage unavailable */ } broadcast({ t: "speed-reset" }); }
     else if (m.t === "init") {
       // A load the badges started cannot download: a panel that may download takes over.
       if (phase === "init" && m.params.allowDownload && !initParams?.allowDownload) reset("改为下载模型", port);

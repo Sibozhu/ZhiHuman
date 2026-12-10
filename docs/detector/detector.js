@@ -196,11 +196,11 @@ var allowKey = (key) => {
   const m = /^(answer|article):(\d+)$/.exec(key);
   return m ? `zhihu-${m[1]}:${m[2]}` : null;
 };
-function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002", disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity }) {
+function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002", disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity, onTiming }) {
   const ports = /* @__PURE__ */ new Set();
   const queue = [];
   const cache = /* @__PURE__ */ new Map();
-  let current = null, seq2 = 0;
+  let current = null, seq2 = 0, loads = 0;
   const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
   const recall = (key) => {
     const e = known?.get(key);
@@ -252,9 +252,10 @@ function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https:/
     onActivity?.();
     const item = queue.shift();
     if (!ports.has(item.port)) return next();
-    current = { ...item, id: `${jobPrefix}${++seq2}`, results: [] };
+    current = { ...item, id: `${jobPrefix}${++seq2}`, results: [], startedAt: performance.now(), chunkMs: [] };
     try {
       await ensureWorker();
+      current.loadedAt = performance.now();
     } catch (e) {
       send(item.port, { type: "error", key: item.key, message: `\u6A21\u578B\u52A0\u8F7D\u5931\u8D25:${e.message}` });
       current = null;
@@ -267,8 +268,10 @@ function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https:/
   function onWorkerMessage2(m) {
     if (typeof m.job !== "string" || !m.job.startsWith(jobPrefix)) return false;
     if (!current || m.job !== current.id) return true;
-    if (m.type === "chunk") current.results[m.index] = m.result;
-    else {
+    if (m.type === "chunk") {
+      current.results[m.index] = m.result;
+      current.chunkMs[m.index] = Number(m.ms) || 0;
+    } else {
       const c = current;
       current = null;
       if (m.type === "done") {
@@ -277,6 +280,23 @@ function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https:/
         keep(c.key, { result: entry.result, used: c.used });
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
         send(c.port, c.detail ? { type: "detail", key: c.key, ...entry } : { type: "result", key: c.key, result: entry.result });
+        try {
+          const done = performance.now(), ms = (x) => Math.max(0, Math.round(x));
+          if (!c.quiet) onTiming?.({
+            at: Date.now(),
+            load: c.load,
+            chars: c.used,
+            chunks: c.chunks.length,
+            tokens: c.results.reduce((n, r) => n + (r?.tokens ?? 0), 0),
+            waitMs: ms(c.startedAt - c.queuedAt),
+            loadMs: ms((c.loadedAt ?? c.startedAt) - c.startedAt),
+            inferMs: ms(c.chunkMs.reduce((a, b) => a + (b || 0), 0)),
+            chunkMs: c.chunkMs.map(ms),
+            totalMs: ms(done - c.queuedAt),
+            page: c.timing ?? null
+          });
+        } catch {
+        }
       } else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
       next();
     }
@@ -299,6 +319,7 @@ function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https:/
     if (port.name !== name) return;
     ports.add(port);
     gate?.attach(port);
+    const load = ++loads, quiet = port.sender?.tab?.incognito === true;
     send(port, { type: "hello", ...settings(), ...gate?.hello() });
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) {
@@ -354,7 +375,9 @@ function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https:/
         send(port, { type: "error", key: m.key, message: "\u6CA1\u6709\u53EF\u68C0\u6D4B\u7684\u6587\u5B57" });
         return;
       }
-      const job2 = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : void 0 };
+      const num = (x) => Number.isFinite(x) && x >= 0 && x < 36e5 ? Math.round(x) : null;
+      const timing = m.timing && typeof m.timing === "object" ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
+      const job2 = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : void 0, queuedAt: performance.now(), timing, load, quiet };
       if (detail) queue.unshift({ ...job2, detail });
       else queue.push(job2);
       next();

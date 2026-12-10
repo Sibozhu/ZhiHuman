@@ -3,7 +3,7 @@ import { ext } from "./ext.js";
 // used to own: same postMessage / terminate / events, but the real worker lives in the background page
 // and is shared with the zhihu badges and with panels in other windows.
 let port = null, connecting = null, current = null;
-const handlers = { hello: null, stats: null, phase: null };
+const handlers = { hello: null, stats: null, phase: null, speed: null, "speed-reset": null };
 
 function onMessage(m) {
   if (m.t === "attached") { if (current && current.gen == null) current.gen = m.gen; }

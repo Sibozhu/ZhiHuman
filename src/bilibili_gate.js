@@ -13,7 +13,7 @@
 // The same when the record cannot be written (`save` returns false): what cannot be remembered is not handed out
 // again at every start. While running, time is counted on `mono`, a clock that the system's clock being set does not
 // move; the wall clock (`now`) only dates what is saved, for the time the host was not running.
-export function makeGate({ gapMs = 2500, burst = 6, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now(), mono = now } = {}) {
+export function makeGate({ gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now(), mono = now } = {}) {
   const ports = new Set(), waiters = [];
   let holder = null, lastStart = -Infinity, before = -Infinity, timer = null;
   const rec = load();
