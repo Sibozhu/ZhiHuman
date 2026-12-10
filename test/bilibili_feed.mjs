@@ -42,7 +42,7 @@ try {
       const listeners = [];
       const say = (x) => setTimeout(() => listeners.forEach((f) => f(x)), 5);
       // The host's side: the real gate, a stand-in for the model.
-      const gate = window.gate = ZhBili.makeGate({ gapMs: limits.GAP_MS ?? 300, pauseMs: limits.PAUSE_MS ?? 600, burst: limits.BURST ?? 1, burstGapMs: limits.BURST_GAP_MS ?? 50 }), hostEnd = { postMessage: say };
+      const gate = window.gate = ZhBili.makeGate({ gapMs: limits.GAP_MS ?? 300, pauseMs: limits.PAUSE_MS ?? 600, burst: limits.BURST ?? 1, burstGapMs: limits.BURST_GAP_MS ?? 50, load: () => ({ tokens: limits.BURST ?? 1, at: Date.now() }) }), hostEnd = { postMessage: say };
       gate.attach(hostEnd);
       window.host = { say, enabled: true };
       const port = { onMessage: { addListener: (f) => listeners.push(f) }, onDisconnect: { addListener() {} }, disconnect() {},
@@ -81,7 +81,7 @@ try {
     // The allowance has filled a little during the burst, so the fifth comes somewhat sooner than a whole gap.
     assert.ok(d[3] >= 300 && d[4] >= 540 && at[5] - at[0] >= 1150, `then the steady pace, and never more than the allowance plus one per gap: ${d.join(", ")}`);
     await p.close();
-    const q = await open(HOME, page([1, 2, 3, 4, 5, 6].map(card).join("")), {}, { GAP_MS: 600, BURST: 6, BURST_GAP_MS: 30, SCORE_MS: 1500, AHEAD: 2 });
+    const q = await open(HOME, page([1, 2, 3, 4, 5, 6].map(card).join("")), {}, { GAP_MS: 600, BURST: 6, BURST_GAP_MS: 30, SCORE_MS: 1500 });
     await settle(q, () => window.log.some((x) => x.t === "result"));
     const early = await q.evaluate(() => { const l = window.log, i = l.findIndex((x) => x.t === "result"); return l.slice(0, i).filter((x) => x.t === "read").length; });
     assert.equal(early, 3, "with a slow model reading stops two videos ahead of it (and the one in hand)");
@@ -151,6 +151,7 @@ try {
     assert.equal((await reads(p)).length, 1);
     await p.evaluate(() => { window.host.enabled = true; window.host.say({ type: "enabled", enabled: true }); });
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
+    assert.equal((await reads(p)).length, 3, "the video that was read before the host stopped is not read again");
     ok("the host switching off in the middle of a video leaves nothing stuck; switching on again finishes the page");
     { // Switched off while the last video is still being scored and nothing is being read: nothing is left over for later.
       const q = await open(HOME, page([1].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 1500 });
@@ -220,21 +221,36 @@ try {
 }
 // ---- the gate shared by all tabs ----
 { // The allowance: used up in a burst, filled again one per gap, kept across a restart, taken away after a refusal.
-  let t = 1e6, saved = null; const got = [], port = { postMessage: (m) => got.push(m) };
-  const mk = () => { const g = makeGate({ gapMs: 1000, burst: 3, burstGapMs: 0, cautionMs: 50000, pauseMs: 100, now: () => t, load: () => saved, save: (s) => { saved = { ...s }; } }); g.attach(port); return g; };
+  let t = 1e6, m = 0, saved = null, writes = true; const got = [], port = { postMessage: (x) => got.push(x) };
+  const pass = (ms) => { t += ms; m += ms; };
+  const mk = () => { const g = makeGate({ gapMs: 1000, burst: 3, burstGapMs: 0, cautionMs: 50000, pauseMs: 100, now: () => t, mono: () => m, load: () => saved, save: (x) => { if (!writes) return false; saved = { ...x }; return true; } }); g.attach(port); return g; };
   let gate = mk();
-  const ask = (n = 1) => { let k = 0; for (let i = 0; i < n; i++) { const before = got.filter((m) => m.go).length; gate.message(port, { type: "slot", id: i }); if (got.filter((m) => m.go).length > before) { k++; gate.message(port, { type: "slot-done" }); } else gate.disconnect(port), gate.attach(port); } return k; };
-  assert.equal(ask(5), 3, "three at once, then no more");
-  t += 1000; assert.equal(ask(3), 1, "one more after one gap");
-  t += 10000; gate = mk(); assert.equal(ask(5), 3, "full again after a while, and no fuller; a restart starts from what was saved");
+  const ask = (n = 1) => { let k = 0; for (let i = 0; i < n; i++) { const before = got.filter((x) => x.go).length; gate.message(port, { type: "slot", id: i }); if (got.filter((x) => x.go).length > before) { k++; gate.message(port, { type: "slot-done" }); } else gate.disconnect(port), gate.attach(port); } return k; };
+  assert.equal(ask(5), 1, "nothing remembered: one read to begin with");
+  pass(10000); assert.equal(ask(5), 3, "three at once when it has filled, then no more");
+  pass(1000); assert.equal(ask(3), 1, "one more after one gap");
+  pass(10000); gate = mk(); assert.equal(ask(5), 3, "full again after a while, and no fuller; a restart starts from what was saved");
   gate = mk(); assert.equal(ask(2), 0, "a restart does not fill it");
-  t += 1000; gate.message(port, { type: "slot", id: 9 }); gate.message(port, { type: "slot-done", unused: true }); assert.equal(ask(2), 1, "a slot handed back unused costs nothing");
-  t += 5000; gate.message(port, { type: "slot", id: 10 }); gate.message(port, { type: "slot-done", refused: "请求过于频繁", kind: "refused" });
-  t += 20000; assert.equal(gate.state.cautious, true); assert.equal(ask(4), 1, "after a refusal: one at a time for a while");
-  t += 1000; assert.equal(ask(4), 1);
-  t += 60000; assert.equal(ask(5), 3, "and the allowance comes back later");
+  pass(1000); gate.message(port, { type: "slot", id: 9 }); gate.message(port, { type: "slot-done", unused: true }); assert.equal(ask(2), 1, "a slot handed back unused costs nothing");
+  // The system's clock being set, forward or back and forward again, fills nothing.
+  t += 3600e3; assert.equal(ask(3), 0, "the clock set an hour ahead");
+  t -= 7200e3; assert.equal(ask(3), 0); t += 7200e3; assert.equal(ask(3), 0, "set back and forward again");
+  pass(1000); assert.equal(ask(3), 1, "only time that has passed counts");
+  // Bilibili refuses: one at a time for a while, also across a restart.
+  pass(5000); gate.message(port, { type: "slot", id: 10 }); gate.message(port, { type: "slot-done", refused: "请求过于频繁", kind: "refused" });
+  pass(20000); assert.equal(gate.state.cautious, true); assert.equal(ask(4), 1, "after a refusal: one at a time for a while");
+  pass(1000); gate = mk(); assert.equal(ask(4), 1, "also after a restart");
+  pass(60000); assert.equal(ask(5), 3, "and the allowance comes back later");
+  // A record that cannot be written is not handed out again at every start.
+  pass(60000); writes = false; let n = 0; for (let i = 0; i < 5; i++) { gate = mk(); n += ask(4); pass(500); }
+  assert.equal(n, 0, `five restarts in 2.5 s without storage: ${n} reads`);
+  pass(1000); assert.equal(ask(3), 1, "without storage: the steady pace"); pass(5000); assert.equal(ask(3), 1);
+  writes = true; pass(60000); gate = mk(); assert.equal(ask(5), 3, "storage back: the allowance too");
   saved = { tokens: "x", at: t + 99999 }; gate = mk(); assert.equal(ask(3), 1, "a record that makes no sense starts slowly");
-  ok("the allowance of reads: a burst, then one per gap; kept across restarts; withdrawn for a while after Bilibili refuses");
+  // A record of the version before: written only after a refusal, and treated so.
+  saved = { until: t + 100, why: "请求过于频繁", kind: "refused", next: 200 }; gate = mk(); pass(30000);
+  assert.equal(gate.state.cautious, true); assert.equal(ask(4), 1, "an old record of a refusal: no burst when the pause ends");
+  ok("the allowance of reads: a burst, then one per gap; kept across restarts; unmoved by the clock being set; withdrawn after a refusal or without storage");
 }
 { // The gap runs from the start of one read to the start of the next, and a slot handed back unused does not count.
   const got = [], port = { postMessage: (m) => got.push([m.id, Date.now()]) }, gate = makeGate({ gapMs: 300 });

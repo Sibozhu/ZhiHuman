@@ -10,17 +10,29 @@
 // follow one another `burstGapMs` apart (a screenful of covers shows its badges quickly); once it is used up they
 // come one per `gapMs`, so over any long stretch Bilibili is asked no more often than without the allowance. After
 // Bilibili has turned a page away the allowance is one read for `cautionMs`: the steady pace only, no bursts.
-export function makeGate({ gapMs = 2500, burst = 6, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now() } = {}) {
+// The same when the record cannot be written (`save` returns false): what cannot be remembered is not handed out
+// again at every start. While running, time is counted on `mono`, a clock that the system's clock being set does not
+// move; the wall clock (`now`) only dates what is saved, for the time the host was not running.
+export function makeGate({ gapMs = 2500, burst = 6, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now(), mono = now } = {}) {
   const ports = new Set(), waiters = [];
   let holder = null, lastStart = -Infinity, before = -Infinity, timer = null;
-  let { until = 0, why = null, kind = null, next = pauseMs, tokens = burst, at = now(), cautious = 0 } = load() ?? {};
-  if (!Number.isFinite(tokens) || !Number.isFinite(at) || at > now()) { tokens = 1; at = now(); } // a record that makes no sense: start slowly
+  const rec = load();
+  // Nothing remembered: one read to begin with, the allowance fills from there.
+  let { until = 0, why = null, kind = null, next = pauseMs, tokens = 1, at = now(), cautious = 0 } = rec ?? {};
+  if (!Number.isFinite(tokens) || !Number.isFinite(at) || at > now()) { tokens = Math.min(1, Number.isFinite(tokens) ? tokens : 1); at = now(); } // a record that makes no sense: start slowly
   if (!Number.isFinite(cautious)) cautious = 0;
+  // A record from before there was an allowance was only ever written after Bilibili had refused: treated as such.
+  if (rec && rec.tokens === undefined && (until > 0 || next !== pauseMs)) { tokens = Math.min(tokens, 1); cautious = Math.max(cautious, (until > 0 ? until : now()) + cautionMs); }
+  let frail = false, atMono = mono();
   const tell = (port, m) => { try { port.postMessage(m); } catch { /* page gone */ } };
   const pause = () => (now() < until ? { until, why, kind } : null);
-  const persist = () => save({ until, why, kind, next, tokens, at, cautious });
-  const room = () => (now() < cautious ? 1 : Math.max(1, burst));
-  function refill() { const t = now(); tokens = Math.max(0, Math.min(room(), tokens + Math.max(0, t - at) / gapMs)); at = t; }
+  const room = () => (frail || now() < cautious ? 1 : Math.max(1, burst));
+  const persist = () => { frail = save({ until, why, kind, next, tokens, at, cautious }) === false; if (frail) tokens = Math.min(tokens, 1); };
+  function refill() { const m = mono(); tokens = Math.max(0, Math.min(room(), tokens + Math.max(0, m - atMono) / gapMs)); atMono = m; at = now(); }
+  // What filled up while the host was not running, by the wall clock, once. Then the record is written, which tells whether it can be.
+  tokens = Math.max(0, Math.min(room(), tokens + Math.max(0, now() - at) / gapMs)); at = now();
+  persist();
+  if (frail) tokens = 0; // nothing can be remembered: each start waits a gap before its first read
 
   function release(used) {
     if (!holder) return;
@@ -34,12 +46,12 @@ export function makeGate({ gapMs = 2500, burst = 6, burstGapMs = 400, cautionMs 
     const p = pause();
     if (p) { for (const w of waiters.splice(0)) tell(w.port, { type: "gate", id: w.id, paused: p }); return; }
     refill();
-    const wait = Math.max(lastStart + Math.min(burstGapMs, gapMs) - now(), tokens >= 1 ? 0 : Math.ceil((1 - tokens) * gapMs));
+    const wait = Math.max(lastStart + Math.min(burstGapMs, gapMs) - mono(), tokens >= 1 ? 0 : Math.ceil((1 - tokens) * gapMs));
     if (wait > 0) { timer = setTimeout(grant, wait); return; }
     const w = waiters.shift();
     // A page that never reports back (closed mid-read, crashed) gives the slot up after a while.
     holder = { port: w.port, timer: setTimeout(() => release(true), holdMs) };
-    before = lastStart; lastStart = now();
+    before = lastStart; lastStart = mono();
     tokens -= 1; persist();
     tell(w.port, { type: "gate", id: w.id, go: true });
   }
@@ -58,7 +70,7 @@ export function makeGate({ gapMs = 2500, burst = 6, burstGapMs = 400, cautionMs 
       if (m?.type === "slot-done") {
         if (holder?.port !== port) return true;
         if (typeof m.refused === "string") {
-          cautious = now() + cautionMs; tokens = 0; at = now();
+          cautious = now() + cautionMs; tokens = 0; at = now(); atMono = mono();
           until = now() + next; why = m.refused.slice(0, 80); kind = m.kind === "errors" ? "errors" : "refused"; next = Math.min(pauseMaxMs, next * 2);
           persist();
           for (const p of ports) tell(p, { type: "gate-paused", until, why, kind });

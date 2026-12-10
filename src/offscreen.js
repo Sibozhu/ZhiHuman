@@ -131,10 +131,10 @@ const biliReason = () => (!modelOk ? "model" : !biliOn() ? "off" : !bgOn() && !p
 const BILI_TIPS = { get model() { return TIPS.model; }, panel: TIPS.panel, off: "「B站视频封面上的检测标记」已在人乎的侧边栏里关闭。" };
 const BILI_KNOWN = "bili-known", BILI_PAUSE = "bili-pause";
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
-const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or unavailable */ } };
+const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 const biliFeed = initFeed({
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: "https://www.bilibili.com/*",
-  gate: makeGate({ load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
+  gate: makeGate({ load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
   allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
   remember: {
     // Results belong to the model and thresholds of the version that made them.

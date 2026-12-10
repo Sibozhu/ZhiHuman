@@ -15,7 +15,7 @@
 import { readBilibiliSubtitles } from "./bilibili.js";
 import { paragraphsFromCues } from "./subtitles.js";
 
-export const LIMITS = { SETTLE_MS: 800, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3, AHEAD: 3 };
+export const LIMITS = { SETTLE_MS: 800, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3, AHEAD: 2 };
 // Bilibili's "you are being rate limited or blocked" answers: API codes, and the HTTP statuses of its gateway.
 const TURNED_AWAY = new Set([-412, -352, -509, -799, -401, 412, 429]);
 const GONE = new Set([-404, -403, 62002, 62004, 62012]); // the video was deleted or is not public
@@ -195,9 +195,27 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   });
   const going = () => !stopped && enabled && !paused() && visible();
   // `halted`: the host answered that it is not scoring (switched off, no model). The pump stops reading ahead, once.
-  // Videos read and not yet scored wait in `pending`, scored one after another; reading goes at most AHEAD of the model.
+  // Videos read and not yet scored wait in `pending`, scored one after another. Reading stops when AHEAD of them
+  // wait there (the one being scored included), with one more read and in hand.
   let scoring = Promise.resolve(), halted = false;
   const pending = [];
+  // Subtitles read for a video the host then would not score (switched off): kept, so that it is not read twice.
+  const kept = new Map();
+  const keep = (bvid, clip, url) => { kept.delete(bvid); kept.set(bvid, { clip, url }); if (kept.size > 8) kept.delete(kept.keys().next().value); };
+  // Hands a video that has been read to the model's queue. False: the pump stops here.
+  async function hand(bvid, v, clip, url) {
+    set(bvid, "scoring", "检测中", "字幕已读取,等待模型检测…");
+    while (pending.length >= Math.max(1, L.AHEAD) && !stopped) await pending[0];
+    if (stopped) return false;
+    if (halted) { halted = false; keep(bvid, clip, url); hold(bvid); return false; }
+    const mine = scoring.then(() => {
+      if (stopped || videos.get(bvid) !== v) return undefined;
+      if (v.state !== "scoring" && v.state !== "running") { if (v.state === "hold") keep(bvid, clip, url); return undefined; }
+      return score(bvid, clip, url);
+    }).catch(() => {}).then(() => { pending.splice(pending.indexOf(mine), 1); });
+    pending.push(mine); scoring = mine;
+    return true;
+  }
   async function score(bvid, clip, url) {
         const answer = await new Promise((done) => {
           waiting.set(bvid, done);
@@ -211,7 +229,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
           const tip = `${answer.text}${answer.link ? `\n核验名单:${answer.link}` : ""}`;
           set(bvid, "verified", "已核验", tip); post({ type: "note", key: `bili:${bvid}`, status: "verified", tip });
         }
-        else if (answer.type === "hold") { hold(bvid); halted = busy; } // only a pump that is running has anything to stop
+        else if (answer.type === "hold") { keep(bvid, clip, url); hold(bvid); halted = busy; } // only a pump that is running has anything to stop
         else set(bvid, "error", "失败", `检测失败:${answer.message}。点标记重试。`);
   }
   async function pump() {
@@ -223,6 +241,9 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         if (!v || v.state !== "queued") continue;
         // Scrolled past before its turn: not read. It is considered again when it comes back into view.
         if (!inView(v)) { idle(bvid); continue; }
+        // Already read, before the host stopped scoring: straight to the model, Bilibili is not asked again.
+        const had = kept.get(bvid);
+        if (had) { kept.delete(bvid); if (await hand(bvid, v, had.clip, had.url)) continue; if (stopped) return; break; }
         if (readCount >= L.PAGE_MAX) { pageCap = true; showPause(); break; }
         const g = await slot();
         if (stopped) return;
@@ -252,16 +273,9 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         }
         const nothing = gone ? "gone" : NOTHING[r.status] ? r.status : null;
         if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", key: `bili:${bvid}`, status: nothing }); continue; }
-        if (!enabled) { hold(bvid); break; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
-        set(bvid, "scoring", "检测中", "字幕已读取,等待模型检测…");
-        // The model scores one at a time, in the order read; reading waits when AHEAD videos are waiting for it.
-        while (pending.length >= Math.max(1, L.AHEAD) && !stopped) await pending[0];
-        if (stopped) return;
-        if (halted) { halted = false; hold(bvid); break; } // read, not scored: asked again when the host is back
-        const mine = scoring.then(() => (stopped || videos.get(bvid) !== v || v.state !== "scoring" ? undefined : score(bvid, clip, url))).catch(() => {})
-          .then(() => { pending.splice(pending.indexOf(mine), 1); });
-        pending.push(mine); scoring = mine;
+        if (!enabled) { keep(bvid, clip, url); hold(bvid); break; }
+        if (!(await hand(bvid, v, clip, url))) { if (stopped) return; break; }
       }
     } finally { busy = false; halted = false; }
   }
@@ -355,7 +369,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   return {
     reconnect: () => { open().then(() => { for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } }); },
     stop() {
-      stopped = true; enabled = false;
+      stopped = true; enabled = false; kept.clear();
       mutations.disconnect(); observer.disconnect(); clearInterval(interval); clearTimeout(scanTimer); clearTimeout(gateTimer);
       doc.removeEventListener("visibilitychange", onVisibility);
       for (const [, done] of waiting) done({ type: "hold" });
