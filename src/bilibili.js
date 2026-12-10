@@ -42,11 +42,12 @@ export function wbiQuery(params, imgUrl, subUrl, wts = Math.floor(Date.now() / 1
 const isAi = (t) => String(t.lan).startsWith("ai-");
 const machineTranslated = (t) => isAi(t) && t.ai_type === 1;
 
-// The track to read: a Chinese one the uploader provided (usually a corrected transcript), else Bilibili's own speech
-// recognition (ai-zh). A machine translation is never read: it is machine-written text whoever spoke.
-export function pickTrack(subtitles) {
+// The track to read in a language ("zh" unless another is asked for): one the uploader provided (usually a corrected
+// transcript), else Bilibili's own speech recognition (ai-zh, ai-en…). A machine translation is never read: it is
+// machine-written text whoever spoke.
+export function pickTrack(subtitles, lang = "zh") {
   const list = (subtitles ?? []).filter((t) => t.subtitle_url && !machineTranslated(t));
-  return list.find((t) => /^zh/i.test(t.lan)) ?? list.find((t) => t.lan === "ai-zh") ?? null;
+  return list.find((t) => String(t.lan).toLowerCase().startsWith(lang)) ?? list.find((t) => t.lan === `ai-${lang}`) ?? null;
 }
 
 // What the tracks say about the language spoken: "zh" when Bilibili recognised Chinese speech, "other" when it
@@ -58,6 +59,37 @@ export function spokenLanguage(subtitles) {
   return null;
 }
 
+// The subtitle tracks of the part a page shows, and what is known of the part: { status: "list", subtitles, needLogin,
+// aid, bvid, cid, title, part, duration, loggedIn, tracks, spoken }, or { status: "error", code, message } when Bilibili
+// answers with an error. Throws when a request fails. `shared` is as for readBilibiliSubtitles.
+export async function readSubtitleList(href, fetchJson = defaultFetchJson, shared = null) {
+  const video = bilibiliVideo(href);
+  if (!video) return { status: "error", message: "这不是 B站的视频页面" };
+  const view = await fetchJson(`${API}/x/web-interface/view?${video.bvid ? `bvid=${video.bvid}` : `aid=${video.aid}`}`);
+  if (view.code !== 0 || !view.data) return { status: "error", code: view.code, message: view.message || `视频信息请求失败(${view.code})` };
+  const { aid, bvid, title } = view.data;
+  const part = view.data.pages?.find((x) => x.page === video.p) ?? view.data.pages?.[0];
+  const cid = part?.cid ?? view.data.cid;
+  const fresh = shared?.nav && Date.now() - shared.navAt < 600e3;
+  const nav = fresh ? shared.nav : await fetchJson(`${API}/x/web-interface/nav`);
+  if (shared && !fresh && nav.data?.wbi_img) { shared.nav = nav; shared.navAt = Date.now(); }
+  const img = nav.data?.wbi_img;
+  if (!img?.img_url || !img?.sub_url) return { status: "error", code: nav.code || null, message: nav.code && !nav.data ? nav.message || `签名参数请求失败(${nav.code})` : "没有拿到 B站的请求签名参数" };
+  const player = await fetchJson(`${API}/x/player/wbi/v2?${wbiQuery({ aid, cid }, img.img_url, img.sub_url)}`);
+  if (player.code !== 0) return { status: "error", code: player.code, message: player.message || `字幕列表请求失败(${player.code})` };
+  const subtitles = player.data?.subtitle?.subtitles ?? [];
+  return { status: "list", subtitles, needLogin: player.data?.need_login_subtitle === true,
+    aid, bvid, cid, title, part: (view.data.pages?.length ?? 1) > 1 ? { p: part?.page ?? 1, title: part?.part ?? "" } : null,
+    duration: part?.duration ?? view.data.duration ?? null, loggedIn: nav.data?.isLogin === true, tracks: subtitles.map((t) => t.lan),
+    spoken: spokenLanguage(subtitles) };
+}
+
+// The cues of a track from readSubtitleList: [{ start, end, text }], times in milliseconds. Throws when the request fails.
+export async function readTrack(track, fetchJson = defaultFetchJson) {
+  const file = await fetchJson(track.subtitle_url.replace(/^\/\//, "https://"), "omit");
+  return (file.body ?? []).map((c) => ({ start: Math.round((c.from ?? 0) * 1000), end: Math.round((c.to ?? 0) * 1000), text: String(c.content ?? "") }));
+}
+
 // Runs in the page. Returns { status, ... }: "ok" with the cues, "login" when Bilibili wants a login for subtitles,
 // "none" when the video has no subtitles, "translated" when its only Chinese subtitles are Bilibili's machine
 // translation, "foreign" when it has only subtitles in other languages, "error" otherwise.
@@ -65,31 +97,15 @@ export function spokenLanguage(subtitles) {
 // instead of once per video. An "error" result carries `code` when Bilibili or the network gave one (an API code such
 // as -412, or an HTTP status), so a caller reading many videos can tell that it is being turned away.
 export async function readBilibiliSubtitles(href = location.href, fetchJson = defaultFetchJson, shared = null) {
-  const video = bilibiliVideo(href);
-  if (!video) return { status: "error", message: "这不是 B站的视频页面" };
   try {
-    const view = await fetchJson(`${API}/x/web-interface/view?${video.bvid ? `bvid=${video.bvid}` : `aid=${video.aid}`}`);
-    if (view.code !== 0 || !view.data) return { status: "error", code: view.code, message: view.message || `视频信息请求失败(${view.code})` };
-    const { aid, bvid, title } = view.data;
-    const part = view.data.pages?.find((x) => x.page === video.p) ?? view.data.pages?.[0];
-    const cid = part?.cid ?? view.data.cid;
-    const fresh = shared?.nav && Date.now() - shared.navAt < 600e3;
-    const nav = fresh ? shared.nav : await fetchJson(`${API}/x/web-interface/nav`);
-    if (shared && !fresh && nav.data?.wbi_img) { shared.nav = nav; shared.navAt = Date.now(); }
-    const img = nav.data?.wbi_img;
-    if (!img?.img_url || !img?.sub_url) return { status: "error", code: nav.code || null, message: nav.code && !nav.data ? nav.message || `签名参数请求失败(${nav.code})` : "没有拿到 B站的请求签名参数" };
-    const player = await fetchJson(`${API}/x/player/wbi/v2?${wbiQuery({ aid, cid }, img.img_url, img.sub_url)}`);
-    if (player.code !== 0) return { status: "error", code: player.code, message: player.message || `字幕列表请求失败(${player.code})` };
-    const subtitles = player.data?.subtitle?.subtitles ?? [];
-    const base = { aid, bvid, cid, title, part: (view.data.pages?.length ?? 1) > 1 ? { p: part?.page ?? 1, title: part?.part ?? "" } : null,
-      duration: part?.duration ?? view.data.duration ?? null, loggedIn: nav.data?.isLogin === true, tracks: subtitles.map((t) => t.lan),
-      spoken: spokenLanguage(subtitles) };
-    if (!subtitles.length) return { ...base, status: player.data?.need_login_subtitle && !base.loggedIn ? "login" : "none" };
+    const list = await readSubtitleList(href, fetchJson, shared);
+    if (list.status !== "list") return list;
+    const { status, subtitles, needLogin, ...base } = list;
+    if (!subtitles.length) return { ...base, status: needLogin && !base.loggedIn ? "login" : "none" };
     const track = pickTrack(subtitles);
     if (!track && subtitles.some((t) => machineTranslated(t) && t.lan === "ai-zh")) return { ...base, status: "translated" };
     if (!track) return { ...base, status: "foreign", languages: subtitles.map((t) => t.lan_doc || t.lan) };
-    const file = await fetchJson(track.subtitle_url.replace(/^\/\//, "https://"), "omit");
-    const cues = (file.body ?? []).map((c) => ({ start: Math.round((c.from ?? 0) * 1000), end: Math.round((c.to ?? 0) * 1000), text: String(c.content ?? "") }));
+    const cues = await readTrack(track, fetchJson);
     return { ...base, status: "ok", lan: track.lan, lanDoc: track.lan_doc || track.lan, ai: track.lan.startsWith("ai-"), cues };
   } catch (e) {
     return { status: "error", code: e?.httpStatus ?? null, message: String(e?.message ?? e) };

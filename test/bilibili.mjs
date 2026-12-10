@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import puppeteer from "puppeteer";
 import { md5 } from "../src/md5.js";
-import { bilibiliVideo, pickTrack, readBilibiliSubtitles, spokenLanguage, subtitleProblem, wbiQuery } from "../src/bilibili.js";
+import { bilibiliVideo, pickTrack, readBilibiliSubtitles, readSubtitleList, readTrack, spokenLanguage, subtitleProblem, wbiQuery } from "../src/bilibili.js";
 import { clock, paragraphsFromCues, timeAt } from "../src/subtitles.js";
 import { makeChunks } from "../src/chunk.js";
 
@@ -46,6 +46,10 @@ assert.equal(pickTrack([track("ai-en"), track("en-US")]), null);
 assert.equal(pickTrack([track("ai-zh", MT)]), null);
 assert.equal(pickTrack([track("en-US"), track("ai-zh", MT), track("zh-Hans")]).lan, "zh-Hans");
 assert.equal(pickTrack(undefined), null);
+assert.equal(pickTrack([track("ai-zh"), track("en-US"), track("ai-en")], "en").lan, "en-US");
+assert.equal(pickTrack([track("ai-zh"), track("ai-en")], "en").lan, "ai-en");
+assert.equal(pickTrack([track("ai-en", MT), track("ai-zh")], "en"), null);
+assert.equal(pickTrack([track("ja"), track("ai-zh")], "ja").lan, "ja");
 assert.equal(spokenLanguage([track("ai-zh"), track("zh-CN")]), "zh");
 assert.equal(spokenLanguage([track("ai-zh", MT)]), "other");
 assert.equal(spokenLanguage([track("ai-en"), track("zh-CN")]), "other");
@@ -199,6 +203,16 @@ function bilibili(url, { login, seen = [] }) {
   r = await readBilibiliSubtitles("https://www.bilibili.com/video/BV1aa411c7Ai/", async () => { throw Object.assign(new Error("HTTP 412"), { httpStatus: 412 }); }, {});
   assert.deepEqual([r.status, r.code], ["error", 412]);
   ok("read after read, the signing keys are asked for once in ten minutes; a refusal by Bilibili carries its code");
+  // The two steps on their own: the list of tracks, then one track's cues.
+  const fetching = async (url) => bilibili(url.startsWith("//") ? `https:${url}` : url, { login: true });
+  const list = await readSubtitleList("https://www.bilibili.com/video/av1002", fetching);
+  assert.equal(list.status, "list"); assert.deepEqual(list.tracks, ["ai-zh", "zh-CN"]); assert.equal(list.needLogin, false);
+  assert.deepEqual(list.subtitles.map((t) => t.lan), ["ai-zh", "zh-CN"]); assert.equal(list.loggedIn, true);
+  assert.deepEqual(await readTrack(pickTrack(list.subtitles), fetching), (await readBilibiliSubtitles("https://www.bilibili.com/video/av1002", fetching)).cues);
+  assert.equal((await readSubtitleList("https://www.bilibili.com/video/BV1aa411c7Ai/", async (url) => bilibili(url, { login: false }))).needLogin, true);
+  assert.deepEqual(await readSubtitleList("https://www.bilibili.com/", fetching), { status: "error", message: "这不是 B站的视频页面" });
+  await assert.rejects(readSubtitleList("https://www.bilibili.com/video/BV1aa411c7Ai/", async () => { throw new Error("HTTP 412"); }), /HTTP 412/);
+  ok("the subtitle list and a track's cues can be read on their own; a track can be picked in another language");
 }
 
 // ---- the side panel on a video page ----------------------------------------------------------------------------
