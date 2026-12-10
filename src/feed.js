@@ -13,7 +13,7 @@ const SOME_PCT = 10; // share of flagged text at which a card not judged AI is s
 // A card key ("answer:123", "article:456") as the allowlist files the same content.
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, staged = false }) {
+export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, staged = false, restDelayMs = 150 }) {
   const ports = new Set();
   const queue = [];           // { port, key, chunks }
   const cache = new Map();    // key|length -> { result, flagged }: the summary, and the flagged sentences for highlighting
@@ -21,7 +21,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // `staged`: a text of several chunks is scored in two turns. Its first chunk goes ahead of everything, and the page
   // gets a result marked `partial`; the remaining chunks wait in `rest` until no first chunk is waiting, and then
   // the result of the whole text follows. A screenful of badges is there sooner, for the same work in total.
+  // The rest is scored a chunk at a turn, so that a first chunk never waits for more than one. A rest is not started
+  // until `restDelayMs` after the last first chunk came back: the page sends its next text in answer to that result.
   const rest = [];
+  let lastFirst = -Infinity, restTimer = null;
   // `remember` ({ load, save, ttlMs, max }) keeps summaries by key across restarts of the host, so a page can ask
   // what is already known before it fetches a text again. Entries: { result, at } or { status, at } (nothing to score).
   const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
@@ -65,11 +68,16 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     // Switched off: what was not started is handed back. What is half done waits in `rest` for the switch to come back.
     if (!isEnabled()) { for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key }); return; }
     onActivity?.();
-    const second = !queue.length, item = second ? rest.shift() : queue.shift();
+    const second = !queue.length;
+    if (second) {
+      const wait = lastFirst + restDelayMs - performance.now();
+      if (wait > 0) { clearTimeout(restTimer); restTimer = setTimeout(next, wait); return; }
+    }
+    const item = second ? rest.shift() : queue.shift();
     if (!ports.has(item.port)) return next();
     const split = staged && !item.detail && item.chunks.length > 1;
     // `from`, `to`: the chunks of this turn.
-    current = second ? { ...item, id: `${jobPrefix}${++seq}`, from: 1, to: item.chunks.length }
+    current = second ? { ...item, id: `${jobPrefix}${++seq}`, from: item.to, to: item.to + 1 }
       : { ...item, id: `${jobPrefix}${++seq}`, results: [], startedAt: performance.now(), chunkMs: [], from: 0, to: split ? 1 : item.chunks.length };
     const mine = current;
     try { await ensureWorker(); if (!second) mine.loadedAt = performance.now(); }
@@ -86,8 +94,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     if (m.type === "chunk") { current.results[current.from + m.index] = m.result; current.chunkMs[current.from + m.index] = Number(m.ms) || 0; }
     else {
       const c = current; current = null;
-      if (m.type === "done" && c.to < c.chunks.length) {
+      if (m.type === "done" && c.to < c.chunks.length && c.from > 0) rest.unshift(c); // one more chunk of a rest: on with the same text
+      else if (m.type === "done" && c.to < c.chunks.length) {
         // The first turn of a staged text: a result from its first chunk now, the rest later.
+        lastFirst = performance.now();
         if (c.results[0]) { send(c.port, { type: "result", key: c.key, partial: true, result: summarise([c.results[0]]) }); rest.push({ ...c, partAt: performance.now() }); }
         else send(c.port, { type: "error", key: c.key, message: "模型没有返回结果" });
       } else if (m.type === "done") {
@@ -113,7 +123,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // The worker was terminated: the job in flight is lost.
   function onWorkerReset() {
     // A text whose first chunk has been answered goes back in line for its rest; the worker is started again for it.
-    if (current) { if (current.from > 0 && !current.again) rest.unshift({ ...current, again: true }); else if (current.from > 0) send(current.port, { type: "partial-final", key: current.key }); else send(current.port, { type: "error", key: current.key, message: "推理线程已重置" }); current = null; }
+    if (current) { if (current.from > 0 && !current.again) rest.unshift({ ...current, to: current.from, again: true }); else if (current.from > 0) send(current.port, { type: "partial-final", key: current.key }); else send(current.port, { type: "error", key: current.key, message: "推理线程已重置" }); current = null; }
     next();
   }
 
