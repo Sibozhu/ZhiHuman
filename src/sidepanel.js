@@ -1016,7 +1016,7 @@ async function offerBili() {
     if (!asked && !biliEl.checked) {
       // The address is readable only where this extension has been let in (the toolbar icon was clicked there).
       const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
-      show = /^https:\/\/([\w-]+\.)?bilibili\.com\//.test(tab?.url ?? "");
+      show = $("news").hidden && /^https:\/\/([\w-]+\.)?bilibili\.com\//.test(tab?.url ?? ""); // the card may have come up meanwhile
     }
   } catch { show = false; }
   biliOffer.hidden = !show;
@@ -1028,8 +1028,8 @@ else if (biliEl) {
   ext.runtime?.onMessage?.addListener((m) => { if (m?.type === "action-clicked") setTimeout(offerBili, 300); });
   ext.tabs?.onActivated?.addListener(() => { offerBili(); });
   ext.tabs?.onUpdated?.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === "complete")) offerBili(); });
-  offerBili();
-  reconcileBili().then((on) => { biliEl.checked = on; syncBg(); showNews(); });
+  // The card first: it makes the same offer, and the two are not shown together.
+  reconcileBili().then((on) => { biliEl.checked = on; syncBg(); return showNews(); }).finally(offerBili);
   ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; syncBg(); }); });
   biliEl.addEventListener("change", async () => {
     const want = biliEl.checked;
@@ -1039,17 +1039,25 @@ else if (biliEl) {
       if (want && !(await ext.permissions.request(BILI))) { biliEl.checked = false; return; }
       await setBili(want);
     } catch (e) { biliEl.checked = false; await setBili(false).catch(() => {}); $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
-    finally { biliEl.disabled = false; syncBg(); offerBili(); if (biliEl.checked) document.querySelector(".news-bili")?.remove(); }
+    finally { biliEl.disabled = false; syncBg(); offerBili(); if (biliEl.checked) document.querySelectorAll(".news-bili").forEach((x) => x.remove()); }
   });
 }
 // ---- what is new since the reader last looked ----
 // Shown after an update that brought something worth telling (changelog.js), until "知道了" is clicked; the mark on
 // the toolbar icon goes away with it.
+let newsMended = false; // once per panel: the message makes the other panels look again
 async function showNews() {
   const box = $("news"); if (!box) return;
   // The record is also kept here, for a browser whose extension database cannot be written.
   let seen = await getSeen();
-  try { const mine = localStorage.getItem("changelog-seen"); if (mine && (seen == null || compareVersions(mine, seen) > 0)) seen = mine; } catch { /* storage unavailable */ }
+  try {
+    const mine = localStorage.getItem("changelog-seen");
+    if (mine && (seen == null || compareVersions(mine, seen) > 0)) {
+      // The database did not take it when it was seen: try again, and take the mark off the icon, which goes by the database.
+      if (compareVersions(mine, __VERSION__) >= 0 && !newsMended) { newsMended = true; if (seen !== undefined) setSeen(mine); ext.runtime.sendMessage({ type: "news-seen" }).catch(() => {}); }
+      seen = mine;
+    }
+  } catch { /* storage unavailable */ }
   const { entries, more } = news(seen, __VERSION__);
   $("news-all").href = new URL("changelog/", SITE).href;
   if (!entries.length) { box.hidden = true; return; }
@@ -1065,7 +1073,7 @@ async function showNews() {
         const b = document.createElement("button"); b.textContent = "开启";
         b.className = "news-bili";
         // The switch's own handler asks for the permission, inside this click. It may have been switched on since.
-        b.addEventListener("click", () => { if (bili.disabled) return; b.remove(); if (!bili.checked) bili.click(); });
+        b.addEventListener("click", () => { if (bili.disabled) return; if (bili.checked) b.remove(); else bili.click(); }); // removed once it is on; kept when the permission is declined
         li.append(b);
       }
       ul.append(li);
