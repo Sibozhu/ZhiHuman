@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.15.2", date: "2026-12-10", kind: "fix", items: [
+    { text: "打开 B站页面后,前几个视频的检测标记出得更快;之后仍按原来的节奏读取。" },
+    { text: "关掉再打开检测后,已经读过字幕的视频不再重新读取。" },
+  ] },
   { version: "0.15.1", date: "2026-12-10", kind: "fix", items: [
     { text: "B站首页的推广视频(封面右下角带小火箭)现在也会显示检测标记。" },
     { text: "B站封面标记出结果更快:检测一个视频时就开始读下一个的字幕。" },
