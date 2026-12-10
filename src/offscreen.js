@@ -2,6 +2,7 @@
 // their badges whether or not a side panel is open; side panels connect to it for page runs and for the
 // model download. It is created on demand by the background service worker, drops the model from memory
 // after a while without work, and closes itself when nothing is connected.
+import { valid } from "./speed.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN } from "./language.js";
 import { initFeed } from "./feed.js";
 import { makeGate } from "./bilibili_gate.js";
@@ -115,7 +116,7 @@ const TIPS = {
 };
 // ---- speed: how long detections took, for the side panel. Numbers only, kept on this device. ----
 const SPEED = "speed-log", SPEED_MAX = 80;
-let speed = []; try { const s = JSON.parse(localStorage.getItem(SPEED) ?? "[]"); if (Array.isArray(s)) speed = s.slice(-SPEED_MAX); } catch { /* storage unavailable */ }
+let speed = []; try { const s = JSON.parse(localStorage.getItem(SPEED) ?? "[]"); if (Array.isArray(s)) speed = s.filter(valid).slice(-SPEED_MAX); } catch { /* storage unavailable */ }
 function timed(site, rec) {
   const info = readyMsg?.info, entry = { site, backend: info?.backend ?? null, half: info?.half ?? null, threads: info?.threads ?? null, ...rec };
   speed.push(entry); if (speed.length > SPEED_MAX) speed = speed.slice(-SPEED_MAX);

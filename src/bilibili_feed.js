@@ -280,7 +280,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", key: `bili:${bvid}`, status: nothing }); continue; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
         if (!enabled) { keep(bvid, clip, url); hold(bvid); break; }
-        if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt ?? t0, slotMs: Math.round(t1 - t0), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }
+        if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt ?? t0, lineMs: Math.round(t0 - (v.queuedAt ?? t0)), slotMs: Math.round(t1 - t0), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }
       }
     } finally { busy = false; halted = false; }
   }

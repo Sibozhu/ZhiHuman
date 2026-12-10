@@ -1,12 +1,21 @@
 // How fast the badges were made, from the records the model host keeps (offscreen.js `timed`). Numbers only:
 // a record says how long each step took and how much text there was, never which text.
 //   { site, at, chars, chunks, tokens, waitMs, loadMs, inferMs, chunkMs, totalMs, backend, half, threads,
-//     page: { slotMs, readMs, beforeMs } | null }
-// `page` is what the page measured before it handed the text over (Bilibili: waiting for a turn, reading subtitles).
+//     load, page: { lineMs, slotMs, readMs, beforeMs } | null }
+// `page` is what the page measured before it handed the text over (Bilibili: its place in the page's line, waiting
+// for a turn, reading subtitles). `load` counts the page loads the host has seen, so a reload starts a new batch.
 
 export const BATCH_GAP_MS = 20e3; // records further apart than this belong to different batches
 
 const n = (x) => (Number.isFinite(x) && x >= 0 ? x : 0);
+// A record this code can show. Anything else in storage (damaged, or written by another version) is dropped.
+export const valid = (r) => !!r && typeof r === "object" && (r.site === "bili" || r.site === "zhihu") && Number.isFinite(r.at) && Number.isFinite(r.totalMs) && Number.isFinite(r.inferMs)
+  && (r.chunkMs == null || Array.isArray(r.chunkMs)) && (r.page == null || typeof r.page === "object");
+// The steps of one record, which add up to `whole`: in the page's line, waiting for a turn, reading, waiting for the model, the model.
+export function steps(r) {
+  const lineMs = n(r.page?.lineMs), slotMs = n(r.page?.slotMs), readMs = n(r.page?.readMs), inferMs = n(r.inferMs), loadMs = n(r.loadMs);
+  return { lineMs, slotMs, readMs, inferMs, loadMs, queueMs: Math.max(0, whole(r) - lineMs - slotMs - readMs - inferMs - loadMs) };
+}
 // When the item entered a queue, and when its badge was there (both on the host's clock).
 export const began = (r) => n(r.at) - n(r.totalMs) - n(r.page?.beforeMs);
 export const whole = (r) => n(r.totalMs) + n(r.page?.beforeMs);
@@ -14,9 +23,9 @@ export const whole = (r) => n(r.totalMs) + n(r.page?.beforeMs);
 // The records of one site in the order they finished, cut where nothing finished for BATCH_GAP_MS.
 export function batches(records, site) {
   const out = [];
-  for (const r of records.filter((x) => x && x.site === site && Number.isFinite(x.at)).sort((a, b) => a.at - b.at)) {
-    const last = out[out.length - 1];
-    if (last && began(r) - last[last.length - 1].at < BATCH_GAP_MS) last.push(r); else out.push([r]);
+  for (const r of records.filter((x) => valid(x) && x.site === site).sort((a, b) => a.at - b.at)) {
+    const last = out[out.length - 1], prev = last?.[last.length - 1];
+    if (last && r.load === prev.load && began(r) - prev.at < BATCH_GAP_MS) last.push(r); else out.push([r]);
   }
   return out;
 }
@@ -37,9 +46,10 @@ export function summarise(batch) {
     inferMs: mean(infer), inferMedianMs: median(infer), inferSumMs: inferSum,
     charsPerSec: inferSum > 0 ? chars / (inferSum / 1000) : 0,
     modelBusy: wallMs > 0 ? Math.min(1, inferSum / wallMs) : 0, // the share of the batch's time the model was working
+    lineMs: paged.length ? mean(paged.map((r) => n(r.page.lineMs))) : null,
     slotMs: paged.length ? mean(paged.map((r) => n(r.page.slotMs))) : null,
     readMs: paged.length ? mean(paged.map((r) => n(r.page.readMs))) : null,
-    queueMs: mean(batch.map((r) => Math.max(0, whole(r) - n(r.inferMs) - n(r.loadMs) - n(r.page?.slotMs) - n(r.page?.readMs)))),
+    queueMs: mean(batch.map((r) => steps(r).queueMs)),
     loadMs: Math.max(...batch.map((r) => n(r.loadMs))),
     backend: batch[batch.length - 1].backend ?? null, half: batch[batch.length - 1].half ?? null, threads: batch[batch.length - 1].threads ?? null,
   };
@@ -51,15 +61,17 @@ export const engineName = (s) => (s.backend === "webgpu" ? `显卡${s.half ? "(�
 // What limited the batch, in a sentence a reader can act on.
 export function verdict(s) {
   if (s.count < 3) return "条数太少,看不出快慢受什么限制。";
+  if (s.loadMs >= 0.5 * s.wallMs) return "这一批大部分时间花在加载模型上,只有刚启动后的第一批会这样。";
   if (s.modelBusy >= 0.8) return "这一批里模型几乎一直在算:快慢取决于这台电脑的检测速度。";
-  if (s.slotMs != null && s.modelBusy < 0.5) return "这一批里模型有一半以上时间在等:快慢取决于读取字幕的节奏。";
-  return "这一批里读取和检测大致各占一半时间。";
+  if (s.modelBusy < 0.5) return s.slotMs != null ? "这一批里模型有一半以上时间在等:快慢取决于读取字幕的节奏。" : "这一批里模型大部分时间空闲:快慢取决于内容出现的节奏,不是检测速度。";
+  return s.slotMs != null ? "这一批里读取和检测大致各占一半时间。" : "这一批里模型约有一半时间在算。";
 }
 
 // The text copied for a report: tab-separated, one row per record, no titles, links or text.
-export function exportText(records, version) {
-  const head = ["site", "at", "chars", "chunks", "tokens", "slotMs", "readMs", "beforeMs", "waitMs", "loadMs", "inferMs", "chunkMs", "totalMs", "backend", "half", "threads"];
-  const rows = records.map((r) => [r.site, new Date(n(r.at)).toISOString(), r.chars, r.chunks, r.tokens, r.page?.slotMs ?? "", r.page?.readMs ?? "", r.page?.beforeMs ?? "",
+export function exportText(all, version) {
+  const records = all.filter(valid);
+  const head = ["site", "at", "chars", "chunks", "tokens", "load", "lineMs", "slotMs", "readMs", "beforeMs", "waitMs", "loadMs", "inferMs", "chunkMs", "totalMs", "backend", "half", "threads"];
+  const rows = records.map((r) => [r.site, new Date(n(r.at)).toISOString(), r.chars, r.chunks, r.tokens, r.load ?? "", r.page?.lineMs ?? "", r.page?.slotMs ?? "", r.page?.readMs ?? "", r.page?.beforeMs ?? "",
     r.waitMs, r.loadMs, r.inferMs, (r.chunkMs ?? []).join("+"), r.totalMs, r.backend ?? "", r.half ?? "", r.threads ?? ""].join("\t"));
-  return [`人乎 ${version} 检测速度记录(只有耗时和字数,没有任何内容)`, head.join("\t"), ...rows].join("\n");
+  return [`人乎 ${version} 检测速度记录(只有站点、时刻、耗时和字数,没有任何内容)`, head.join("\t"), ...rows].join("\n");
 }

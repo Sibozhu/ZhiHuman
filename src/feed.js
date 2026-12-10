@@ -17,7 +17,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   const ports = new Set();
   const queue = [];           // { port, key, chunks }
   const cache = new Map();    // key|length -> { result, flagged }: the summary, and the flagged sentences for highlighting
-  let current = null, seq = 0;
+  let current = null, seq = 0, loads = 0;
   // `remember` ({ load, save, ttlMs, max }) keeps summaries by key across restarts of the host, so a page can ask
   // what is already known before it fetches a text again. Entries: { result, at } or { status, at } (nothing to score).
   const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
@@ -85,7 +85,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         // How long it took, in numbers only: nothing that says which text it was.
         try {
           const done = performance.now(), ms = (x) => Math.max(0, Math.round(x));
-          onTiming?.({ at: Date.now(), chars: c.used, chunks: c.chunks.length, tokens: c.results.reduce((n, r) => n + (r?.tokens ?? 0), 0),
+          if (!c.quiet) onTiming?.({ at: Date.now(), load: c.load, chars: c.used, chunks: c.chunks.length, tokens: c.results.reduce((n, r) => n + (r?.tokens ?? 0), 0),
             waitMs: ms(c.startedAt - c.queuedAt), loadMs: ms((c.loadedAt ?? c.startedAt) - c.startedAt), inferMs: ms(c.chunkMs.reduce((a, b) => a + (b || 0), 0)),
             chunkMs: c.chunkMs.map(ms), totalMs: ms(done - c.queuedAt), page: c.timing ?? null });
         } catch { /* the statistics are not worth a failed result */ }
@@ -112,6 +112,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   function attachPort(port) {
     if (port.name !== name) return;
     ports.add(port); gate?.attach(port);
+    const load = ++loads, quiet = port.sender?.tab?.incognito === true; // for the speed records: which page load, and none for private windows
     send(port, { type: "hello", ...settings(), ...gate?.hello() });
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
@@ -150,8 +151,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       }
       if (!chunks.length) { send(port, { type: "error", key: m.key, message: "没有可检测的文字" }); return; }
       const num = (x) => (Number.isFinite(x) && x >= 0 && x < 36e5 ? Math.round(x) : null);
-      const timing = m.timing && typeof m.timing === "object" ? { slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
-      const job = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : undefined, queuedAt: performance.now(), timing };
+      const timing = m.timing && typeof m.timing === "object" ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
+      const job = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : undefined, queuedAt: performance.now(), timing, load, quiet };
       if (detail) queue.unshift({ ...job, detail }); else queue.push(job);
       next();
     });

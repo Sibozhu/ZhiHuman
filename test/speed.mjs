@@ -1,6 +1,6 @@
 // The speed figures of the side panel: batches, their summary, and the text copied for a report.
 import assert from "node:assert/strict";
-import { BATCH_GAP_MS, batches, began, exportText, secs, summarise, verdict, whole } from "../src/speed.js";
+import { BATCH_GAP_MS, batches, began, exportText, secs, steps, summarise, valid, verdict, whole } from "../src/speed.js";
 
 let passed = 0; const ok = (name) => { passed++; console.log(`ok - ${name}`); };
 const rec = (at, over = {}) => ({ site: "bili", at, chars: 2400, chunks: 3, tokens: 1500, waitMs: 0, loadMs: 0, inferMs: 600, chunkMs: [200, 200, 200], totalMs: 600, backend: "webgpu", half: true, threads: null,
@@ -32,7 +32,9 @@ const rec = (at, over = {}) => ({ site: "bili", at, chars: 2400, chunks: 3, toke
   ok("the verdict names what limited the batch");
 }
 { // Records that are not what they should be do not break the panel.
-  const odd = [null, { site: "bili" }, { site: "bili", at: 1e6 }, { site: "bili", at: 2e6, inferMs: "x", totalMs: -5, page: { slotMs: NaN } }];
+  const odd = [null, "x", { site: "bili" }, { site: "bili", at: 1e6 }, { site: "bili", at: 2e6, inferMs: "x", totalMs: -5 }, { site: "evil", at: 1, totalMs: 1, inferMs: 1 },
+    { site: "bili", at: 3e6, totalMs: 5, inferMs: 1, chunkMs: 7 }, { site: "bili", at: 1e6, totalMs: 10, inferMs: 4 }, { site: "bili", at: 2e6, totalMs: -5, inferMs: 3, page: { slotMs: NaN } }];
+  assert.equal(odd.filter(valid).length, 2); assert.equal(exportText(odd, "1").split("\n").length, 4);
   const b = batches(odd, "bili"); assert.equal(b.length, 2);
   for (const x of b) { const s = summarise(x); for (const v of Object.values(s)) assert.ok(v == null || typeof v === "string" || typeof v === "boolean" || Number.isFinite(v), JSON.stringify(s)); }
   assert.equal(summarise([]), null); assert.equal(secs(1234), "1.2 秒"); assert.equal(secs(12345), "12 秒");
@@ -44,5 +46,19 @@ const rec = (at, over = {}) => ({ site: "bili", at, chars: 2400, chunks: 3, toke
   assert.ok(lines[2].includes("200+200+200") && lines[2].startsWith("bili\t2026-12-10T00:00:00.000Z"));
   assert.ok(!/BV|http|bilibili\.com|zhihu\.com/.test(text));
   ok("the copied text has one row per record and nothing that names a page");
+}
+{ // A reload starts a new batch even when it follows at once; time in the page's line is its own step.
+  const T = 7e6, a = rec(T, { load: 1 }), b = rec(T + 3000, { load: 2 }), c = rec(T + 4000, { load: 2, totalMs: 900, page: { lineMs: 5000, slotMs: 300, readMs: 400, beforeMs: 6000 } });
+  assert.deepEqual(batches([a, b, c], "bili").map((x) => x.length), [1, 2]);
+  const st = steps(c); assert.equal(st.lineMs, 5000); assert.equal(st.queueMs, 6900 - 5000 - 300 - 400 - 600);
+  assert.equal(st.lineMs + st.slotMs + st.readMs + st.queueMs + st.inferMs + st.loadMs, whole(c));
+  ok("a page load is a batch of its own, and the steps of a record add up to its whole");
+}
+{ // Loading the model, and sites with no reading step, get their own sentence.
+  const cold = summarise([rec(1e6 + 26e3, { loadMs: 25e3, totalMs: 26500, inferMs: 1500 }), rec(1e6 + 28e3, { inferMs: 1500, totalMs: 27e3, waitMs: 25500 }), rec(1e6 + 30e3, { inferMs: 1500, totalMs: 29e3, waitMs: 27e3 })]);
+  assert.match(verdict(cold), /加载模型/);
+  const z = summarise(Array.from({ length: 4 }, (_, i) => ({ site: "zhihu", at: 1e6 + i * 10e3, chars: 900, inferMs: 1000, totalMs: 1000, page: null })));
+  assert.equal(z.count, 4); assert.match(verdict(z), /内容出现的节奏/); assert.doesNotMatch(verdict(z), /读取/);
+  ok("the verdict does not blame reading for a model that was loading, or on a site with nothing to read");
 }
 console.log(`\n${passed} passed`);
