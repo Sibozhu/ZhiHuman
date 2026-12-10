@@ -50,8 +50,9 @@ try {
           window.log.push({ t: m.type, key: m.key ?? m.keys?.[0], textType: m.textType, chars: m.paragraphs?.join("").length });
           if (gate.message(hostEnd, m)) return;
           if (m.type === "score" && !window.host.enabled) { say({ type: "hold", key: m.key }); return; }
-          if (m.type === "peek") for (const key of m.keys) say(known[key.slice(5)] ? { type: "known", key, ...known[key.slice(5)] } : { type: "unknown", key });
-          if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => { window.log.push({ t: "result", key: m.key, at: performance.now() }); say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }); }, limits.SCORE_MS ?? 30); }
+          if (m.type === "peek") for (const key of m.keys) say(known[key.slice(5)]?.half ? { type: "result", key, partial: true, result: known[key.slice(5)].half } : known[key.slice(5)] ? { type: "known", key, ...known[key.slice(5)] } : { type: "unknown", key });
+          if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => { window.log.push({ t: "result", key: m.key, at: performance.now() }); say({ type: "result", key: m.key, ...(limits.REST_MS ? { partial: true, result: { pct: 10, level: "clear", sents: 1, flagged: 0 } } : { result: { pct: 42, level: "some", sents: 3, flagged: 1 } }) });
+            if (limits.REST_MS > 0) setTimeout(() => say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }), limits.REST_MS); }, limits.SCORE_MS ?? 30); }
         } };
       window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
     }, plan, limits, known);
@@ -153,6 +154,36 @@ try {
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
     assert.equal((await reads(p)).length, 3, "the video that was read before the host stopped is not read again");
     ok("the host switching off in the middle of a video leaves nothing stuck; switching on again finishes the page");
+    { // A text scored in two turns: every cover shows the result of its first stretch, marked as not final, then the whole one.
+      const q = await open(HOME, page([1, 2, 3].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 60, REST_MS: 1500 });
+      await settle(q, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 3 && b.every((x) => x.dataset.state === "partial"); });
+      const part = await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level, b.title.includes("初步结果")]));
+      assert.deepEqual(part, Array(3).fill(["10% AI…", "clear", true]));
+      await settle(q, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
+      assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level])), Array(3).fill(["42% AI", "some"]));
+      assert.equal(await q.evaluate(() => window.log.filter((x) => x.t === "read").length), 3);
+      ok("a partial result shows on the cover at once, marked as not final, and the whole result replaces it");
+      await q.close();
+      // The rest never comes: the host says so, or the connection goes. The first result stands, no longer marked as waiting.
+      const r = await open(HOME, page([1, 2].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 60, REST_MS: -1 });
+      await settle(r, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 2 && b.every((x) => x.dataset.state === "partial"); });
+      await r.evaluate(() => { window.host.say({ type: "partial-final", key: "bili:" + document.querySelector(".zhb-badge").dataset.bvid }); });
+      await settle(r, () => document.querySelector(".zhb-badge").dataset.state === "done");
+      assert.deepEqual(await r.evaluate(() => { const b = document.querySelector(".zhb-badge"); return [b.textContent, b.title.includes("没有检测完")]; }), ["10% AI", true]);
+      await r.evaluate(() => { window.host.say({ type: "enabled", enabled: false, tip: "已关闭" }); });
+      await new Promise((x) => setTimeout(x, 100));
+      assert.equal(await r.evaluate(() => document.querySelectorAll('.zhb-badge[data-state="partial"]').length), 1, "a partial result is not taken away when detection is switched off");
+      ok("a partial result whose rest never comes stands as the result");
+      // A video the host is half way through (its card was redrawn, or another tab had it): shown as partial, not read again.
+      const h = await open(HOME, page([1].map(card).join("")), {}, { GAP_MS: 50 }, { [id(1)]: { half: { pct: 7, level: "clear", sents: 1, flagged: 0 } } });
+      await settle(h, () => document.querySelector(".zhb-badge")?.dataset.state === "partial");
+      await h.evaluate(() => { window.host.say({ type: "result", key: "bili:" + document.querySelector(".zhb-badge").dataset.bvid, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }); });
+      await settle(h, () => document.querySelector(".zhb-badge").dataset.state === "done");
+      assert.deepEqual(await h.evaluate(() => [document.querySelector(".zhb-badge").textContent, window.log.filter((x) => x.t === "read").length]), ["42% AI", 0]);
+      ok("a video the host is half way through is shown as partial and not read again");
+      await h.close();
+      await r.close();
+    }
     { // Switched off and on again while one video is scored and the pump waits for its next turn: reading goes on.
       const q = await open(HOME, page([1, 2, 3, 4].map(card).join("")), {}, { GAP_MS: 700, SCORE_MS: 1500 });
       await settle(q, () => window.log.filter((x) => x.t === "read").length === 2);

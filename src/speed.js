@@ -19,6 +19,8 @@ export function steps(r) {
 // When the item entered a queue, and when its badge was there (both on the host's clock).
 export const began = (r) => n(r.at) - n(r.totalMs) - n(r.page?.beforeMs);
 export const whole = (r) => n(r.totalMs) + n(r.page?.beforeMs);
+// When its first badge was there: the partial result of a text scored in two turns (`partMs`), otherwise the result.
+export const firstBadge = (r) => began(r) + n(r.page?.beforeMs) + (Number.isFinite(r.partMs) ? n(r.partMs) : n(r.totalMs));
 
 // The records of one site in the order they finished, cut where nothing finished for BATCH_GAP_MS.
 export function batches(records, site) {
@@ -41,7 +43,9 @@ export function summarise(batch) {
   const inferSum = infer.reduce((a, b) => a + b, 0), wallMs = Math.max(0, end - start);
   return {
     count: batch.length, wallMs, chars, at: end,
-    firstMs: Math.max(0, Math.min(...batch.map((r) => r.at)) - start),
+    firstMs: Math.max(0, Math.min(...batch.map(firstBadge)) - start),
+    allFirstMs: Math.max(0, Math.max(...batch.map(firstBadge)) - start), // every item has a badge, partial or not
+    staged: batch.some((r) => Number.isFinite(r.partMs)),
     perItemMs: wallMs / batch.length,
     inferMs: mean(infer), inferMedianMs: median(infer), inferSumMs: inferSum,
     charsPerSec: inferSum > 0 ? chars / (inferSum / 1000) : 0,
@@ -70,8 +74,8 @@ export function verdict(s) {
 // The text copied for a report: tab-separated, one row per record, no titles, links or text.
 export function exportText(all, version) {
   const records = all.filter(valid);
-  const head = ["site", "at", "chars", "chunks", "tokens", "load", "lineMs", "slotMs", "readMs", "beforeMs", "waitMs", "loadMs", "inferMs", "chunkMs", "totalMs", "backend", "half", "threads"];
+  const head = ["site", "at", "chars", "chunks", "tokens", "load", "lineMs", "slotMs", "readMs", "beforeMs", "waitMs", "loadMs", "inferMs", "chunkMs", "partMs", "totalMs", "backend", "half", "threads"];
   const rows = records.map((r) => [r.site, new Date(n(r.at)).toISOString(), r.chars, r.chunks, r.tokens, r.load ?? "", r.page?.lineMs ?? "", r.page?.slotMs ?? "", r.page?.readMs ?? "", r.page?.beforeMs ?? "",
-    r.waitMs, r.loadMs, r.inferMs, (r.chunkMs ?? []).join("+"), r.totalMs, r.backend ?? "", r.half ?? "", r.threads ?? ""].join("\t"));
+    r.waitMs, r.loadMs, r.inferMs, (r.chunkMs ?? []).join("+"), r.partMs ?? "", r.totalMs, r.backend ?? "", r.half ?? "", r.threads ?? ""].join("\t"));
   return [`人乎 ${version} 检测速度记录(只有站点、时刻、耗时和字数,没有任何内容)`, head.join("\t"), ...rows].join("\n");
 }

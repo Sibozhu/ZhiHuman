@@ -85,6 +85,16 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     set(bvid, "done", `${r.pct}% AI`,
       `${head}\n字幕开头${used ? `约 ${used} 字` : ""}中,${r.pct}% 的文字出现 AI 信号(${r.sents} 段/句里 ${r.flagged} 个)。\n${SCOPE}\n有 AI 信号不等于确定是 AI 写的。点开视频后在人乎侧边栏可以看逐段结果。`, { level: r.level });
   }
+  // The first stretch of the subtitles has been scored and the rest is on its way: the number may still move.
+  function showPartial(bvid, r, used) {
+    const v = videos.get(bvid); if (v) { v.used = used; v.part = r; }
+    set(bvid, "partial", `${r.pct}% AI…`, `初步结果:只检测了字幕最开头的一段,其中 ${r.pct}% 的文字出现 AI 信号。剩下的部分检测完后,这个数字会更新。\n${SCOPE}`, { level: r.level });
+  }
+  // The rest will not come (the model stopped, or the connection to it went): the first stretch is what there is.
+  function settlePartial(bvid) {
+    const v = videos.get(bvid); if (v?.state !== "partial" || !v.part) return;
+    set(bvid, "done", `${v.part.pct}% AI`, `只检测了字幕最开头的一段,其中 ${v.part.pct}% 的文字出现 AI 信号;剩下的部分没有检测完。\n${SCOPE}`, { level: v.part.level });
+  }
   const idle = (bvid) => set(bvid, "idle", "…", "还没有检测。停留在视野里的视频会依次读取字幕并检测。");
   const hold = (bvid) => set(bvid, "hold", "未开启", disabledTip ?? "检测没有开启。");
   const backToIdle = (list) => { for (const bvid of list) if (["queued", "asked"].includes(videos.get(bvid)?.state)) idle(bvid); };
@@ -124,6 +134,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     for (const [, done] of waiting) done({ type: "error", message: "与模型的连接断开了" });
     for (const [, done] of slots) done({});
     waiting.clear(); slots.clear();
+    for (const bvid of videos.keys()) settlePartial(bvid);
     backToIdle([...videos.keys()]); queue.length = 0;
   }
   async function open() {
@@ -168,6 +179,11 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     else if (m.type === "hold") { hold(bvid); finish(); }
     else if (m.type === "running") { if (videos.get(bvid)?.state === "scoring") set(bvid, "running", "检测中", "正在检测字幕…"); }
     else if (m.type === "allow" && m.mode === "verified") finish();
+    else if (m.type === "partial-final") settlePartial(bvid);
+    // Asked what is known about a video whose first stretch has been scored (its card was redrawn meanwhile).
+    else if (m.type === "result" && m.partial && !waiting.has(bvid)) { if (videos.get(bvid)?.state === "asked") showPartial(bvid, m.result, null); }
+    // The result of the whole text, after a partial one: nobody is waiting for it any more.
+    else if (m.type === "result" && !m.partial && !waiting.has(bvid)) { if (videos.get(bvid)?.state === "partial") showResult(bvid, m.result, videos.get(bvid).used); }
     else if (["result", "skip", "error"].includes(m.type)) finish();
   }
 
@@ -225,7 +241,8 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
             .then((ok) => { if (!ok && waiting.get(bvid) === done) { waiting.delete(bvid); done({ type: "error", message: "模型没有启动" }); } });
         });
         if (stopped) return;
-        if (answer.type === "result") showResult(bvid, answer.result, clip.used);
+        if (answer.type === "result" && answer.partial) showPartial(bvid, answer.result, clip.used);
+        else if (answer.type === "result") showResult(bvid, answer.result, clip.used);
         else if (answer.type === "skip") { set(bvid, "skip", answer.label, answer.tip); post({ type: "note", key: `bili:${bvid}`, status: "skip", label: answer.label, tip: answer.tip }); }
         else if (answer.type === "allow") {
           const tip = `${answer.text}${answer.link ? `\n核验名单:${answer.link}` : ""}`;

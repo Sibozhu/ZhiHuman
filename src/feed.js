@@ -13,11 +13,18 @@ const SOME_PCT = 10; // share of flagged text at which a card not judged AI is s
 // A card key ("answer:123", "article:456") as the allowlist files the same content.
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming }) {
+export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, staged = false, restDelayMs = 150 }) {
   const ports = new Set();
   const queue = [];           // { port, key, chunks }
   const cache = new Map();    // key|length -> { result, flagged }: the summary, and the flagged sentences for highlighting
   let current = null, seq = 0, loads = 0;
+  // `staged`: a text of several chunks is scored in two turns. Its first chunk goes ahead of everything, and the page
+  // gets a result marked `partial`; the remaining chunks wait in `rest` until no first chunk is waiting, and then
+  // the result of the whole text follows. A screenful of badges is there sooner, for the same work in total.
+  // The rest is scored a chunk at a turn, so that a first chunk never waits for more than one. A rest is not started
+  // until `restDelayMs` after the last first chunk came back: the page sends its next text in answer to that result.
+  const rest = [];
+  let lastFirst = -Infinity, restTimer = null;
   // `remember` ({ load, save, ttlMs, max }) keeps summaries by key across restarts of the host, so a page can ask
   // what is already known before it fetches a text again. Entries: { result, at } or { status, at } (nothing to score).
   const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
@@ -54,29 +61,50 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   }
   const settings = (enabled = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) =>
     ({ enabled, tip, reason, highlights: highlightsOn?.() !== false });
+  // A staged text whose first chunk has been answered and whose whole result is still to come.
+  const halfDone = (is) => [current, ...rest].find((j) => j && j.results?.[0] && (j !== current || j.from > 0) && !j.detail && is(j)) ?? null;
   const send = (port, m) => { try { port.postMessage(m); } catch { /* tab gone */ } };
 
   async function next() {
-    if (current || !queue.length) return;
-    if (!isEnabled()) { for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key }); return; }
+    if (current || !(queue.length || rest.length)) return;
+    // Switched off: what was not started is handed back. A text whose first chunk has been answered is always finished
+    // (two chunks at most), whether or not detection is still on or its tab still there: the page was promised the
+    // whole result, and what is remembered spares Bilibili a second reading.
+    if (!isEnabled()) { for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key }); if (!rest.length) return; }
     onActivity?.();
-    const item = queue.shift();
-    if (!ports.has(item.port)) return next();
-    current = { ...item, id: `${jobPrefix}${++seq}`, results: [], startedAt: performance.now(), chunkMs: [] };
-    try { await ensureWorker(); current.loadedAt = performance.now(); } catch (e) { send(item.port, { type: "error", key: item.key, message: `模型加载失败:${e.message}` }); current = null; return next(); }
-    if (!current) return;
-    send(item.port, { type: "running", key: item.key });
-    postToWorker({ type: "score", job: current.id, chunks: current.chunks, textType: current.textType });
+    const second = !queue.length;
+    if (second) {
+      const wait = lastFirst + restDelayMs - performance.now();
+      if (wait > 0) { clearTimeout(restTimer); restTimer = setTimeout(next, wait); return; }
+    }
+    const item = second ? rest.shift() : queue.shift();
+    if (!second && !ports.has(item.port)) return next();
+    const split = staged && !item.detail && item.chunks.length > 1;
+    // `from`, `to`: the chunks of this turn.
+    current = second ? { ...item, id: `${jobPrefix}${++seq}`, from: item.to, to: item.to + 1 }
+      : { ...item, id: `${jobPrefix}${++seq}`, results: [], startedAt: performance.now(), chunkMs: [], from: 0, to: split ? 1 : item.chunks.length };
+    const mine = current;
+    try { await ensureWorker(); if (!second) mine.loadedAt = performance.now(); }
+    catch (e) { if (current === mine) { current = null; send(item.port, second ? { type: "partial-final", key: item.key } : { type: "error", key: item.key, message: `模型加载失败:${e.message}` }); } return next(); }
+    if (current !== mine) return;
+    if (!second) send(item.port, { type: "running", key: item.key });
+    postToWorker({ type: "score", job: current.id, chunks: current.chunks.slice(current.from, current.to), textType: current.textType });
   }
 
   // Worker messages for feed jobs. Returns true when the message belonged to the feed.
   function onWorkerMessage(m) {
     if (typeof m.job !== "string" || !m.job.startsWith(jobPrefix)) return false;
     if (!current || m.job !== current.id) return true;
-    if (m.type === "chunk") { current.results[m.index] = m.result; current.chunkMs[m.index] = Number(m.ms) || 0; }
+    if (m.type === "chunk") { current.results[current.from + m.index] = m.result; current.chunkMs[current.from + m.index] = Number(m.ms) || 0; }
     else {
       const c = current; current = null;
-      if (m.type === "done") {
+      if (m.type === "done" && c.to < c.chunks.length && c.from > 0) rest.unshift(c); // one more chunk of a rest: on with the same text
+      else if (m.type === "done" && c.to < c.chunks.length) {
+        // The first turn of a staged text: a result from its first chunk now, the rest later.
+        lastFirst = performance.now();
+        if (c.results[0]) { send(c.port, { type: "result", key: c.key, partial: true, result: summarise([c.results[0]]) }); rest.push({ ...c, partAt: performance.now() }); }
+        else send(c.port, { type: "error", key: c.key, message: "模型没有返回结果" });
+      } else if (m.type === "done") {
         const entry = { result: summarise(c.results.filter(Boolean)), flagged: flaggedOf(c.chunks, c.results) };
         cache.set(c.cacheKey, entry);
         keep(c.key, { result: entry.result, used: c.used });
@@ -87,9 +115,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
           const done = performance.now(), ms = (x) => Math.max(0, Math.round(x));
           if (!c.quiet) onTiming?.({ at: Date.now(), load: c.load, chars: c.used, chunks: c.chunks.length, tokens: c.results.reduce((n, r) => n + (r?.tokens ?? 0), 0),
             waitMs: ms(c.startedAt - c.queuedAt), loadMs: ms((c.loadedAt ?? c.startedAt) - c.startedAt), inferMs: ms(c.chunkMs.reduce((a, b) => a + (b || 0), 0)),
-            chunkMs: c.chunkMs.map(ms), totalMs: ms(done - c.queuedAt), page: c.timing ?? null });
+            chunkMs: c.chunkMs.map(ms), totalMs: ms(done - c.queuedAt), ...(c.partAt ? { partMs: ms(c.partAt - c.queuedAt) } : {}), page: c.timing ?? null });
         } catch { /* the statistics are not worth a failed result */ }
-      } else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
+      } else if (c.from > 0) send(c.port, { type: "partial-final", key: c.key }); // the rest could not be scored: the result of the first chunk stands
+      else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
       next();
     }
     return true;
@@ -97,7 +126,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
 
   // The worker was terminated: the job in flight is lost.
   function onWorkerReset() {
-    if (current) { send(current.port, { type: "error", key: current.key, message: "推理线程已重置" }); current = null; }
+    // A text whose first chunk has been answered goes back in line for its rest; the worker is started again for it.
+    if (current) { if (current.from > 0 && !current.again) rest.unshift({ ...current, to: current.from, again: true }); else if (current.from > 0) send(current.port, { type: "partial-final", key: current.key }); else send(current.port, { type: "error", key: current.key, message: "推理线程已重置" }); current = null; }
     next();
   }
 
@@ -106,7 +136,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     const message = { type: "enabled", ...settings(on, tip, reason) };
     for (const p of ports) send(p, message);
     if (!on) queue.length = 0;
-    else next();
+    next();
   }
 
   function attachPort(port) {
@@ -120,7 +150,12 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       // What is already known about these keys: answered without running anything.
       if (m?.type === "peek" && Array.isArray(m.keys)) {
         if (!isEnabled()) { for (const key of m.keys) send(port, { type: "hold", key }); return; }
-        for (const key of m.keys.map(String)) { const e = recall(key); send(port, e ? { type: "known", key, ...e } : { type: "unknown", key }); }
+        for (const key of m.keys.map(String)) {
+          const e = recall(key), half = e ? null : halfDone((j) => j.key === key);
+          // Half done: the page is told what there is, and gets the whole result with everyone else.
+          if (half) { half.port = port; send(port, { type: "result", key, partial: true, result: summarise([half.results[0]]) }); }
+          else send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
+        }
         return;
       }
       // The page found nothing to score for this key (a video without subtitles): remembered, so it is not read again soon.
@@ -150,6 +185,14 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         if (hanShare(chunks.join("")) < minHan) { send(port, { type: "skip", key: m.key, label: "非中文", tip: nonChineseTip }); return; }
       }
       if (!chunks.length) { send(port, { type: "error", key: m.key, message: "没有可检测的文字" }); return; }
+      // The same text is already on its way (asked again after detection was switched off and on): not scored twice.
+      const same = detail ? null : [current, ...rest].find((j) => j && j.cacheKey === cacheKey && !j.detail);
+      if (same) {
+        same.port = port;
+        const part = !!same.results?.[0] && (same !== current || same.from > 0);
+        send(port, part ? { type: "result", key: m.key, partial: true, result: summarise([same.results[0]]) } : { type: "running", key: m.key });
+        return;
+      }
       const num = (x) => (Number.isFinite(x) && x >= 0 && x < 36e5 ? Math.round(x) : null);
       const timing = m.timing && typeof m.timing === "object" ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
       const job = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : undefined, queuedAt: performance.now(), timing, load, quiet };
@@ -169,5 +212,5 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: `${name}-panel-ready` }).catch(() => {});
   }).catch(() => {});
 
-  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, get pending() { return queue.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
+  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, get pending() { return queue.length + rest.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
 }
