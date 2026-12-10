@@ -66,7 +66,8 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   const SCOPE = "只看字幕文字:照着 AI 写的稿子念的视频更可能有 AI 信号,即兴说话一般不会。";
   function showResult(bvid, r, used) {
     const head = r.level === "ai" ? "字幕整体被模型判为 AI 写的。" : r.level === "some" ? "字幕里有一部分出现 AI 信号。" : "字幕里没有明显的 AI 信号。";
-    set(bvid, "done", `${r.level === "ai" ? "AI " : ""}${r.pct}%`,
+    // The number alone on a cover says nothing: every result names what it measures, as on zhihu. The colour carries the level.
+    set(bvid, "done", `${r.pct}% AI`,
       `${head}\n字幕开头${used ? `约 ${used} 字` : ""}中,${r.pct}% 的文字出现 AI 信号(${r.sents} 段/句里 ${r.flagged} 个)。\n${SCOPE}\n有 AI 信号不等于确定是 AI 写的。点开视频后在人乎侧边栏可以看逐段结果。`, { level: r.level });
   }
   const idle = (bvid) => set(bvid, "idle", "…", "还没有检测。停留在视野里的视频会依次读取字幕并检测。");
