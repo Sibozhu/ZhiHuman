@@ -6,10 +6,14 @@ import { readFileSync } from "node:fs";
 import puppeteer from "puppeteer";
 
 import { makeGate } from "../src/bilibili_gate.js";
+import { promotedBvid } from "../src/bilibili_feed.js";
 const code = buildSync({ stdin: { contents: 'export * from "./src/bilibili_feed.js"; export * from "./src/bilibili_gate.js";', resolveDir: "." }, bundle: true, write: false, format: "iife", globalName: "ZhBili" }).outputFiles[0].text;
 const css = readFileSync("static/bilibili_feed.css", "utf8");
 const id = (n) => `BV1xx411c7${String(n).padStart(2, "0")}`;
 const card = (n) => `<div class="bili-video-card"><a class="bili-video-card__image--link" href="https://www.bilibili.com/en/video/${id(n)}?trackid=x"><img width="240" height="135" alt=""></a><a href="/video/${id(n)}">标题 ${n}</a></div>`;
+// A promoted card as Bilibili writes it: the link goes to its counter of clicks, the video's address is base64 inside.
+const promotedHref = (n, lead = 2, scheme = "https:") => `${scheme}//cm.bilibili.com/cm/api/fees/pc/sync/v2?msg=${encodeURIComponent(`a|5614,b|bilibili,c|1,d|0,e|${Buffer.concat([Buffer.from([8, 170, 255, 191, 168].slice(0, lead)), Buffer.from(`https://www.bilibili.com/video/${id(n)}?source_id=5614&resource_id=__RESOURCEID__`), Buffer.from([194, 1, 1, 48])]).toString("base64")},f|pc`)}&ts=1`;
+const promoted = (n) => `<div class="bili-video-card is-rcmd"><a class="bili-video-card__image--link" href="${promotedHref(n, 2, "")}"><picture><img width="240" height="135" alt=""></picture></a></div>`;
 const page = (cards, title = "") => `<!doctype html><meta charset="utf-8"><style>body{margin:0}.grid{display:grid;grid-template-columns:repeat(3,260px);gap:20px}.bili-video-card{height:200px}a.bili-video-card__image--link{display:block;width:240px;height:135px}.far{grid-column:1/-1;height:3000px}</style>${title}<div class="grid">${cards}</div>`;
 let passed = 0;
 const ok = (name) => { passed++; console.log("ok  ", name); };
@@ -58,6 +62,16 @@ try {
   const settle = (p, fn, arg) => p.waitForFunction(fn, { timeout: 15000, polling: 50 }, arg);
   const HOME = "https://www.bilibili.com/";
 
+  { // A promoted card gets a badge and is read like any other; its link is left as it is and never asked.
+    const p = await open(HOME, page(promoted(9) + card(1)));
+    await settle(p, () => [...document.querySelectorAll(".zhb-badge")].filter((b) => b.dataset.state === "done").length === 2);
+    assert.deepEqual(new Set((await reads(p)).map((x) => x.bvid.slice(-2))), new Set(["09", "01"]));
+    assert.equal(await p.$eval(".is-rcmd a", (a) => a.querySelector(":scope > .zhb-badge")?.dataset.bvid.slice(-2) + " " + a.getAttribute("href").slice(0, 20)), "09 //cm.bilibili.com/cm");
+    const through = await p.evaluate(() => { const n = [0, 0]; document.querySelectorAll("a.bili-video-card__image--link").forEach((a, i) => { a.addEventListener("click", (e) => { n[i]++; e.preventDefault(); }); a.querySelector(".zhb-badge").click(); a.querySelector(".zhb-badge").click(); }); return n; });
+    assert.deepEqual(through, [0, 2], "a click on the badge of a promoted card never reaches the counter's link; on an ordinary card it is the cover's");
+    ok("a promoted card, whose link goes to Bilibili's counter, is recognised and read");
+    await p.close();
+  }
   { // A slow model: the next video is read while one is scored, and no further ahead than that.
     const p = await open(HOME, page([1, 2, 3, 4].map(card).join("")), {}, { GAP_MS: 100, SCORE_MS: 900 });
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].filter((b) => b.dataset.state === "done").length === 4);
@@ -173,6 +187,20 @@ try {
   }
 } finally { await browser.close(); }
 
+// ---- promoted cards ----
+{
+  for (const lead of [0, 1, 2, 3, 4, 5]) assert.equal(promotedBvid(promotedHref(7, lead)), id(7), `the video is found wherever it falls in the base64 (lead ${lead})`);
+  assert.equal(promotedBvid(promotedHref(7, 2, "")), id(7), "a link without a scheme");
+  assert.equal(promotedBvid(promotedHref(7).replace(/=+(?=&ts)/, "").replace(/%3D/g, "")), id(7), "padding left off");
+  assert.equal(promotedBvid("https://cm.bilibili.com/cm/api/fees/pc/sync/v2?msg=" + encodeURIComponent("a|1,e|" + Buffer.from("https://www.bilibili.com/read/cv123456789012345678901234").toString("base64"))), null, "a promotion of something that is not a video");
+  assert.equal(promotedBvid("https://cm.bilibili.com/cm/api/fees/pc/sync/v2?msg=a%7C1%2Ce%7C%%%"), null);
+  assert.equal(promotedBvid("https://cm.bilibili.com/x?msg=" + "!".repeat(80)), null);
+  assert.equal(promotedBvid(`https://www.bilibili.com/video/${id(7)}`), null, "only the counter's links are opened up");
+  assert.equal(promotedBvid(`https://example.com/?to=//cm.bilibili.com/&msg=${encodeURIComponent("e|" + Buffer.from(`https://www.bilibili.com/video/${id(7)}`).toString("base64"))}`), null, "another site's link is not read this way");
+  assert.equal(promotedBvid(null), null);
+  assert.equal(promotedBvid("https://cm.bilibili.com/x?msg=" + encodeURIComponent("e|" + Buffer.concat([Buffer.from([1, 2]), Buffer.from(`https://www.bilibili.com/video/${id(7)}`), Buffer.from([0x32, 0x41])]).toString("base64"))), id(7), "the address ends at the id and the bytes after it are letters");
+  ok("the video of a promoted card is read out of its link");
+}
 // ---- the gate shared by all tabs ----
 { // The gap runs from the start of one read to the start of the next, and a slot handed back unused does not count.
   const got = [], port = { postMessage: (m) => got.push([m.id, Date.now()]) }, gate = makeGate({ gapMs: 300 });

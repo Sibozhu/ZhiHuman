@@ -26,7 +26,22 @@ const NOTHING = { none: ["无字幕", "这个视频没有字幕(既没有上传�
   foreign: ["外语", "这个视频只有外语字幕。人乎目前只检测中文。"],
   gone: ["失效", "这个视频已经不存在或不公开。"] };
 
-const bvidOf = (href) => BV.exec(href ?? "")?.[1] ?? null;
+// A promoted card links to Bilibili's own counter of clicks (cm.bilibili.com); the address of the video travels
+// inside that link, base64 within its `msg` parameter. It is read from the link as written: the counter is never asked.
+export function promotedBvid(href) {
+  if (!/^(https?:)?\/\/cm\.bilibili\.com\//.test(href ?? "")) return null;
+  try {
+    const msg = new URL(href, "https://www.bilibili.com/").searchParams.get("msg") ?? "";
+    for (const part of msg.split(",")) {
+      const b64 = part.replace(/^\w+\|/, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+      if (b64.length < 40 || /[^A-Za-z0-9+/]/.test(b64)) continue;
+      const found = /bilibili\.com\/video\/(BV[0-9A-Za-z]{10})/.exec(atob(b64.slice(0, b64.length - (b64.length % 4 === 1 ? 1 : 0))));
+      if (found) return found[1];
+    }
+  } catch { /* not the shape expected: not a video this script knows how to name */ }
+  return null;
+}
+const bvidOf = (href) => BV.exec(href ?? "")?.[1] ?? promotedBvid(href);
 
 // The first paragraphs of the subtitles, up to `max` characters.
 export function clipParagraphs(cues, max = LIMITS.MAX_CHARS) {
@@ -269,6 +284,8 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     b.addEventListener("click", (ev) => {
       // Only a badge that offers something on a click takes it; otherwise the click is the cover's.
       const v = videos.get(bvid);
+      // On a promoted card the cover's link is Bilibili's counter of clicks: a click on the badge is never passed on to it.
+      if (kind === "cover" && promotedBvid(b.parentElement?.getAttribute("href"))) { ev.preventDefault(); ev.stopPropagation(); }
       if (stopped || !v || !["paused", "error"].includes(v.state)) return;
       ev.preventDefault(); ev.stopPropagation();
       if (v.state === "paused") resume();
@@ -299,7 +316,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       if (b.dataset.kind === "cover" && bvidOf(b.parentElement?.getAttribute("href")) !== b.dataset.bvid) detach(b);
     }
     // Covers: links to a video that hold its picture.
-    for (const a of doc.querySelectorAll('a[href*="/video/BV"]')) {
+    for (const a of doc.querySelectorAll('a[href*="/video/BV"], a[href*="//cm.bilibili.com/"]')) {
       if (!a.querySelector("img, picture, .bili-video-card__cover")) continue;
       const bvid = bvidOf(a.getAttribute("href"));
       if (bvid && !a.querySelector(`:scope > .${BADGE}`)) attach(a, bvid, "cover");
