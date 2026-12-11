@@ -20,6 +20,50 @@
 </header>
 
 <main>
+  <section id="guide" hidden aria-labelledby="guide-title">
+    <h2 id="guide-title">开始使用</h2>
+    <p class="secondary">下面几件事按需要做，每一件都可以先跳过。以后想再看，点右上角 ⋯ 菜单里的「使用指引」。</p>
+    <ol class="steps">
+      <li id="g-model" data-status="busy">
+        <div class="step-head"><span class="mark" aria-hidden="true"></span><strong>检测模型</strong><span class="badge" role="status"></span></div>
+        <p id="g-model-why" class="secondary">检测要用到一个模型，只需准备一次。<span id="g-model-find">人乎会先在这台电脑上找已经下载过的，比如浏览器扩展里的那一份。<span class="mac-only">这时 macOS 可能会问是否允许人乎访问其他应用的数据：允许，就能直接用找到的那一份；不允许，就改为下载，其他功能不受影响。</span></span></p>
+        <p id="g-model-note" class="secondary" hidden></p>
+        <div id="g-model-slot"></div>
+      </li>
+      <li id="g-sel" data-status="todo" hidden>
+        <div class="step-head"><span class="mark" aria-hidden="true"></span><strong>选中文字检测</strong><span class="g-key-sel"></span><span class="badge" role="status"></span></div>
+        <p class="secondary">在任何应用里选中文字，按 <span class="g-key-sel"></span> 就能检测。这需要允许人乎使用「辅助功能」。可以不开：不开时，这个快捷键检测的是剪贴板里的文字，先复制再按就行。</p>
+        <p class="secondary g-taken" data-key="selection" hidden>这组快捷键被其他程序占用了，可以在 ⋯ 菜单的「快捷键」里换一组。</p>
+        <div id="g-sel-todo" class="todo">
+          <button id="g-sel-btn" class="link" type="button">打开辅助功能设置</button>
+          <p class="micro">在列表里打开「人乎」的开关。设置窗口会盖住这里，开好后<span class="g-back"></span>回来，这里会显示「已允许」。</p>
+        </div>
+      </li>
+      <li id="g-scr" data-status="todo" hidden>
+        <div class="step-head"><span class="mark" aria-hidden="true"></span><strong>框选屏幕文字</strong><span class="g-key-scr"></span><span class="badge" role="status"></span></div>
+        <p class="secondary">按 <span class="g-key-scr"></span> 后框出屏幕上的一块，人乎认出里面的文字再检测，图片和不能复制的页面都能用。这需要允许「屏幕录制」（新版 macOS 里叫「录屏与系统录音」）。可以不开，不开就不能框选。</p>
+        <p class="secondary g-taken" data-key="screen" hidden>这组快捷键被其他程序占用了，可以在 ⋯ 菜单的「快捷键」里换一组。</p>
+        <div id="g-scr-todo" class="todo">
+          <button id="g-scr-btn" class="link" type="button">打开屏幕录制设置</button>
+          <p class="micro">在列表里打开「人乎」的开关，开好后<span class="g-back"></span>回来。</p>
+        </div>
+        <div id="g-scr-re" class="todo">
+          <p class="micro">允许之后，macOS 可能要求退出并重新打开人乎。系统没有提示、框选却还不能用时，点这里：</p>
+          <button id="g-relaunch" class="link" type="button">重新打开人乎</button>
+          <p id="g-relaunch-wait" class="micro" hidden>模型准备好后再重新打开。</p>
+        </div>
+        <p class="micro">第一次识别屏幕文字可能要等半分钟左右，之后不到一秒。</p>
+      </li>
+    </ol>
+    <details id="g-regrant" hidden>
+      <summary>开了开关，这里却还是「未允许」？</summary>
+      <p class="micro">人乎没有 Apple 的付费开发者签名，更新之后 macOS 一般会把它当成另一个应用，以前的授权可能不再算数。在系统设置的那个列表里选中原来的「人乎」，点下面的 − 删掉，再回到这里点「打开…设置」重新允许。</p>
+    </details>
+    <p id="g-free" class="secondary">不需要任何权限的用法：把文字粘贴进输入框，把 .txt / .md 文件拖进来，或者复制文字后点「粘贴并检测」<span id="g-free-key" hidden></span>。</p>
+    <p id="g-where" class="secondary"></p>
+    <button id="g-start" class="primary" type="button">开始使用</button>
+  </section>
+
   <section id="setup" class="card" hidden>
     <strong id="model-title">准备检测模型</strong>
     <p id="model-msg" class="secondary"></p>

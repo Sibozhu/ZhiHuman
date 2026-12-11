@@ -47,12 +47,14 @@ if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 // ---- settings ----------------------------------------------------------------
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-const settings = { pinned: false, bounds: null, watch: false, keys: KEY_SETS[0].id };
+// guideSeen: the 开始使用 guide was closed once; until then it opens with the widget.
+const settings = { pinned: false, bounds: null, watch: false, keys: KEY_SETS[0].id, guideSeen: false };
 try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile(), "utf8"))); } catch { /* first run */ }
 let saveTimer = null;
+const writeSettings = () => { clearTimeout(saveTimer); saveTimer = null; try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* read-only profile */ } };
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { try { fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* read-only profile */ } }, 300);
+  saveTimer = setTimeout(writeSettings, 300);
 }
 
 // ---- serving the pages ---------------------------------------------------------
@@ -337,7 +339,7 @@ async function firstShow() {
 }
 function toggleWindow() { if (win?.isVisible()) win.hide(); else showWindow(); }
 
-const state = () => ({ visible: !!win?.isVisible(), pinned: settings.pinned, watch: settings.watch, keys: keyLabels(), keysOk: shortcutOk, screen: hasHelper(), platform: process.platform });
+const state = () => ({ visible: !!win?.isVisible(), pinned: settings.pinned, watch: settings.watch, keys: keyLabels(), keysOk: shortcutOk, screen: hasHelper(), platform: process.platform, guide: !settings.guideSeen });
 
 // (Re)registers the chosen pair of global shortcuts and tells the page which of them work.
 function registerKeys() {
@@ -372,7 +374,8 @@ function appMenu() {
         message: "删除人乎桌面版下载的检测模型？", detail: "只删除这个应用里的模型文件，浏览器扩展里的那一份不受影响。之后再检测需要重新准备模型。" });
       if (response === 0) win.webContents.send("command", "remove-model");
     }) },
-    { label: "项目主页与隐私说明", click: () => shell.openExternal("https://sibozhu.github.io/ZhiHuman/") },
+    { label: "使用指引", click: () => send("command", "guide") },
+    { label: "项目主页与隐私说明", click: () => shell.openExternal("https://sibozhu.github.io/ZhiHuman/install/macos/#privacy") },
     { type: "separator" },
     { label: "退出人乎", role: "quit" },
   ]);
@@ -396,19 +399,38 @@ if (DEV) {
   ipcMain.handle("last-result", () => lastResult); // for tests: what the menu bar shows
   // For tests: where the menu bar icon, the window and the displays are; iconFound: whether the icon's reported
   // place is taken as real (else the widget opens at the top right of the screen).
+  // For tests: choose an item of the ⋯ menu by its label (a native menu cannot be clicked from the page).
+  ipcMain.handle("menu-click", (_e, label) => { const item = appMenu().items.find((i) => i.label === label); item?.click(); return !!item; });
   ipcMain.handle("geometry", () => ({ tray: tray?.getBounds() ?? null, iconFound: !!trayBounds(), window: win?.getBounds() ?? null, cursor: screen.getCursorScreenPoint(), shown,
     displays: screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea, scale: d.scaleFactor, primary: d.id === screen.getPrimaryDisplay().id })) }));
 }
 ipcMain.handle("set-watch", (_e, on) => { settings.watch = !!on; save(); applyWatch(); return state(); });
 ipcMain.handle("check-selection", () => checkSelection());
 ipcMain.handle("check-screen", () => checkScreen());
-// The Accessibility permission: the system's own prompt, which leads to the right place in System Settings.
+// Asking for a permission: the system's own prompt, which also puts 人乎 on the list in System Settings, and that
+// list itself. macOS shows the Screen Recording prompt only once; after that the list is the only way in.
 ipcMain.handle("ask-permission", async (_e, which) => {
   if (!hasHelper()) return null;
   const r = await helper(which === "screen" ? ["trust", "--prompt", "--screen"] : ["trust", "--prompt"]);
-  if (which !== "screen" && !r.accessibility) shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+  if (which === "screen" ? !r.screen : !r.accessibility) shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${which === "screen" ? "Privacy_ScreenCapture" : "Privacy_Accessibility"}`);
   return r;
 });
+// Which of the two optional permissions are granted, without asking for either: { accessibility, screen }, or null
+// where there is nothing to grant (not macOS, or no helper). The guide asks every couple of seconds while it is
+// open; with the window hidden the last answer is given again instead of starting the helper each time.
+let lastPermissions = null;
+ipcMain.handle("permissions", async () => {
+  if (!hasHelper()) return null;
+  if (lastPermissions && !win?.isVisible()) return lastPermissions;
+  const r = await helper(["trust"]);
+  if (!r.error) lastPermissions = { accessibility: r.accessibility === true, screen: r.screen === true };
+  return lastPermissions;
+});
+// Written at once, not after save()'s delay: the app may be quit right after the guide is closed.
+ipcMain.handle("guide-seen", () => { settings.guideSeen = true; writeSettings(); });
+// macOS may apply a newly granted Screen Recording permission only to an app started after the grant.
+// Not while a model is being found, downloaded or converted: quitting would break that off.
+ipcMain.handle("relaunch", () => { if (modelBusy) return false; writeSettings(); app.relaunch(); app.exit(0); return true; });
 
 // ---- lifetime ----------------------------------------------------------------------
 // Electron passes its own arguments (an event, argv, …) to these handlers; none of them is a position.

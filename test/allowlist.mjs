@@ -193,7 +193,7 @@ await test("the website builds with the allowlist and the privacy policy", async
     assert.ok(home.includes('src="assets/zhihu-hero.jpg"'));
     assert.ok(home.includes('href="assets/zhihu-question.png"'));
     assert.deepEqual(readFileSync(join(out, "assets", "zhihu-hero.jpg")), readFileSync(join(ROOT, "docs", "zhihu-hero.jpg")));
-    for (const channel of ["chrome", "tampermonkey", "dsh"]) {
+    for (const channel of ["chrome", "firefox", "tampermonkey", "dsh", "macos"]) {
       assert.ok(home.includes(`href="install/${channel}/"`));
       const guide = readFileSync(join(out, "install", channel, "index.html"), "utf8");
       assert.ok(guide.includes('href="../../assets/site.css"'));
@@ -204,6 +204,12 @@ await test("the website builds with the allowlist and the privacy policy", async
     assert.ok(chromeGuide.includes('href="#manual-install"'));
     assert.match(chromeGuide, /id="manual-install"[\s\S]*href="[^"]+\/zhihuman-chrome\.zip"/);
     assert.ok(existsSync(join(out, "assets", "install.js")));
+    const macGuide = readFileSync(join(out, "install", "macos", "index.html"), "utf8");
+    const desktopVersion = JSON.parse(readFileSync(join(ROOT, "desktop", "package.json"), "utf8")).version;
+    for (const arch of ["arm64", "x64"]) {
+      assert.ok(macGuide.includes(`/releases/download/desktop-v${desktopVersion}/zhihuman-desktop-${desktopVersion}-${arch}.dmg"`), arch);
+    }
+    for (const id of ["download", "first-open", "first-run"]) assert.ok(macGuide.includes(`id="${id}"`), id);
     const list = readFileSync(join(out, "allowlist", "index.html"), "utf8");
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
     assert.match(list, /href="https:\/\/www\.zhihu\.com\/answer\/123456789"/);

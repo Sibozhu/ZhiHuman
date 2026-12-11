@@ -93,6 +93,8 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 }
 .channel-name, .channel-version { color: var(--ink-2); font: 500 12px/1.5 var(--mono); }
 .channel-version { padding: 1px 6px; border: 1px solid var(--rule); border-radius: 4px; }
+/* The desktop app is the one channel that is not a browser add-on: it gets its own full-width row. */
+@media (min-width: 640px) { .install-card.wide { grid-column: 1 / -1; } }
 .install-card p { flex: 1; margin: 0 0 11px; color: var(--ink-2); font-size: 14.5px; line-height: 1.6; }
 .install-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .install-actions .btn { min-height: 44px; padding: 0 14px; font-size: 14px; }
@@ -147,7 +149,10 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 .guide-back { display: inline-block; margin-bottom: 14px; font-size: 14px; }
 .guide-body h2 { margin-top: 34px; font-size: clamp(23px, 3vw, 32px); }
 .guide-body h2[id] { scroll-margin-top: 104px; }
+.guide-body h3 { margin-top: 24px; }
+.guide-body h3[id] { scroll-margin-top: 104px; }
 .guide-body ol { padding-left: 1.4em; }
+kbd { display: inline-block; min-width: 1.6em; margin: 0 1px; padding: 0 .35em; border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; background: var(--paper-2); font: .86em/1.5 var(--mono); text-align: center; }
 .copy-box { padding: 14px 16px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-2); }
 .copy-box pre { margin: 0; font: 13px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .copy-box code { padding: 0; background: transparent; font: inherit; }

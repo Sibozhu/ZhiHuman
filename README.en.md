@@ -1,7 +1,7 @@
 <div align="center">
   <img src="static/icons/icon128.png" width="76" height="76" alt="ZhiHuman icon">
   <h1>ZhiHuman</h1>
-  <p><strong>Check text for AI-writing signals in your browser.</strong></p>
+  <p><strong>Check text for AI-writing signals on your own computer.</strong></p>
 </div>
 
 <p align="center">
@@ -27,7 +27,7 @@
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
 | **Firefox** | Check web pages, selections, and Zhihu | [**See Firefox install steps**](#firefox) |
-| **macOS desktop** | Check selected text in any app, or text framed on screen | [**See the desktop app**](#macos-desktop-app) |
+| **macOS desktop** | Check selected text in any app, or text framed on screen | [**Install and permission steps**](https://sibozhu.github.io/ZhiHuman/install/macos/) · [Download](https://sibozhu.github.io/ZhiHuman/install/macos/#download) |
 
 </div>
 
@@ -37,7 +37,7 @@
 
 ## Install and get started
 
-Every channel runs the model in the browser. The first model download is about 653 MB. Text under 200 characters is marked **字数不足** (Too short).
+Every channel except the macOS desktop app runs the model in the browser. The first model download is about 653 MB. Text under 200 characters is marked **字数不足** (Too short).
 
 ### Chrome extension
 
@@ -82,7 +82,21 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 ### macOS desktop app
 
-A menu bar widget that works outside the browser: select text in any app and press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>, or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> to frame text on screen (recognised on the Mac). The result opens next to the pointer. It uses the same model, and English checking is off as in the extension. If the browser extension (in Chrome including Beta, Canary and Chrome for Testing, Edge, Brave, Arc, Vivaldi, Chromium or Firefox) has already downloaded the model, the app uses that copy instead of downloading again; macOS may ask whether the app may access data from other apps while it looks, and if that is refused the app downloads the model instead. The download is about 653 MB; the model is then converted on the Mac, which needs about 1.3 GB of free space while it runs. For now, run it from source or package it yourself: see [desktop/README.md](desktop/README.md).
+A menu bar widget for text outside the browser: a selection in WeChat, Notes, Word or a PDF reader, or text on screen that cannot be copied. It uses the same model and runs entirely on the Mac; no text is uploaded. English checking is off, as in the extension.
+
+[Download the installer (Apple silicon / Intel)](https://sibozhu.github.io/ZhiHuman/install/macos/#download). Open the `.dmg` and drag **人乎** into **Applications**.
+
+| What it needs | Details |
+| --- | --- |
+| System | macOS 13 or later, on Apple silicon or Intel |
+| Download and disk space | The model is about 653 MB and is converted on the Mac after downloading, which needs about 1.3 GB of free space while it runs. If the browser extension has already downloaded the model, the app uses that copy instead |
+| Two permissions, both optional | **Accessibility**: read the text selected in other apps; without it the shortcut checks the clipboard instead. **Screen Recording** (named Screen & System Audio Recording on recent macOS): frame text on screen. Pasting text or dropping a .txt / .md file needs no permission |
+| The first open has to be allowed once | The app has no paid Apple developer signature and is not notarised, so macOS blocks it the first time. Select **Open Anyway** in **System Settings → Privacy & Security**; the guide below has the steps. The source is public |
+
+- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>: check the selected text. The result opens next to the pointer.
+- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd>: frame an area of the screen; the text in it is recognised on the Mac and checked.
+
+[Full macOS guide: install, first open, permissions, updating and uninstalling (Chinese)](https://sibozhu.github.io/ZhiHuman/install/macos/) · [desktop/README.md](desktop/README.md) (Chinese)
 
 ## PDFs and papers
 

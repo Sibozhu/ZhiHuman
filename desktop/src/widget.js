@@ -23,6 +23,9 @@ const els = { engine: $("engine"), text: $("text"), count: $("text-count"), clea
   gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num") };
 const mEls = { box: $("setup"), title: $("model-title"), msg: $("model-msg"), note: $("model-note"), bar: $("model-progress"), actions: $("model-actions"),
   go: $("btn-model"), stop: $("btn-model-stop"), src: $("model-src"), folder: $("btn-model-folder") };
+const gEls = { box: $("guide"), model: $("g-model"), modelWhy: $("g-model-why"), modelFind: $("g-model-find"), modelNote: $("g-model-note"), slot: $("g-model-slot"),
+  sel: $("g-sel"), selTodo: $("g-sel-todo"), selBtn: $("g-sel-btn"), scr: $("g-scr"), scrTodo: $("g-scr-todo"), scrBtn: $("g-scr-btn"), scrRe: $("g-scr-re"),
+  relaunch: $("g-relaunch"), relaunchWait: $("g-relaunch-wait"), regrant: $("g-regrant"), freeKey: $("g-free-key"), where: $("g-where"), start: $("g-start") };
 
 // ---- small state helpers ----
 function setStatus(text, error = false) { els.status.textContent = text; els.status.classList.toggle("error", error); }
@@ -88,7 +91,9 @@ function startWorker() {
 
 // ---- getting the model onto this computer (the app does the work) ----
 // mode: "busy" (finding, importing, downloading) or "offer" (nothing found: download or import).
+let setupMode = null, needUpdate = false, modelFrom = null; // for the guide's first step
 function showSetup(mode, { title, text, progress = null, note = null } = {}) {
+  setupMode = mode;
   mEls.box.hidden = false;
   if (title) mEls.title.textContent = title;
   if (text != null) mEls.msg.textContent = text;
@@ -97,16 +102,18 @@ function showSetup(mode, { title, text, progress = null, note = null } = {}) {
   const busy = mode === "busy";
   mEls.actions.hidden = busy && !downloading; mEls.go.hidden = busy; mEls.src.hidden = busy; mEls.stop.hidden = !downloading;
   mEls.folder.hidden = busy;
+  showGuideModel();
 }
 const OFFER = { title: "下载检测模型", text: `这台电脑上还没有人乎的模型。下载约 ${MODEL.downloadMb} MB，只需一次，可以暂停和续传。`,
   note: "装过人乎浏览器扩展并下载过模型的话，会直接使用那一份。" };
 function modelNowReady(from) {
-  modelReady = true; downloading = false; mEls.box.hidden = true; showEngine();
+  modelReady = true; downloading = false; needUpdate = false; modelFrom = from ?? null; mEls.box.hidden = true; showEngine(); showGuideModel();
   setStatus(from ? `已直接使用${from}下载过的模型，没有重新下载。` : "");
 }
 // A text the app sends with its answer (r.text) is shown as it is: the app knows what state the model is in.
+// Called without a status (a paused or failed download), whether this is an update stays as it was.
 function offer(r, text = r?.text) {
-  downloading = false; modelReady = false; showEngine();
+  downloading = false; modelReady = false; if (r) needUpdate = !!r.update; showEngine();
   if (r?.update) mEls.go.textContent = "更新模型";
   showSetup("offer", { ...OFFER,
     ...(r?.update ? { title: "更新检测模型", text: `这个版本更新了检测模型，需要再下载约 ${Math.max(1, Math.round(r.bytes / 1e6))} MB（只下载有变化的文件）。下载完成前不能检测。` } : {}),
@@ -122,6 +129,7 @@ async function prepare() {
   const r = st.ready ? { ready: true } : await app.model.prepare().catch((e) => ({ ready: false, failed: [e.message] }));
   if (r.ready) modelNowReady(r.from); else offer(r);
   preparing = false;
+  showGuideModel();
 }
 async function download() {
   downloading = true; mEls.go.textContent = "继续下载";
@@ -138,7 +146,7 @@ async function removeModel() {
   if (job || downloading) return;
   dropWorker();
   if (!(await app.model.remove())) return;
-  modelReady = false; mEls.go.textContent = "下载模型"; showEngine();
+  modelReady = false; needUpdate = false; mEls.go.textContent = "下载模型"; showEngine();
   offer(null); setStatus("已删除这个应用里的模型文件。");
 }
 app.model.onProgress((p) => { if (!mEls.box.hidden) showSetup("busy", { text: p.text, progress: typeof p.progress === "number" ? p.progress : null }); });
@@ -176,6 +184,7 @@ const askAccessibility = () => notice("想直接检测选中的文字（不用�
 // watch with the window closed; the menu bar shows the outcome.
 async function detect(raw, from = { kind: "box" }, { quiet = false } = {}) {
   const text = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!quiet) closeGuide(); // a shortcut or a dropped file while the guide is open: put away for now, shown again at the next launch
   if (from.kind !== "box") {
     // The clipboard watch never replaces what the reader is still writing in the box; the menu bar says why.
     if (quiet && typed && els.text.value.trim()) { app.reportResult({ pct: null, verdict: "输入框里有还没检测的文字，没有自动检测" }); return; }
@@ -335,8 +344,96 @@ document.addEventListener("drop", async (e) => {
 
 // ---- the app around the page ----
 const keys = (label) => (label.includes("+") ? label.split("+") : [...label]).map((k) => `<kbd>${k}</kbd>`).join("");
+
+// ---- 开始使用: the guide shown at the first launch, and from the ⋯ menu ----
+// Three steps with their state as it is now: the model (the setup card above moves into this step, so finding,
+// downloading and converting are the same code and the same buttons), and on macOS the two optional permissions.
+// Nothing here has to be done before the guide can be closed.
+let guiding = false, permTimer = null, permCheck = null, flashTimer = null, lastState = null, iconHidden = false, screenWas = null, screenJustGranted = false;
+// Written only when changed: the badge is a live region, and the permission steps are set again every two seconds.
+function setStep(li, status, label) {
+  if (li.dataset.status !== status) li.dataset.status = status;
+  const badge = li.querySelector(".badge");
+  if (badge.textContent !== label) badge.textContent = label;
+}
+function showGuideModel() {
+  const busy = !modelReady && (preparing || setupMode === "busy");
+  // Converting is told from downloading by the app's own progress line (model.js); there is no separate signal for it.
+  const label = modelReady ? "已准备好" : busy ? (/^在本机转换/.test(mEls.msg.textContent) ? "正在转换" : downloading ? "正在下载" : "正在准备") : needUpdate ? "需要更新" : `需要下载约 ${MODEL.downloadMb} MB`;
+  setStep(gEls.model, modelReady ? "ok" : busy ? "busy" : "todo", label);
+  gEls.modelWhy.hidden = modelReady;
+  gEls.modelFind.hidden = needUpdate; // an update is downloaded; no copy elsewhere on this computer has it
+  // Reopening the app would break off a download or a conversion.
+  gEls.relaunch.disabled = busy; gEls.relaunchWait.hidden = !busy;
+  const note = modelReady ? (modelFrom ? `用的是${modelFrom}下载过的那一份，没有重新下载。` : "模型已经在这台电脑上，检测时不用联网。")
+    : busy || needUpdate ? "" : "下载完还要在这台电脑上转换一次，在较新的 Mac 上大约两分钟，旧一些的机器会更久，期间需要约 1.3 GB 可用空间。也可以先跳过，之后再下载。";
+  gEls.modelNote.textContent = note; gEls.modelNote.hidden = !note;
+}
+function showPermissions(p) {
+  // null: not macOS, or the helper is missing; then there is nothing to grant and the two steps are left out.
+  gEls.sel.hidden = gEls.scr.hidden = gEls.regrant.hidden = !p;
+  if (!p) return;
+  setStep(gEls.sel, p.accessibility ? "ok" : "todo", p.accessibility ? "已允许" : "未允许");
+  gEls.selTodo.hidden = p.accessibility;
+  if (p.screen && screenWas === false) screenJustGranted = true;
+  screenWas = p.screen;
+  setStep(gEls.scr, p.screen ? "ok" : "todo", p.screen ? "已允许" : "未允许");
+  gEls.scrTodo.hidden = p.screen;
+  gEls.scrRe.hidden = p.screen && !screenJustGranted; // still offered right after granting: that is when macOS may want a restart
+  gEls.regrant.hidden = p.accessibility && p.screen;
+}
+// One question to the app at a time; a second caller waits for the same answer.
+function checkPermissions() {
+  if (!guiding) return Promise.resolve();
+  return permCheck ??= app.permissions().catch(() => null).then((p) => { permCheck = null; if (guiding) showPermissions(p); });
+}
+// The screen shortcut was pressed without the permission while the guide is open: its third step says what to do.
+async function pointAtScreenStep() {
+  await checkPermissions();
+  if (!guiding || gEls.scr.hidden) return;
+  gEls.scr.scrollIntoView({ block: "nearest" });
+  gEls.scr.classList.add("flash");
+  clearTimeout(flashTimer); flashTimer = setTimeout(() => gEls.scr.classList.remove("flash"), 1600);
+}
+// The parts of the guide that follow the app's state: which shortcuts are in use, and where the widget is found again.
+function showGuideState() {
+  const s = lastState;
+  if (!s) return;
+  for (const [cls, label] of [["g-key-sel", s.keys.selection], ["g-key-scr", s.keys.screen]]) for (const el of document.getElementsByClassName(cls)) el.innerHTML = keys(label);
+  for (const el of document.getElementsByClassName("g-taken")) el.hidden = s.keysOk[el.dataset.key] !== false;
+  // Without the helper (Windows, or a build without it) the shortcut checks the clipboard and needs no permission.
+  gEls.freeKey.hidden = s.screen || !s.keysOk.selection;
+  gEls.freeKey.innerHTML = `，或者复制后直接按 ${keys(s.keys.selection)}`;
+  const mac = s.platform === "darwin";
+  const back = iconHidden ? "在启动台或「应用程序」里再点一次人乎" : mac ? "点菜单栏里的人乎图标" : "点任务栏里的人乎图标";
+  for (const el of document.getElementsByClassName("g-back")) el.textContent = back;
+  gEls.where.textContent = iconHidden
+    ? `菜单栏放不下人乎的图标，被系统藏起来了（带刘海的 MacBook 上常见）。要再打开这个小组件，在启动台或「应用程序」里再点一次人乎${s.keysOk.selection ? `，或者选中文字后按 ${s.keys.selection}` : ""}。`
+    : mac ? "人乎没有程序坞图标，平时待在屏幕顶部的菜单栏里：点图标打开，点别处或按 Esc 收起。" : "人乎平时待在任务栏的通知区域里：点图标打开，点别处或按 Esc 收起。";
+}
+function openGuide() {
+  guiding = true; document.body.classList.add("guiding"); gEls.box.hidden = false;
+  gEls.slot.append(mEls.box);
+  showGuideModel(); showGuideState(); checkPermissions();
+  // The reader grants a permission in System Settings, not here: looked at again every two seconds, and when the window is back in front.
+  clearInterval(permTimer); permTimer = setInterval(checkPermissions, 2000);
+  gEls.box.parentElement.scrollTop = 0;
+}
+// seen: the reader clicked 开始使用, the only thing that keeps the guide from opening at the next launch.
+function closeGuide({ seen = false } = {}) {
+  if (!guiding) return;
+  guiding = false; clearInterval(permTimer); document.body.classList.remove("guiding"); gEls.box.hidden = true;
+  gEls.box.after(mEls.box); // the model card goes back to its place above the box
+  if (seen) app.guideSeen();
+}
+window.addEventListener("focus", checkPermissions);
+gEls.selBtn.addEventListener("click", () => app.askPermission("accessibility").then(checkPermissions));
+gEls.scrBtn.addEventListener("click", () => app.askPermission("screen").then(checkPermissions));
+gEls.relaunch.addEventListener("click", () => app.relaunch());
+gEls.start.addEventListener("click", () => closeGuide({ seen: true }));
+
 function showState(s) {
-  keyLabels = s.keys;
+  keyLabels = s.keys; lastState = s; showGuideState();
   els.pin.setAttribute("aria-pressed", String(!!s.pinned));
   els.pin.title = s.pinned ? "取消固定（点别处时自动收起）" : "固定为浮动窗口";
   els.screen.hidden = !s.screen; els.screen.title = `框选屏幕上的文字检测（${s.keys.screen}）`;
@@ -347,18 +444,22 @@ function showState(s) {
 }
 document.body.classList.toggle("mac", navigator.userAgent.includes("Mac"));
 app.onState(showState);
-app.state().then(showState);
+// The first launch (and every launch until the guide has been closed once) opens with the guide.
+app.state().then((s) => { showState(s); if (s.guide) openGuide(); });
 app.onDetect((m) => {
   // A copy made while another check runs is not checked; the menu bar must not keep showing "…" for it.
   if (m.quiet && job) { app.reportResult({ pct: null, verdict: "正在检测其他文字" }); return; }
   detect(m.text, m.from ?? { kind: "clipboard" }, { quiet: !!m.quiet });
 });
 app.onNotice((m) => {
+  // With the guide open its own lines say both things (the notice sits under the hidden box).
+  if (m.kind === "tray-hidden") { iconHidden = true; showGuideState(); }
+  if (guiding) { if (m.kind === "screen-permission") pointAtScreenStep(); return; }
   if (m.kind === "screen-permission") notice("框选屏幕需要「屏幕录制」权限。请在系统弹出的窗口里允许，然后再按一次快捷键。", "打开屏幕录制设置", () => app.askPermission("screen"));
   else if (m.kind === "tray-hidden") notice(`菜单栏放不下人乎的图标，被系统藏起来了（带刘海的 MacBook 上常见）。之后可以在启动台或「应用程序」里再次打开人乎来打开小组件，或者选中文字后按 ${m.keys?.selection ?? keyLabels.selection}。`, "知道了", () => notice(null));
 });
 els.screen.addEventListener("click", () => app.checkScreen());
-app.onCommand((cmd) => { if (cmd === "remove-model") removeModel(); });
+app.onCommand((cmd) => { if (cmd === "remove-model") removeModel(); else if (cmd === "guide") openGuide(); });
 els.pin.addEventListener("click", async () => showState(await app.setPinned(els.pin.getAttribute("aria-pressed") !== "true")));
 $("btn-menu").addEventListener("click", () => app.showMenu());
 
