@@ -194,7 +194,7 @@ const checkScreen = oneAtATime(async () => {
     const cap = testImage ? (await fs.promises.copyFile(testImage, file), { captured: true }) : await helper(["capture", file], 120000);
     const at = screen.getCursorScreenPoint();
     if (!cap.captured) { if (wasVisible) showWindow(); return; }
-    const r = await helper(["ocr", file], 30000);
+    const r = await helper(["ocr", file], 120000); // the very first recognition on a Mac can take half a minute; later ones well under a second
     send("detect", { text: r.text ?? "", from: { kind: "screen", lines: r.lines ?? 0, error: r.error } }, at);
   } finally { await fs.promises.rm(file, { force: true }).catch(() => {}); }
 });

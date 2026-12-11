@@ -138,7 +138,11 @@ try {
     } else ok("the selection shortcut runs (Accessibility is allowed here, so what it reads depends on the frontmost app)");
 
     await run(page, () => page.evaluate(() => window.zhihumanDesktop.checkScreen()));
-    assert.equal((await prop(page, "text", "value")).replace(/\s/g, ""), OCR_TEXT.join("").replace(/\s/g, ""));
+    // Vision's reading differs a little between macOS versions (a 的 dropped here and there): nearly all of it, in order.
+    const seen = (await prop(page, "text", "value")).replace(/\s/g, ""), want = OCR_TEXT.join("").replace(/\s/g, "");
+    let hit = 0, from = 0;
+    for (const ch of want) { const at = seen.indexOf(ch, from); if (at >= 0 && at - from < 4) { hit++; from = at + 1; } }
+    assert.ok(hit >= want.length * 0.9 && seen.length <= want.length * 1.1, `recognised: ${seen}`);
     ok("text framed on the screen is recognised on this Mac (Vision) and put up for checking");
   }
   const pinned = await page.evaluate(() => document.getElementById("btn-pin").getAttribute("aria-pressed"));
