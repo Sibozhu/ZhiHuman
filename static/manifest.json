@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extensionName__",
   "short_name": "__MSG_extensionName__",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "__MSG_extensionDescription__",
   "minimum_chrome_version": "121",
   "action": {
@@ -47,6 +47,7 @@
   ],
   "host_permissions": [
     "https://www.zhihu.com/*",
+    "https://movie.douban.com/*",
     "https://huggingface.co/*",
     "https://*.hf.co/*",
     "https://modelscope.cn/*",
@@ -73,6 +74,12 @@
       "css": [
         "zhihu_feed.css"
       ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://movie.douban.com/subject/*", "https://movie.douban.com/review/*"],
+      "js": ["douban_feed.js"],
+      "css": ["douban_feed.css"],
       "run_at": "document_idle"
     }
   ],

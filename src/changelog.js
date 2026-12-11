@@ -9,6 +9,11 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.18.0", date: "2026-12-11", kind: "feature", items: [
+    { text: "豆瓣电影作品页逐条标记短评和影评，打开影评后在标题旁显示分数。超过 6000 字符的影评先显示初步分数，全文检测完成后自动更新。" },
+    { text: "豆瓣优先检测屏幕里的评论，多个标签页可以复用同一篇影评的读取和检测。侧边栏「检测速度」新增豆瓣统计。" },
+    { text: "修复 B 站视频播放页的顶部导航可能消失的问题。" },
+  ] },
   { version: "0.17.0", date: "2026-12-11", kind: "feature", items: [
     { text: "B站封面上的检测标记出得更快:先显示字幕开头一段的初步结果(虚线边框的「X% AI…」),整段检测完再更新成最终数字。" },
   ] },

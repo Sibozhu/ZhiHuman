@@ -49,7 +49,8 @@ const rec = (at, over = {}) => ({ site: "bili", at, chars: 2400, chunks: 3, toke
 }
 { // A reload starts a new batch even when it follows at once; time in the page's line is its own step.
   const T = 7e6, a = rec(T, { load: 1 }), b = rec(T + 3000, { load: 2 }), c = rec(T + 4000, { load: 2, totalMs: 900, page: { lineMs: 5000, slotMs: 300, readMs: 400, beforeMs: 6000 } });
-  assert.deepEqual(batches([a, b, c], "bili").map((x) => x.length), [1, 2]);
+  const d = rec(T + 3500, { load: 1 });
+  assert.deepEqual(batches([a, b, d, c], "bili"), [[a, d], [b, c]]);
   const st = steps(c); assert.equal(st.lineMs, 5000); assert.equal(st.queueMs, 6900 - 5000 - 300 - 400 - 600);
   assert.equal(st.lineMs + st.slotMs + st.readMs + st.queueMs + st.inferMs + st.loadMs, whole(c));
   ok("a page load is a batch of its own, and the steps of a record add up to its whole");
@@ -60,5 +61,18 @@ const rec = (at, over = {}) => ({ site: "bili", at, chars: 2400, chunks: 3, toke
   const z = summarise(Array.from({ length: 4 }, (_, i) => ({ site: "zhihu", at: 1e6 + i * 10e3, chars: 900, inferMs: 1000, totalMs: 1000, page: null })));
   assert.equal(z.count, 4); assert.match(verdict(z), /内容出现的节奏/); assert.doesNotMatch(verdict(z), /读取/);
   ok("the verdict does not blame reading for a model that was loading, or on a site with nothing to read");
+}
+{
+  const T = 1e6;
+  const local = rec(T + 800, { site: "douban", totalMs: 600, page: { lineMs: 200, beforeMs: 200 } });
+  const shared = rec(T + 2500, { site: "douban", totalMs: 100, inferMs: 0, reuse: "shared", page: { slotMs: 2400, readMs: null, beforeMs: 2400 } });
+  const read = rec(T + 5100, { site: "douban", page: { lineMs: 400, slotMs: 3600, readMs: 500, beforeMs: 4500 } });
+  const s = summarise(batches([local, shared, read], "douban")[0]);
+  assert.equal(s.firstMs, 800); assert.equal(s.completedIn5s, 2); assert.equal(s.reused, 1);
+  assert.equal(s.slotMs, 3000); assert.equal(s.readMs, 500);
+  assert.equal(s.inferMs, 600); assert.equal(s.inferSumMs, 1200); assert.equal(s.charsPerSec, 4000);
+  assert.match(verdict(s, "douban"), /读取影评/);
+  assert.match(exportText([shared], "1", { total: 3, refused: 1 }), /读取 3 次，遭拒或限流 1 次/);
+  ok("Douban reports first-five-second results and shared waits without charging reused results as inference time");
 }
 console.log(`\n${passed} passed`);

@@ -1,11 +1,14 @@
-// The model host: a hidden extension page (the background page itself on Firefox) that owns the inference worker. Zhihu tabs connect to it for
-// their badges whether or not a side panel is open; side panels connect to it for page runs and for the
+// The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
+// Tabs connect to it for their badges, and side panels connect to it for page runs and for the
 // model download. It is created on demand by the background service worker, drops the model from memory
 // after a while without work, and closes itself when nothing is connected.
 import { valid } from "./speed.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN } from "./language.js";
 import { initFeed } from "./feed.js";
 import { makeGate } from "./bilibili_gate.js";
+import { DOUBAN_FILM_ORIGIN, doubanFilmReviewUrl } from "./douban.js";
+import { makeDoubanReadGate } from "./douban_reads.js";
+import { Sha256 } from "./sha256.js";
 import { summarizeChunk } from "./score_summary.js";
 import { modelStatus } from "./modelstore.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
@@ -39,7 +42,7 @@ function reset(message, except = null) {
   s?.reject(new Error(message ?? "推理线程已重置"));
   broadcast({ t: "gone", gen: old, message }, except);
   setPhase("none");
-  feed.onWorkerReset(); biliFeed.onWorkerReset();
+  for (const site of feeds) site.onWorkerReset();
 }
 
 // After a backend failure at run time: first leave the float16 graph, then leave the GPU.
@@ -76,7 +79,7 @@ function onWorker(m) {
     readyMsg = m; thresholds = { ai: m.aiThreshold, token: m.tokenThreshold, strong: m.strongThreshold }; modelOk = true;
     broadcast({ t: "w", gen, m }); setPhase("ready");
     settle?.resolve(); settle = null;
-    feed.setEnabled(); biliFeed.setEnabled();
+    syncFeeds();
     return;
   }
   if (m.type === "error" && m.phase === "init") {
@@ -84,11 +87,11 @@ function onWorker(m) {
     const s = settle; settle = null;
     worker.terminate(); worker = null; whenReady = null; initParams = null; setPhase("none");
     s?.reject(Object.assign(new Error(m.message), { code: m.code }));
-    feed.onWorkerReset(); biliFeed.onWorkerReset();
+    for (const site of feeds) site.onWorkerReset();
     refreshModel();
     return;
   }
-  if (feed.onWorkerMessage(m) || biliFeed.onWorkerMessage(m)) {
+  if (feeds.some((site) => site.onWorkerMessage(m))) {
     // A badge job hit a backend failure: reload the model, on the CPU if the GPU was in use.
     if (m.type === "error" && m.fatal) { stepDown(); reset("推理后端出错,已重新加载"); }
     return;
@@ -106,7 +109,7 @@ async function refreshModel() {
   try { const st = await modelStatus(await (await fetch(new URL("models/model_manifest.json", location.href))).json()); ok = st.ready; modelUpdate = !ok && st.update; } catch { ok = false; }
   modelOk = ok;
   if (!ok && phase === "ready") reset("检测模型已删除");
-  feed.setEnabled(); biliFeed.setEnabled();
+  syncFeeds();
 }
 
 // ---- zhihu badges ----
@@ -120,6 +123,7 @@ const TIPS = {
 // ---- speed: how long detections took, for the side panel. Numbers only, kept on this device. ----
 const SPEED = "speed-log", SPEED_MAX = 80;
 let speed = []; try { const s = JSON.parse(localStorage.getItem(SPEED) ?? "[]"); if (Array.isArray(s)) speed = s.filter(valid).slice(-SPEED_MAX); } catch { /* storage unavailable */ }
+const doubanReads = { total: 0, refused: 0 };
 function timed(site, rec) {
   const info = readyMsg?.info, entry = { site, backend: info?.backend ?? null, half: info?.half ?? null, threads: info?.threads ?? null, ...rec };
   speed.push(entry); if (speed.length > SPEED_MAX) speed = speed.slice(-SPEED_MAX);
@@ -166,6 +170,33 @@ const biliFeed = initFeed({
   thresholds: () => thresholds ?? {},
 });
 
+// Douban allows one public review read at a time across tabs, with the same gate as Bilibili and no burst.
+const DOUBAN_PAUSE = "douban-pause";
+const DOUBAN_PREVIEW_CHARS = 6000;
+const doubanReason = () => !flag("douban-feed", true) ? "off" : !modelOk ? "model" : !bgOn() && !panels.size ? "panel" : null;
+const encoder = new TextEncoder();
+const doubanFeed = initFeed({
+  name: "douban-feed", jobPrefix: "douban:", tabsUrl: [`${DOUBAN_FILM_ORIGIN}/subject/*`, `${DOUBAN_FILM_ORIGIN}/review/*`],
+  onTiming: (rec) => timed("douban", rec),
+  staged: (text) => text.length > DOUBAN_PREVIEW_CHARS,
+  gate: makeDoubanReadGate({ load: () => stored(DOUBAN_PAUSE), save: (s) => store(DOUBAN_PAUSE, s) || (drop(DOUBAN_PAUSE), store(DOUBAN_PAUSE, s)),
+    mono: () => performance.now(), onRead: (refused) => {
+      doubanReads.total++;
+      if (refused) doubanReads.refused++;
+      broadcast({ t: "douban-reads", reads: doubanReads });
+    } }),
+  scoreIdentity: (chunks, meta, textType) => new Sha256().update(encoder.encode(JSON.stringify([VERSION, MODEL.name, meta.scope, textType, chunks]))).hex(),
+  allowQuery: (_key, meta) => ({ url: typeof meta.url === "string" ? doubanFilmReviewUrl(meta.url) : null }),
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
+  isEnabled: () => doubanReason() == null, disabledReason: doubanReason,
+  ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
+  postToWorker: (m) => worker?.postMessage(m),
+  chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
+  thresholds: () => thresholds ?? {},
+});
+const feeds = [feed, biliFeed, doubanFeed];
+const syncFeeds = () => { for (const site of feeds) site.setEnabled(); };
+
 // ---- side panels ----
 ext.runtime.onConnect.addListener((port) => {
   if (port.name !== "engine") return;
@@ -173,8 +204,12 @@ ext.runtime.onConnect.addListener((port) => {
   panels.set(port, id); touch();
   port.onMessage.addListener((m) => {
     touch();
-    if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats], speed });
-    else if (m.t === "speed-clear") { speed = []; try { localStorage.removeItem(SPEED); } catch { /* storage unavailable */ } broadcast({ t: "speed-reset" }); }
+    if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats], speed, doubanReads });
+    else if (m.t === "speed-clear") {
+      speed = []; doubanReads.total = 0; doubanReads.refused = 0;
+      try { localStorage.removeItem(SPEED); } catch { /* storage unavailable */ }
+      broadcast({ t: "speed-reset" });
+    }
     else if (m.t === "init") {
       // A load the badges started cannot download: a panel that may download takes over.
       if (phase === "init" && m.params.allowDownload && !initParams?.allowDownload) reset("改为下载模型", port);
@@ -190,7 +225,7 @@ ext.runtime.onConnect.addListener((port) => {
       else if (w.type === "stop-loading") worker.postMessage(w);
     }
     else if (m.t === "terminate") { if (worker && m.gen === gen) reset("侧边栏重置了模型", port); }
-    else if (m.t === "settings") { feed.setEnabled(); biliFeed.setEnabled(); }
+    else if (m.t === "settings") syncFeeds();
     else if (m.t === "model-changed") refreshModel();
   });
   port.onDisconnect.addListener(() => {
@@ -199,9 +234,9 @@ ext.runtime.onConnect.addListener((port) => {
     for (const [job, owner] of jobs) if (owner.port === port) { worker?.postMessage({ type: "cancel", job }); jobs.delete(job); }
     // A download nobody is watching is paused; what was downloaded is kept.
     if (!panels.size && phase === "init" && initParams?.allowDownload) reset("侧边栏已关闭,下载暂停");
-    feed.setEnabled(); biliFeed.setEnabled();
+    syncFeeds();
   });
-  feed.setEnabled(); biliFeed.setEnabled();
+  syncFeeds();
 });
 
 // ---- lifetime ----
@@ -212,10 +247,10 @@ ext.runtime.onConnect.addListener((port) => {
 const OWN_PAGE = !__FIREFOX__;
 setInterval(() => {
   const idle = Date.now() - lastUse;
-  if (worker && phase === "ready" && !panels.size && !feed.pending && !biliFeed.pending && idle > UNLOAD_MS) reset("长时间没有检测,已释放模型占用的内存");
-  if (OWN_PAGE && !worker && !panels.size && !feed.ports && !biliFeed.ports && idle > CLOSE_MS) window.close();
+  if (worker && phase === "ready" && !panels.size && !feeds.some((site) => site.pending) && idle > UNLOAD_MS) reset("长时间没有检测,已释放模型占用的内存");
+  if (OWN_PAGE && !worker && !panels.size && !feeds.some((site) => site.ports) && idle > CLOSE_MS) window.close();
 }, Math.min(30e3, CLOSE_MS));
-if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feed.ports || biliFeed.ports) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
+if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feeds.some((site) => site.ports)) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
 
 loadAllowlist();
 refreshModel();

@@ -32,7 +32,7 @@ await build({ ...common, entryPoints: ["src/worker.js"], outdir: OUT, format: "e
 // The PDF reader (pdf.js) is its own file, loaded by the side panel only when a PDF is read. Its worker and the
 // CMaps for CJK PDFs are copied as published.
 await build({ ...common, entryPoints: { pdfread: "src/pdf_reader.js" }, outdir: OUT, format: "esm" });
-await build({ ...common, entryPoints: { extract: "src/extract.js", zhihu_main: "src/zhihu_main.js", zhihu_feed: "src/zhihu_content.js", bilibili_main: "src/bilibili_main.js", bilibili_feed: "src/bilibili_content.js" }, outdir: OUT, format: "iife" });
+await build({ ...common, entryPoints: { extract: "src/extract.js", zhihu_main: "src/zhihu_main.js", zhihu_feed: "src/zhihu_content.js", bilibili_main: "src/bilibili_main.js", bilibili_feed: "src/bilibili_content.js", douban_feed: "src/douban_content.js" }, outdir: OUT, format: "iife" });
 cpSync("static", OUT, { recursive: true });
 if (BROWSER === "firefox") {
   writeFileSync(`${OUT}/manifest.json`, JSON.stringify(toFirefoxManifest(JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"))), null, 2));

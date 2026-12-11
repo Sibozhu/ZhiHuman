@@ -358,7 +358,7 @@ function applyMarks(key) {
   const st = states.get(key), before = marks.get(key);
   if (!highlightsVisible || !st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
   const roots = [...(cards.get(key) ?? [])].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
-  const indexes = roots.map(textIndex), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
+  const indexes = roots.map((root) => textIndex(root)), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
   // Nothing to redo while the same text nodes are still in place. Comparing the text alone is not enough:
   // React mounts the expanded body more than once, with the same text in new nodes, and a live Range whose
   // nodes were removed collapses onto their (still connected) parent and paints nothing.

@@ -3,6 +3,6 @@
     "message": "ZhiHuman"
   },
   "extensionDescription": {
-    "message": "Check AI writing signals locally, highlight sentences, and tag Zhihu answers. Downloads a model on first use."
+    "message": "Check AI writing signals locally, highlight sentences, and tag Zhihu answers and Douban reviews. Get the model on first use."
   }
 }

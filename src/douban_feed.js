@@ -1,0 +1,438 @@
+import { doubanFilmReviewUrl, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanFilmWork } from "./douban.js";
+import { linesFromBlocks } from "./page_text.js";
+import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
+
+const REVIEWS = ".review-item, .reviews-bd .review";
+const CARDS = `.comment-item, ${REVIEWS}`;
+const BADGE = "zh-douban-badge";
+const MAX_READS = 30;
+const MAX_HTML = 2_000_000;
+const REFUSED = new Set([401, 403, 418, 429]);
+const UNAVAILABLE = new Set([404, 405, 410]);
+const ACCESS_LIMIT = /安全验证|访问受限|异常访问|访问异常|登录豆瓣|请先登录|请求过于频繁|访问过于频繁/;
+
+const bodyText = (el) => el && doubanVisible(el) ? linesFromBlocks(el, doubanTextFilter).join("\n") : "";
+
+function parseReviewHtml(doc, html, fragment = false) {
+  const template = doc.createElement("template");
+  template.innerHTML = html;
+  const limited = ACCESS_LIMIT.test(template.content.querySelector("title")?.textContent ?? "");
+  if (fragment && limited) return { refused: true };
+  const text = doubanReviewText(template.content, { readFolded: true, fragment });
+  if (text) return { input: formatInput(text, "full") };
+  return limited ? { refused: true } : {};
+}
+
+async function readPublicReview(doc, task, signal) {
+  const expand = task.request !== task.url;
+  const response = await fetch(task.request, { credentials: "omit", redirect: "manual", cache: "no-store", referrerPolicy: "no-referrer", signal });
+  if (response.type === "opaqueredirect" || REFUSED.has(response.status) || (response.status >= 300 && response.status < 400)) {
+    await response.body?.cancel();
+    return { refused: true };
+  }
+  const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  const expectedType = mime === "text/html" || (expand && (mime === "application/json" || mime === "text/plain"));
+  if (!response.ok || !expectedType || Number(response.headers.get("content-length")) > MAX_HTML) {
+    await response.body?.cancel();
+    return expand && UNAVAILABLE.has(response.status) ? { fallback: true } : {};
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return {};
+  const decoder = new TextDecoder();
+  let bytes = 0, html = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > MAX_HTML) { await reader.cancel(); return {}; }
+    html += decoder.decode(value, { stream: true });
+  }
+  html += decoder.decode();
+  if (!expand) return parseReviewHtml(doc, html);
+  let payload;
+  try { payload = JSON.parse(html); } catch { return parseReviewHtml(doc, html); }
+  const note = [payload?.error, payload?.message, payload?.msg].filter((value) => typeof value === "string").join(" ");
+  if (REFUSED.has(Number(payload?.status ?? payload?.code)) || ACCESS_LIMIT.test(note)) {
+    return { refused: true };
+  }
+  if (typeof payload?.html !== "string") return {};
+  const parsed = parseReviewHtml(doc, payload.html, true);
+  return parsed.input || parsed.refused ? parsed : { fallback: true };
+}
+
+function formatInput(text, scope) {
+  return { text, scope, chars: countTextChars(text) };
+}
+
+export function startDoubanFeed(connect, { wake, doc = document } = {}) {
+  const win = doc.defaultView, rows = new Map(), reviews = new Map(), nonce = crypto.randomUUID();
+  const finishing = new Map();
+  let port = null, connecting = false, stopped = false, serial = 0, frame = 0, retry = 0, pauseTimer = 0, needsScan = false;
+  let reason = "starting", enabled = false, pausedUntil = 0, reads = 0, readErrors = 0, reading = null, scoring = null;
+  const inView = () => doc.visibilityState === "visible";
+
+  function paint(row) {
+    const { badge, anchor, input, outcome } = row;
+    if (badge.parentElement !== anchor) {
+      anchor.querySelector(`:scope > .${BADGE}`)?.remove();
+      anchor.append(badge);
+    }
+
+    let label, tip, state, level = "";
+    if (outcome?.result) {
+      const { pct, level: shade, chars } = outcome.result;
+      const excerpt = input.scope === "excerpt";
+      level = shade;
+      if (outcome.partial) {
+        state = "partial";
+        label = `${excerpt ? "摘要初步" : "初步"} ${pct}% AI`;
+        tip = `初步结果覆盖${excerpt ? "摘要" : "正文"}开头约 ${chars} 字。${outcome.incomplete ? "其余部分的检测已中断。" : "其余部分检测完成后会自动更新。"}`;
+      } else {
+        state = "done";
+        label = `${excerpt ? "摘要 " : ""}${pct}% AI`;
+        tip = `已检测${excerpt ? "列表摘要" : "这条评论的正文"}（${input.chars} 字）。`;
+      }
+      tip += "百分比是已检测文字中的 AI 写作信号占比。";
+    } else if (outcome?.label) {
+      ({ label, tip, state } = outcome);
+    } else if (row.expand) {
+      state = "hold"; label = "展开后检测";
+      tip = "展开豆瓣影评正文后会自动检测。";
+    } else if (row.deferred && input?.chars < MIN_TEXT_CHARS) {
+      state = "read"; label = "暂缓读取";
+      tip = "豆瓣暂时限制了公开长评的读取。可以继续浏览，暂停结束后会自动重试队列中的长评。";
+    } else if (input && input.chars < MIN_TEXT_CHARS) {
+      state = "short";
+      label = input.scope === "excerpt" ? "展开后检测" : SHORT_TEXT_LABEL;
+      tip = input.scope === "excerpt"
+        ? `${pausedUntil > Date.now() ? "已暂停读取公开长评。" : ""}当前摘要 ${input.chars} 字。展开全文后可检测。`
+        : shortTextMessage(input.chars);
+    } else if (!enabled) {
+      state = "hold";
+      label = reason === "model" ? "待下载模型" : reason === "panel" ? "等待侧栏" : "准备检测";
+      tip = reason === "model" ? "在人乎侧栏下载模型后，评论会自动检测。" : "人乎会在模型可用时检测这一条。";
+    } else if (!input) {
+      state = "read";
+      label = reading?.url === row.url && reading.controller ? "读取全文…" : "等待读取";
+      tip = "按顺序读取公开影评全文，在浏览器本地检测。";
+    } else {
+      state = "queued";
+      label = scoring?.key === row.key && scoring.running ? "检测中…" : "等待检测";
+      tip = "在浏览器本地单独检测这条评论。";
+    }
+    if (badge.textContent !== label) badge.textContent = label;
+    badge.title = tip;
+    badge.dataset.state = state;
+    badge.dataset.level = level;
+    badge.dataset.scope = input?.scope ?? "";
+  }
+
+  function rowFor(card, anchor) {
+    let row = rows.get(card);
+    if (!row) {
+      const badge = doc.createElement("span"); badge.className = BADGE;
+      row = { card, badge, key: null, input: null, outcome: null };
+      rows.set(card, row);
+    }
+    row.anchor = anchor;
+    return row;
+  }
+
+  function setInput(row, url, input) {
+    if (row.url !== url || row.input?.text !== input?.text || row.input?.scope !== input?.scope) {
+      if (row.input || row.url !== url) row.queuedAt = null;
+      row.key = input ? `${nonce}:${++serial}` : null;
+      row.outcome = null;
+    }
+    row.url = url; row.input = input;
+  }
+
+  function scanReview(content, seen) {
+    const heading = content.querySelector("h1");
+    if (!heading || !doubanVisible(heading)) return;
+    const { root, status, wrapper, url } = doubanTarget(doc);
+    const folded = status === "expand";
+    const text = root ? bodyText(root) : folded && wrapper ? doubanReviewText(wrapper, { readFolded: true, onlyFolded: true }) : "";
+    if (!text && !folded) return;
+    seen.add(content);
+    const row = rowFor(content, heading);
+    row.detail = true;
+    row.expand = folded && !text;
+    row.badge.setAttribute("role", "status");
+    setInput(row, url ?? null, text ? formatInput(text, "full") : null);
+  }
+
+  function scanCards(content, seen) {
+    for (const card of content.querySelectorAll(CARDS)) {
+      const review = card.matches(REVIEWS);
+      if (card.parentElement?.closest(CARDS) || !doubanVisible(card)) continue;
+      const heading = review ? card.querySelector("h2, h3") : card.querySelector(".comment-info") ?? card.querySelector("h3");
+      const modern = card.matches(".review-item");
+      const body = review ? null : card.querySelector(".short") ?? card.querySelector(".comment-content, .comment p");
+      const previewNode = review ? card.querySelector(modern ? ".short-content" : ".review-content") : null;
+      const preview = bodyText(previewNode);
+      const local = modern ? doubanReviewText(card, { readFolded: Boolean(previewNode || card.querySelector(".full-content")) }) : bodyText(body);
+      const { url, expandUrl } = review ? doubanReviewLinks(card, heading, previewNode) : { url: null, expandUrl: null };
+      if (!body && !local && !preview && !url) continue;
+      seen.add(card);
+      const row = rowFor(card, heading ?? card);
+      const fetched = url ? reviews.get(url) : null;
+      const pending = url && !local && (!fetched || fetched.fallback) && (reads < MAX_READS || reading?.url === url);
+      row.deferred = pending && pausedUntil > Date.now();
+      row.request = pending && !row.deferred ? (fetched?.fallback ? url : expandUrl ?? url) : null;
+      const input = local ? formatInput(local, "full") : fetched?.input ?? (row.request ? null : formatInput(preview, review ? "excerpt" : "full"));
+      setInput(row, url, input);
+      row.prefetched = !local && Boolean(fetched?.input);
+      row.readTiming = !local ? fetched?.timing : null;
+    }
+  }
+
+  function scan() {
+    if (reason === "off") { for (const row of rows.values()) row.badge.remove(); return; }
+    const content = doc.querySelector("#content") ?? doc.body, seen = new Set();
+    if (doubanFilmReviewUrl(doc.URL)) scanReview(content, seen);
+    else if (isDoubanFilmWork(doc.URL)) scanCards(doc.querySelector("#content .article") ?? content, seen);
+    for (const [card, row] of rows) if (!seen.has(card)) { row.badge.remove(); rows.delete(card); }
+    for (const row of rows.values()) paint(row);
+  }
+
+  function schedule() { needsScan = true; updateViewport(); }
+
+  function updateViewport() {
+    if (stopped || frame) return;
+    frame = win.requestAnimationFrame(() => {
+      frame = 0;
+      if (needsScan) { needsScan = false; scan(); }
+      pump();
+    });
+  }
+
+  const waitingForScore = (row) => row?.input?.chars >= MIN_TEXT_CHARS && !row.outcome;
+  const waitingForResume = (row) => row.outcome?.partial && !row.outcome.incomplete && !finishing.has(row.key);
+
+  function viewport() {
+    const visible = [];
+    let next = null, nextTop = win.innerHeight + 351;
+    for (const row of rows.values()) {
+      if (!row.card.isConnected) continue;
+      // An open review stays eligible as the reader scrolls down from its title.
+      if (row.detail) { visible.push(row); continue; }
+      const rect = row.card.getBoundingClientRect();
+      if (rect.height <= 0 || rect.bottom <= 0) continue;
+      if (rect.top < win.innerHeight) visible.push(row);
+      else if (rect.top < nextTop) { next = row; nextTop = rect.top; }
+    }
+    return { visible, next };
+  }
+
+  function nextRead({ visible, next }) {
+    const ready = (row) => row?.prefetched && waitingForScore(row) && row.key !== scoring?.key;
+    if (visible.some(ready)) return null;
+    return visible.find((row) => row.request) ?? (next?.request && !ready(next) ? next : null);
+  }
+
+  function readTiming(row) {
+    const now = performance.now(), start = row.queuedAt ?? now;
+    const read = row.readTiming;
+    return read && read.askedAt >= start
+      ? { lineMs: read.askedAt - start, slotMs: read.slotMs, readMs: read.readMs, beforeMs: now - start }
+      : { lineMs: now - start, beforeMs: now - start };
+  }
+
+  function post(message) {
+    const connection = port;
+    try { connection.postMessage(message); }
+    catch { lost(connection); }
+  }
+
+  function lost(connection) {
+    if (port !== connection) return;
+    port = null; enabled = false; reason = "starting"; scoring = null;
+    finishing.clear();
+    reading?.controller?.abort(); reading = null;
+    schedule();
+    clearTimeout(retry);
+    if (!stopped) retry = setTimeout(reconnect, 800);
+  }
+
+  function setPause(until) {
+    pausedUntil = until ?? 0;
+    clearTimeout(pauseTimer);
+    if (pausedUntil > Date.now()) pauseTimer = setTimeout(schedule, pausedUntil - Date.now());
+  }
+
+  function withdrawRead() {
+    if (!reading || reading.controller) return;
+    const { id } = reading;
+    reading = null;
+    post({ type: "read-withdraw", id });
+  }
+
+  function withdrawScore() {
+    if (!scoring || scoring.running) return;
+    const { key, row } = scoring;
+    scoring = null;
+    if (rows.get(row.card) === row) paint(row);
+    post({ type: "score-withdraw", key });
+  }
+
+  function withdrawRemainder(key) {
+    finishing.delete(key);
+    post({ type: "score-withdraw", key });
+  }
+
+  function pauseWork() {
+    reading?.controller?.abort("inactive");
+    withdrawRead();
+    withdrawScore();
+    for (const key of finishing.keys()) withdrawRemainder(key);
+    for (const row of rows.values()) if (row !== scoring?.row) row.queuedAt = null;
+  }
+
+  function pump() {
+    if (!enabled || !port || !inView() || stopped) return;
+    const view = viewport(), { visible, next } = view;
+    const near = new Set(next ? [...visible, next] : visible), now = performance.now();
+    for (const [key, row] of finishing) if (row.key !== key || !near.has(row)) withdrawRemainder(key);
+    for (const row of rows.values()) {
+      if (near.has(row)) row.queuedAt ??= now;
+      else if (row !== scoring?.row && row.url !== reading?.url) row.queuedAt = null;
+    }
+    const score = visible.find(waitingForScore) ?? visible.find(waitingForResume)
+      ?? (!visible.some((row) => row.request) && waitingForScore(next) ? next : null);
+    if (score?.key !== scoring?.key) withdrawScore();
+    if (port && !scoring && score) {
+      scoring = { key: score.key, row: score, running: false };
+      post({ type: "score", key: score.key, paragraphs: score.input.text.split("\n"), timing: readTiming(score),
+        meta: { url: score.input.scope === "full" ? score.url : null, scope: score.input.scope } });
+    }
+    const row = nextRead(view);
+    if (row?.url !== reading?.url || row?.request !== reading?.request) withdrawRead();
+    // Keep at most one downloaded review ready ahead of inference, with a single shared site read slot.
+    if (!port || reading || pausedUntil > Date.now() || reads >= MAX_READS) return;
+    if (row) {
+      reading = { id: ++serial, url: row.url, request: row.request, askedAt: now, controller: null };
+      post({ type: "slot", id: reading.id, url: row.url });
+    }
+  }
+
+  async function gotSlot(connection, message) {
+    const task = reading;
+    if (!task || task.id !== message.id) return;
+    if (needsScan) { needsScan = false; scan(); }
+    const row = nextRead(viewport());
+    if (!enabled || !inView() || row?.url !== task.url || row?.request !== task.request) {
+      withdrawRead();
+      schedule();
+      return;
+    }
+    const controller = task.controller = new AbortController();
+    task.startedAt = performance.now();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    reads++;
+    paint(row);
+    let reply = {};
+    try { reply = await readPublicReview(doc, task, controller.signal); } catch { /* Reader can still open the review. */ }
+    finally { clearTimeout(timeout); }
+    if (reading !== task || port !== connection) return;
+    const cancelled = controller.signal.reason === "inactive";
+    task.finishedAt = performance.now();
+    if (!cancelled) readErrors = reply.input || reply.fallback ? 0 : readErrors + 1;
+    const refused = !cancelled && (reply.refused || readErrors >= 3);
+    post({ type: "slot-done", id: task.id, reply, retry: cancelled,
+      ...(refused ? { refused: "豆瓣暂时无法读取公开长评", kind: reply.refused ? "refused" : "errors" } : {}) });
+  }
+
+  function readResult(message) {
+    const task = reading;
+    if (!task || task.id !== message.id) return;
+    reading = null;
+    if (message.paused) setPause(message.paused.until);
+    if (message.reply && !message.retry) {
+      const earlier = reviews.get(task.url)?.timing, end = task.finishedAt ?? performance.now();
+      const slotMs = (task.startedAt ?? end) - task.askedAt;
+      const readMs = task.startedAt == null ? null : end - task.startedAt;
+      reviews.set(task.url, { ...message.reply, timing: { askedAt: earlier?.askedAt ?? task.askedAt,
+        slotMs: (earlier?.slotMs ?? 0) + slotMs, readMs: readMs == null ? earlier?.readMs ?? null : (earlier?.readMs ?? 0) + readMs } });
+    }
+  }
+
+  function scoreResult(message) {
+    const { key } = message;
+    const first = scoring?.key === key;
+    const row = first ? scoring.row : finishing.get(key);
+    if (!row) return;
+    if (message.type === "running") {
+      if (first) { scoring.running = true; if (rows.get(row.card) === row) paint(row); }
+      return;
+    }
+    if (message.type === "allow" && message.mode !== "verified") return;
+    if (first) scoring = null;
+    finishing.delete(key);
+    if (rows.get(row.card) === row && row.key === key) {
+      if (message.type === "result") {
+        row.outcome = { result: message.result, partial: message.partial === true };
+        if (message.partial && enabled && inView()) finishing.set(key, row);
+      } else if (message.type === "partial-final" && row.outcome?.partial) row.outcome.incomplete = true;
+      else if (message.type === "allow") row.outcome = { state: "verified", label: "已核验", tip: message.text };
+      else if (message.type === "skip") row.outcome = { state: "short", label: message.label, tip: message.tip };
+      else if (message.type === "error") row.outcome = { state: "error", label: "检测失败", tip: message.message };
+      paint(row);
+    }
+    if (message.partial && !finishing.has(key)) withdrawRemainder(key);
+    updateViewport();
+  }
+
+  function onMessage(connection, message) {
+    if (message.type === "hello" || message.type === "enabled") {
+      enabled = message.enabled;
+      reason = message.reason;
+      if (message.type === "hello") setPause(message.pause?.until);
+      if (!enabled) pauseWork();
+    } else if (message.type === "gate") { void gotSlot(connection, message); return; }
+    else if (message.type === "read-result") readResult(message);
+    else if (message.type === "gate-paused") setPause(message.until);
+    else if (typeof message.key === "string") { scoreResult(message); return; }
+    schedule();
+  }
+
+  async function reconnect() {
+    if (port || connecting || stopped || !inView()) return;
+    connecting = true;
+    try {
+      if (!(await wake()) || stopped || !inView()) return;
+      const connection = connect();
+      if (!connection) return;
+      port = connection;
+      connection.onMessage.addListener((message) => { if (port === connection) onMessage(connection, message); });
+      connection.onDisconnect.addListener(() => lost(connection));
+    } catch { /* The next browser event or retry can reconnect the page. */ }
+    finally {
+      connecting = false;
+      if (!port && !stopped && inView()) { clearTimeout(retry); retry = setTimeout(reconnect, 1500); }
+    }
+  }
+
+  function onVisibility() {
+    if (!inView()) pauseWork();
+    else { void reconnect(); schedule(); }
+  }
+
+  const observer = new win.MutationObserver((changes) => {
+    if (changes.some(({ target }) => !(target.nodeType === 1 ? target : target.parentElement)?.closest(`.${BADGE}`))) schedule();
+  });
+  observer.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "style"] });
+  doc.addEventListener("visibilitychange", onVisibility);
+  win.addEventListener("scroll", updateViewport, { passive: true });
+  win.addEventListener("resize", updateViewport);
+  schedule();
+  void reconnect();
+  return { reconnect, stop() {
+    stopped = true; observer.disconnect(); win.cancelAnimationFrame(frame); clearTimeout(retry); clearTimeout(pauseTimer);
+    doc.removeEventListener("visibilitychange", onVisibility);
+    win.removeEventListener("scroll", updateViewport); win.removeEventListener("resize", updateViewport);
+    reading?.controller?.abort();
+    port?.disconnect(); port = null;
+    for (const row of rows.values()) row.badge.remove();
+  } };
+}

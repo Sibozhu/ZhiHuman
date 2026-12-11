@@ -1,0 +1,231 @@
+import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import puppeteer from "puppeteer";
+
+const origin = "https://movie.douban.com";
+const subject = "/subject/6078003/";
+const prioritySubject = "/subject/6100201/", scrollSubject = "/subject/6100202/";
+const longSubject = "/subject/6100203/";
+const comment = (id, text) => `<div class="comment-item" data-cid="${id}" id="${id}"><div class="comment">
+  <h3><span class="comment-vote"><button>有用</button></span><span class="comment-info">观众</span></h3>
+  <p class="comment-content"><span class="short">${text}</span></p></div></div>`;
+const review = (id, href, preview, { rid = "", extra = "" } = {}) => `<div class="main review-item" id="${id}">
+  <div class="main-bd"><h2>${href ? `<a href="${href}">测试影评</a>` : "测试影评"}</h2>
+  <div class="review-short"${rid ? ` data-rid="${rid}"` : ""}><div class="short-content">${preview} <a class="unfold" href="#">（展开）</a></div></div>
+  ${extra}</div></div>`;
+const reviewBody = (html) => `<div id="link-report"><div class="review-content" itemprop="reviewBody">${html}</div></div>`;
+const otherText = `<blockquote>${"引用".repeat(200)}</blockquote><span hidden>${"隐藏".repeat(200)}</span>`;
+const wrap = (html) => `<!doctype html><html lang="zh"><meta charset="utf-8"><style>
+  body{margin:12px;font:14px/1.45 sans-serif} h2,h3,p{margin:0} .comment-item,.review-item{padding:6px}
+</style><div id="content"><div class="article">${html}</div></div></html>`;
+const preview = "电影用几个缓慢的镜头交代了故事的背景和主角的处境。";
+const hiddenFull = (text) => `<div class="full-content" hidden style="visibility: hidden"><div class="review-content">
+  <p>${text}</p>${otherText}<span style="visibility:hidden">${"隐藏辅助内容".repeat(45)}</span></div></div>`;
+const work = `<div id="hot-comments">${comment("short", "甲".repeat(199) + otherText)}${comment("exact", "甲".repeat(200))}</div>
+  <div id="reviews-wrapper"><div class="review-list">
+  ${review("first", "/review/101/?from=fixture", preview)}
+  ${review("second", null, preview, { rid: "102" })}
+  ${review("duplicate", `${origin}/review/102/?from=another`, preview)}
+  ${review("embedded", "/review/106/", preview, { extra: hiddenFull("乙".repeat(230)) })}
+  ${review("embedded-short", "/review/108/", preview, { extra: hiddenFull("乙".repeat(199)) })}
+  <div class="review-item" id="expanded"><h2><a href="/review/105/">已显示全文</a></h2>
+    <div class="review-content"><p>${"甲".repeat(250)}</p>${otherText}</div></div></div></div>`;
+const listings = `<div class="review-list">${review("fallback", "/review/107/", preview)}
+  ${review("refused", "/review/103/", preview)}
+  ${review("queued", "/review/104/", "乙".repeat(205))}
+  ${review("deferred", "/review/109/", preview)}
+  ${review("external", "https://outside.invalid/review/990/", preview)}</div>`;
+const positioned = (id, rid, top) => `<div style="position:absolute;top:${top}px">${review(id, `/review/${rid}/`, preview)}</div>`;
+const priority = `<div class="review-list" style="height:1600px">
+  ${positioned("first-below", 201, 900)}${positioned("second-below", 203, 1020)}${positioned("on-screen", 202, 20)}</div>`;
+const scroll = `<div class="review-list" style="height:2300px">
+  ${positioned("stale", 204, 20)}${positioned("target", 205, 1520)}</div>`;
+const staged = `<div class="review-list" style="height:2300px">
+  ${review("long", "/review/206/", preview)}
+  <div style="position:absolute;top:1520px">${review("at-cutoff", null, preview, { extra: hiddenFull("丙".repeat(6000)) })}</div></div>`;
+const cachedReview = `<h1 id="cached-review">从列表打开的影评</h1>${reviewBody(`<p>${"甲".repeat(6000)}</p><p>${"乙".repeat(1200)}</p>`)}
+  <div id="comments">${comment("detail-reply", "乙".repeat(250))}</div>`;
+const directReview = `<h1 id="direct-review">直接打开的长评</h1>${reviewBody(`<p>${"丙".repeat(1200)}</p><p>${"甲".repeat(6000)}</p>`)}
+  <div style="height:1200px"></div>`;
+const docs = new Map([
+  [subject, work], [`${subject}comments`, comment("comments-page", "乙".repeat(220))],
+  [`${subject}reviews`, listings], [`${subject}discussion`, work],
+  [prioritySubject, priority], [scrollSubject, scroll], [longSubject, staged],
+  ["/review/206/", cachedReview], ["/review/207/", directReview],
+]);
+const json = (data, status = 200) => ({ status, contentType: "application/json; charset=utf-8", body: JSON.stringify(data) });
+const details = new Map([
+  ["/j/review/101/full", json({ html: reviewBody(`<p>${"甲".repeat(660)}</p><p>${"乙".repeat(660)}</p>${otherText}<img src="/not-loaded.png">`) })],
+  ["/j/review/102/full", json({ html: `<p>${"乙".repeat(240)}</p>${otherText}` })],
+  ["/j/review/107/full", json({}, 404)],
+  ["/review/107/", { status: 200, contentType: "text/html; charset=utf-8", body: wrap(reviewBody(`<p>${"甲".repeat(220)}</p>`)) }],
+  ["/j/review/103/full", json({ message: "请稍后再访问" }, 429)],
+  ["/j/review/206/full", json({ html: reviewBody(`<p>${"甲".repeat(6000)}</p><p>${"乙".repeat(1200)}</p>`) })],
+]);
+for (const id of [201, 202, 203, 204, 205]) {
+  details.set(`/j/review/${id}/full`, json({ html: `<p>${"丙".repeat(id + 25)}</p>` }));
+}
+
+const scratch = mkdtempSync(join(tmpdir(), "zhihuman-douban-feed-"));
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+try {
+  cpSync(new URL("../dist/", import.meta.url), scratch, { recursive: true });
+  writeFileSync(join(scratch, "models", "model_manifest.json"), '{"files":[]}');
+  writeFileSync(join(scratch, "worker.js"), `self.onmessage = async ({ data: m }) => {
+    if (m.type === "init") postMessage({ type: "ready", modelName: "fixture", info: { backend: "wasm", threads: 1 },
+      aiThreshold: 0.5, tokenThreshold: 0.5, strongThreshold: 0.9 });
+    if (m.type !== "score") return;
+    if (m.notifyStart) postMessage({ type: "started", job: m.job });
+    if (m.chunks[0].length === 660) await new Promise((resolve) => setTimeout(resolve, 3500));
+    if (m.chunks.length === 1 && m.chunks[0].length === 1200) await new Promise((resolve) => setTimeout(resolve, 180));
+    m.chunks.forEach((text, index) => {
+      const p = text.startsWith("甲") ? 0.01 : 0.99;
+      postMessage({ type: "chunk", job: m.job, index, result: { bodyTokens: text.length,
+        pAi: p, sentences: [{ s: 0, e: text.length, mean: p }] } });
+    });
+    postMessage({ type: "done", job: m.job });
+  };`);
+  const id = await browser.installExtension(scratch);
+  const extension = (await browser.extensions()).get(id);
+  const welcome = await browser.waitForTarget((t) => t.url() === `chrome-extension://${id}/welcome.html`);
+  await (await welcome.asPage()).close();
+  await browser.defaultBrowserContext().setCookie({ name: "fixture_session", value: "test_only", domain: "movie.douban.com", path: "/", secure: true });
+
+  const reads = [], unexpected = [];
+  let overlapped;
+  async function newPage() {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 900, height: 800 });
+    await page.setRequestInterception(true);
+    page.on("request", async (request) => {
+      const url = new URL(request.url());
+      if (url.origin === origin && docs.has(url.pathname) && request.isNavigationRequest()) {
+        await request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: wrap(docs.get(url.pathname)) });
+      } else if (url.origin === origin && details.has(url.pathname) && !request.isNavigationRequest()) {
+        reads.push({ url: url.href, at: Date.now(), headers: request.headers() });
+        if (url.pathname === "/j/review/102/full") overlapped = await page.$eval("#first .zh-douban-badge", (badge) => badge.textContent);
+        await request.respond(details.get(url.pathname));
+      } else {
+        if (url.pathname !== "/favicon.ico") unexpected.push(url.href);
+        await request.abort();
+      }
+    });
+    return page;
+  }
+  function waitForLabel(page, row, label) {
+    return page.waitForFunction((row, label) => document.querySelector(`#${row} .zh-douban-badge`)?.textContent === label,
+      { timeout: 10000 }, row, label);
+  }
+
+  const page = await newPage();
+  await page.goto(origin + subject);
+  assert.match(await page.evaluate(() => document.cookie), /fixture_session=test_only/);
+  await waitForLabel(page, "short", "字数不足");
+  assert.match(await page.$eval("#short .zh-douban-badge", (el) => el.title), /当前 199 字/);
+  await waitForLabel(page, "exact", "0% AI");
+  await page.$eval("#exact .short", (el) => { el.textContent = "乙".repeat(200); });
+  await waitForLabel(page, "exact", "100% AI");
+  await waitForLabel(page, "first", "50% AI");
+  await waitForLabel(page, "second", "100% AI");
+  await waitForLabel(page, "duplicate", "100% AI");
+  await waitForLabel(page, "expanded", "0% AI");
+  await waitForLabel(page, "embedded", "100% AI");
+  await waitForLabel(page, "embedded-short", "字数不足");
+  assert.equal(await page.$eval("#embedded .full-content", (el) => el.hidden && getComputedStyle(el).display === "none"), true);
+  assert.match(await page.$eval("#embedded .zh-douban-badge", (el) => el.title), /正文（230 字）/);
+  assert.match(await page.$eval("#embedded-short .zh-douban-badge", (el) => el.title), /当前 199 字/);
+  assert.match(await page.$eval("#first .zh-douban-badge", (el) => el.title), /正文（1320 字）/);
+  assert.equal(await page.$eval("#first h2 .zh-douban-badge", (el) => getComputedStyle(el).position), "static");
+  assert.equal(page.url(), origin + subject);
+  assert.equal(overlapped, "检测中…");
+  console.log("Douban work pages score folded bodies in place, reuse the native expand request, and prefetch while the previous review is scored.");
+
+  const priorityPage = await newPage();
+  await priorityPage.goto(origin + prioritySubject);
+  await waitForLabel(priorityPage, "on-screen", "100% AI");
+  await waitForLabel(priorityPage, "first-below", "100% AI");
+  const readPaths = () => reads.map(({ url }) => new URL(url).pathname);
+  assert.deepEqual(readPaths().slice(2), ["/j/review/202/full", "/j/review/201/full"]);
+  await new Promise((resolve) => setTimeout(resolve, 2550));
+  assert.equal(await priorityPage.$eval("#second-below .zh-douban-badge", (el) => el.textContent), "等待读取");
+  await priorityPage.evaluate(() => window.scrollTo(0, 400));
+  await waitForLabel(priorityPage, "second-below", "100% AI");
+
+  await priorityPage.goto(origin + scrollSubject);
+  await waitForLabel(priorityPage, "stale", "等待读取");
+  await priorityPage.evaluate(() => window.scrollTo(0, 1500));
+  await waitForLabel(priorityPage, "target", "100% AI");
+  assert.deepEqual(readPaths().slice(2), ["/j/review/202/full", "/j/review/201/full", "/j/review/203/full", "/j/review/205/full"]);
+  await priorityPage.close();
+  console.log("Douban reads visible reviews first, prefetches one adjacent card, and withdraws an offscreen request before its slot.");
+
+  const longPage = await newPage();
+  await longPage.goto(origin + longSubject);
+  await waitForLabel(longPage, "long", "初步 0% AI");
+  assert.match(await longPage.$eval("#long .zh-douban-badge", (el) => el.title), /正文开头约 1200 字/);
+  await longPage.$eval("#long", (el, html) => el.insertAdjacentHTML("afterend", html), comment("new-visible", "乙".repeat(230)));
+  await waitForLabel(longPage, "new-visible", "100% AI");
+  assert.equal(await longPage.$eval("#long .zh-douban-badge", (el) => el.dataset.state), "partial");
+  await longPage.evaluate(() => window.scrollTo(0, 1500));
+  await waitForLabel(longPage, "at-cutoff", "100% AI");
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.equal(await longPage.$eval("#long .zh-douban-badge", (el) => el.textContent), "初步 0% AI");
+  await longPage.evaluate(() => window.scrollTo(0, 0));
+  await waitForLabel(longPage, "long", "17% AI");
+  assert.match(await longPage.$eval("#long .zh-douban-badge", (el) => el.title), /正文（7200 字）/);
+  assert.equal(readPaths().filter((path) => path === "/j/review/206/full").length, 1);
+  await longPage.goto(`${origin}/review/206/?from=fixture`);
+  await waitForLabel(longPage, "cached-review", "17% AI");
+  assert.equal(await longPage.$("#detail-reply .zh-douban-badge"), null);
+  await longPage.goto(`${origin}/review/207/`);
+  await waitForLabel(longPage, "direct-review", "初步 100% AI");
+  await longPage.evaluate(() => window.scrollTo(0, 1500));
+  assert.ok(await longPage.evaluate(() => window.scrollY > 100));
+  await waitForLabel(longPage, "direct-review", "17% AI");
+  assert.equal(readPaths().filter((path) => path.includes("206") || path.includes("207")).length, 1);
+  await longPage.close();
+  console.log("Douban completes long reviews, reuses the list score in the title, and keeps scoring an open review while the reader scrolls.");
+
+  const reviewPage = await newPage();
+  await reviewPage.goto(`${origin}${subject}reviews?sort=hotest`);
+  await waitForLabel(reviewPage, "fallback", "0% AI");
+  await waitForLabel(reviewPage, "refused", "展开后检测");
+  await waitForLabel(reviewPage, "queued", "摘要 100% AI");
+  await waitForLabel(reviewPage, "deferred", "暂缓读取");
+  await waitForLabel(reviewPage, "external", "展开后检测");
+  assert.match(await reviewPage.$eval("#refused .zh-douban-badge", (el) => el.title), /已暂停读取/);
+  assert.deepEqual(readPaths().slice(-3), ["/j/review/107/full", "/review/107/", "/j/review/103/full"]);
+  for (let i = 1; i < reads.length; i++) assert.ok(reads[i].at - reads[i - 1].at >= 2350, "one shared read gap across tabs");
+  assert.equal(reads.every(({ headers }) => !headers.cookie && !headers.referer), true);
+  assert.deepEqual(unexpected, []);
+  console.log("Douban review reads use one rate gate across tabs and both endpoints. A 404 falls back to the detail page. A 429 pauses further reads.");
+
+  await reviewPage.goto(`${origin}${subject}comments?start=20`);
+  await waitForLabel(reviewPage, "comments-page", "100% AI");
+  await extension.triggerAction(reviewPage);
+  const panel = await (await browser.waitForTarget((t) => t.url() === `chrome-extension://${id}/sidepanel.html`)).asPage();
+  await panel.waitForFunction(() => document.querySelector("#speed-sites")?.textContent.includes("豆瓣本次会话读取 10 次，遭拒或限流 1 次"));
+  const speed = await panel.evaluate(() => JSON.parse(localStorage.getItem("speed-log")));
+  assert.ok(speed.some((r) => r.site === "douban" && r.reuse === "cache" && r.inferMs === 0));
+  assert.ok(speed.some((r) => r.site === "douban" && r.reuse === "cache" && r.chars === 7200));
+  assert.ok(speed.some((r) => r.site === "douban" && Number.isFinite(r.page?.slotMs) && Number.isFinite(r.page?.readMs)));
+  assert.ok(speed.some((r) => r.site === "douban" && Number.isFinite(r.partMs)));
+  assert.ok(speed.some((r) => r.site === "douban" && r.chars === 6000 && r.partMs == null));
+  assert.ok(!JSON.stringify(speed).includes("douban.com"));
+  const toggle = (checked) => panel.$eval("#opt-douban", (el, checked) => {
+    el.checked = checked; el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, checked);
+  await toggle(false);
+  await reviewPage.waitForSelector(".zh-douban-badge", { hidden: true });
+  await toggle(true);
+  await waitForLabel(reviewPage, "comments-page", "100% AI");
+  await reviewPage.goto(`${origin}${subject}discussion`);
+  await reviewPage.waitForNetworkIdle();
+  assert.equal(await reviewPage.$(".zh-douban-badge"), null);
+  console.log("Douban short-comment pages support the side-panel switch. Unrelated subject pages are skipped.");
+} finally {
+  await browser.close();
+  rmSync(scratch, { recursive: true, force: true });
+}

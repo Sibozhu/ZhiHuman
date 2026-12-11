@@ -25,10 +25,10 @@
 
 | 渠道 | 适合 | 安装入口 |
 | --- | --- | --- |
-| **Chrome 扩展** | 检测网页、选区和知乎 | [**从 Chrome 商店安装**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
+| **Chrome 扩展** | 检测网页、选区、知乎和豆瓣电影评论 | [**从 Chrome 商店安装**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
 | **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
-| **Firefox** | 检测网页、选区和知乎 | [**查看 Firefox 安装步骤**](#firefox) |
+| **Firefox** | 检测网页、选区、知乎和豆瓣电影评论 | [**查看 Firefox 安装步骤**](#firefox) |
 | **macOS 桌面版** | 在任何应用里检测选中的文字，或框选屏幕识别文字 | [**安装与授权步骤**](https://sibozhu.github.io/ZhiHuman/install/macos/) · [下载](https://sibozhu.github.io/ZhiHuman/install/macos/#download) |
 
 </div>
@@ -133,6 +133,14 @@ Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十�
 
 标记上的百分比表示有 AI 信号的句子占已检测文字的比例。悬停可查看分类分数和信号详情。检测会漏报或误报，适合做阅读参考。在 Chrome 扩展中要看单条回答的逐句结果，可选中它的正文再点击检测。
 
+## 在豆瓣使用
+
+模型准备好后，打开豆瓣电影的作品页、短评页或影评列表，屏幕里的评论会优先检测。点进单篇影评后，标题旁会显示同款标签。正文相同时，详情页会复用列表里的检测结果。
+
+超过 6000 字符的长评先显示「初步」，全文检测完自动更新。少于 200 字会显示「字数不足」。书评、乐评和公开小组主帖可以用侧边栏的**检测当前页面**检测。
+
+可以在侧边栏关闭**豆瓣电影评论旁的检测标记**，也可以通过**检测速度**查看读取和推理耗时。升级到 v0.18.0 时，Chrome 可能提示允许访问 `movie.douban.com`。
+
 ## 白名单与误报申诉
 
 内容被误报时，可以提交可核对的证据[申请加入白名单](https://sibozhu.github.io/ZhiHuman/submit/)。审核通过后，Chrome 扩展会显示「已核验」，油猴版也会在知乎匹配[白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。在侧边栏可点击**仍然检测**查看模型结果。
@@ -148,7 +156,7 @@ Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十�
 - 检测 B站视频时，扩展在视频页面里向 B站请求这个视频的信息和字幕（和播放器打开字幕时的请求相同，带着你在 B站的登录），字幕只在侧边栏里检测，不发往别处。
 - 模型下载可在 Hugging Face 和魔搭之间选择并续传。浏览器对下载文件做 SHA-256 校验。可从侧边栏底部删除模型。
 - 扩展自带白名单，并每天最多下载一次最新名单。匹配在本机完成。点击预填的白名单申请会把检测页的网址和标题传给 GitHub。
-- 点击图标会授权扩展读取当前页面。知乎标记用到 `www.zhihu.com` 的站点权限。只有启用「切换页面时自动检测」才会申请其他网站的访问权限。
+- 点击图标会授权扩展读取当前页面。知乎和豆瓣电影的标记分别使用 `www.zhihu.com` 和 `movie.douban.com` 的站点权限。豆瓣电影列表只限速请求公开影评，省略站点凭据和来源页地址。
 
 [隐私政策](https://sibozhu.github.io/ZhiHuman/privacy/)
 

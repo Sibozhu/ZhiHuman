@@ -15,15 +15,15 @@ ext.action.onClicked.addListener((tab) => {
   ext.runtime.sendMessage({ type: "action-clicked", tabId: tab.id, windowId: tab.windowId }).catch(() => {});
 });
 
-// The model runs in a hidden page (offscreen.html), so badges on zhihu keep working with the side panel
-// closed. The page is made when a zhihu tab or a side panel asks for it and closes itself when unused.
+// The model runs in a hidden page (offscreen.html) so page badges work with the side panel closed.
+// A tab or side panel can start the page, which closes itself when unused.
 let creating = null;
 async function ensureHost() {
   if (!ext.offscreen) return; // Firefox: the host is part of this page (background_firefox.js)
   if (await ext.offscreen.hasDocument()) return;
   creating ??= ext.offscreen.createDocument({
     url: "offscreen.html", reasons: ["WORKERS"],
-    justification: "Runs the on-device text detection model in a worker, so results can be shown on zhihu.com while the side panel is closed.",
+    justification: "Runs the on-device text detection model so page badges can appear while the side panel is closed.",
   }).finally(() => { creating = null; });
   await creating;
 }

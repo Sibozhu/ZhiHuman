@@ -63,6 +63,39 @@ try {
   const settle = (p, fn, arg) => p.waitForFunction(fn, { timeout: 15000, polling: 50 }, arg);
   const HOME = "https://www.bilibili.com/";
 
+  { // On the video page Bilibili adopts the server-rendered app after the content script may already run.
+    const html = page("", `<style>
+      #biliMainHeader { min-height: 64px; }
+      .bili-header__bar { position: fixed; inset: 0 0 auto; height: 64px; display: flex; align-items: center; }
+    </style><div id="app" data-server-rendered="true">
+      <div id="biliMainHeader"><nav class="bili-header__bar">
+        <button id="search">搜索</button><a href="/video/${id(8)}"><img width="64" height="36" alt="历史视频"></a>
+      </nav></div>
+      <div id="viewbox_report"><h1 class="video-title">正在播放</h1></div>
+      <div id="bilibili-player"><video width="320" height="120"></video></div>
+      <aside>${card(2)}</aside>
+    </div>`);
+    const p = await open(HOME + `video/${id(1)}/`, html);
+    assert.deepEqual(await badges(p), {});
+    assert.equal(await p.$eval("#app", (app) => app.querySelectorAll(".zhb-badge, .zhb-host").length), 0);
+    const navBefore = await p.$eval("#biliMainHeader", (header) => header.outerHTML);
+    await p.evaluate(() => {
+      window.nativeHeader = document.querySelector("#biliMainHeader");
+      document.querySelector("#search").addEventListener("click", () => { window.usedNativeSearch = true; });
+      document.querySelector("#app").removeAttribute("data-server-rendered");
+    });
+    await settle(p, () => document.querySelector('#viewbox_report .zhb-badge[data-state="done"]')
+      && document.querySelector('aside .zhb-badge[data-state="done"]'));
+    assert.deepEqual(await badges(p), { "01t": "done:42% AI", "02": "done:42% AI" });
+    assert.equal(await p.$eval("#biliMainHeader", (header) => header.outerHTML), navBefore);
+    assert.equal(await p.$eval("#biliMainHeader", (header) => header === window.nativeHeader), true);
+    await p.click("#search");
+    assert.equal(await p.evaluate(() => window.usedNativeSearch), true);
+    assert.deepEqual(new Set((await reads(p)).map(({ bvid }) => bvid)), new Set([id(1), id(2)]));
+    ok("video badges wait for Bilibili's hydration and leave its navigation and search usable");
+    await p.close();
+  }
+
   { // A promoted card gets a badge and is read like any other; its link is left as it is and never asked.
     const p = await open(HOME, page(promoted(9) + card(1)));
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].filter((b) => b.dataset.state === "done").length === 2);

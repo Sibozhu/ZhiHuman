@@ -89,13 +89,13 @@ function home() {
   <div class="install-grid">
     <article class="install-card">
       <h2>Chrome 扩展 <span class="channel-version">v${esc(version)}</span></h2>
-      <p>检测网页、选区和知乎回答。</p>
+      <p>检测网页、选区、知乎回答和豆瓣电影评论。</p>
       <div class="install-actions">${chromeStoreButton()}</div>
       <a class="install-secondary" href="install/chrome/">Chrome 安装与使用指南</a>
     </article>
     <article class="install-card">
       <h2>Firefox <span class="channel-version">v${esc(version)}</span></h2>
-      <p>检测网页、选区和知乎回答。需临时载入。</p>
+      <p>检测网页、选区、知乎回答和豆瓣电影评论。需临时载入。</p>
       <div class="install-actions"><a class="btn" href="install/firefox/">查看 Firefox 安装步骤 ${arrow}</a></div>
       <a class="install-secondary" href="${esc(FIREFOX_ZIP)}">下载 Firefox 安装包</a>
     </article>
@@ -202,6 +202,9 @@ function chromeGuide() {
   <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
   <p>少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
 
+  <h2>在豆瓣电影浏览</h2>
+  <p>作品页、短评页和影评列表会优先检测屏幕里的评论。打开单篇影评后，标题旁会显示检测标记。超过 6000 字符的影评先显示「初步」，全文完成后自动更新。通过侧边栏的<strong>豆瓣电影评论旁的检测标记</strong>可以关闭这项功能。</p>
+
   <h2 id="manual-install">手动安装 ZIP</h2>
   <ol>
     <li>下载<a href="${esc(ZIP)}">扩展安装包 v${esc(version)}</a>并解压。</li>
@@ -210,7 +213,7 @@ function chromeGuide() {
   </ol>
 
   <h2>更新扩展</h2>
-  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。</p>
+  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。升级到 v0.18.0 时，Chrome 可能提示允许访问 <code>movie.douban.com</code>，这是在豆瓣电影页面显示标记所需的权限。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的知乎页面。</p>`,
   });
 }

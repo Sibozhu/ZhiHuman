@@ -288,12 +288,13 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources, 
 }
 
 let queue = Promise.resolve();
-let cancelled = new Set();
+const pending = new Set(), cancelled = new Set();
 
 self.onmessage = (ev) => {
   const msg = ev.data;
-  if (msg.type === "cancel") { cancelled.add(msg.job); return; }
+  if (msg.type === "cancel") { if (pending.has(msg.job)) cancelled.add(msg.job); return; }
   if (msg.type === "stop-loading") { stopLoading = true; return; }
+  if (msg.type === "score") pending.add(msg.job);
   queue = queue.then(async () => {
     try {
       if (msg.type === "init") await init(msg);
@@ -302,7 +303,8 @@ self.onmessage = (ev) => {
         for (let i = 0; i < msg.chunks.length; i++) {
           // Yield to the event loop so a pending "cancel" message can be delivered between chunks.
           await new Promise((r) => setTimeout(r, 0));
-          if (cancelled.has(msg.job)) { cancelled.delete(msg.job); post({ type: "cancelled", job: msg.job }); return; }
+          if (cancelled.has(msg.job)) { post({ type: "cancelled", job: msg.job }); return; }
+          if (i === 0 && msg.notifyStart) post({ type: "started", job: msg.job });
           const t = performance.now();
           const r = await score(msg.chunks[i], msg.wantTokens === true, msg.textType);
           post({ type: "chunk", job: msg.job, index: i, result: r, ms: Math.round(performance.now() - t) });
@@ -311,6 +313,8 @@ self.onmessage = (ev) => {
       }
     } catch (e) {
       post({ type: "error", job: msg.job, phase: msg.type, message: String(e?.message ?? e), fatal: e?.backendFailure === true, code: e?.code ?? (e?.cancelled ? "cancelled" : undefined) });
+    } finally {
+      if (msg.type === "score") { pending.delete(msg.job); cancelled.delete(msg.job); }
     }
   });
 };

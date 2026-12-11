@@ -3,32 +3,13 @@ import { Readability } from "@mozilla/readability";
 import { ANSWER_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
 import { occurrences, rangeAt, strip, textIndex } from "./text_ranges.js";
 import { looksLikePdf } from "./pdf_url.js";
+import { doubanTarget, doubanTextFilter } from "./douban.js";
+import { linesFromBlocks } from "./page_text.js";
 import { ext } from "./ext.js";
-
-const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,figcaption";
 
 function linesFromLive(root) {
   // innerText follows rendered layout, so hidden nodes and scripts are skipped.
   return root.innerText.split(/\n+/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
-}
-
-const GROUP = BLOCK + ",div,section,article,dd,dt,th,caption,body";
-function linesFromDetached(root) {
-  // Consecutive text nodes that share the nearest block-level ancestor form one paragraph, in document
-  // order, so text sitting directly in a parent <li>, <blockquote> or <section> is kept and text on
-  // either side of a child block is not glued together.
-  const out = [];
-  let host = null, cur = "";
-  const w = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
-    // A <br> separates words; without this English lines would be glued together.
-    if (n.nodeType === 1) { if (n.tagName === "BR") cur += " "; continue; }
-    const h = n.parentElement?.closest(GROUP) || root;
-    if (h !== host) { out.push(cur); cur = ""; host = h; }
-    cur += n.nodeValue;
-  }
-  out.push(cur);
-  return out.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
 }
 
 function mostVisible(nodes) {
@@ -47,6 +28,7 @@ function mostVisible(nodes) {
 }
 
 const ROOT_ATTR = "data-zh-ai-root";
+let doubanScope = null;
 function markRoot(el, kind = "") {
   document.querySelectorAll(`[${ROOT_ATTR}]`).forEach((e) => e.removeAttribute(ROOT_ATTR));
   (el && el.nodeType === 1 ? el : document.body).setAttribute(ROOT_ATTR, kind);
@@ -115,7 +97,7 @@ function extractLatexml(base) {
   if (!doc) return null;
   const clone = doc.cloneNode(true);
   clone.querySelectorAll(LATEXML_DROP).forEach((el) => el.remove());
-  const paragraphs = linesFromDetached(clone);
+  const paragraphs = linesFromBlocks(clone);
   if (paragraphs.join("").length < 100) return null;
   markRoot(doc);
   const title = doc.querySelector(".ltx_title_document")?.textContent.replace(/\s+/g, " ").trim();
@@ -132,11 +114,12 @@ function embeddedPdf() {
 
 function extract() {
   const r = extractText();
-  if (r.source === "selection" || r.list !== undefined || r.pdf) return r;
+  if (r.source === "selection" || r.source === "douban" || r.list !== undefined || r.pdf) return r;
   return { ...r, ...pageMeta(document.querySelector(`[${ROOT_ATTR}]`)), embeddedPdf: embeddedPdf() };
 }
 
 function extractText() {
+  doubanScope = null;
   // A PDF shown in Chrome's viewer: the text is in the file, not in this page. The side panel reads the
   // file through pdfOpen/pdfSlice below and parses it itself.
   if (document.contentType === "application/pdf") return { title: document.title, url: location.href, source: "pdf", pdf: true, paragraphs: [] };
@@ -147,6 +130,17 @@ function extractText() {
     const anc = selection.getRangeAt(0).commonAncestorContainer;
     markRoot(anc.nodeType === 1 ? anc : anc.parentElement, "sel");
     return { ...base, source: "selection", paragraphs: sel.split(/\n+/).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean) };
+  }
+  const douban = doubanTarget(document);
+  if (douban) {
+    const paragraphs = douban.root ? linesFromBlocks(douban.root, doubanTextFilter) : [];
+    if (paragraphs.length) {
+      markRoot(douban.root);
+      doubanScope = { key: douban.key, text: strip(paragraphs.join("")) };
+    }
+    const heading = document.querySelector("#content h1");
+    const title = (heading && linesFromBlocks(heading, doubanTextFilter).join(" ")) || base.title;
+    return { title, source: "douban", sourceLabel: douban.label, url: douban.url ?? null, paragraphs, doubanStatus: douban.status };
   }
   const host = location.hostname;
   if (host === "mp.weixin.qq.com") {
@@ -179,7 +173,7 @@ function extractText() {
     const article = new Readability(document.cloneNode(true)).parse();
     if (article?.content) {
       const doc = new DOMParser().parseFromString(article.content, "text/html");
-      const paragraphs = linesFromDetached(doc.body);
+      const paragraphs = linesFromBlocks(doc.body);
       if (paragraphs.join("").length >= 100) markRoot(document.body);
       if (paragraphs.join("").length >= 100) return { ...base, title: article.title || base.title, source: "readability", paragraphs };
     }
@@ -267,13 +261,24 @@ function resolver(index, anchor) {
     const want = base == null ? found[0] : base + off;
     const at = found.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
     if (base == null) base = at - off;
-    return rangeAt(index, at, needle.length);
+    const range = rangeAt(index, at, needle.length);
+    // Dropped blocks can sit between two text nodes: a range must not paint an excluded quotation.
+    return doubanScope && strip(range.toString()) !== index.text.slice(at, at + needle.length) ? null : range;
   };
 }
 
-function rootsToSearch() {
+function* indexesToSearch() {
+  if (doubanScope) {
+    const target = doubanTarget(document);
+    if (target?.root && target.key === doubanScope.key) {
+      const index = textIndex(target.root, doubanTextFilter);
+      if (index.text === doubanScope.text) yield index;
+    }
+    return;
+  }
   const root = document.querySelector(`[${ROOT_ATTR}]`) || document.body;
-  return root === document.body ? [root] : [root, document.body];
+  yield textIndex(root);
+  if (root !== document.body) yield textIndex(document.body);
 }
 
 // items: [{ text, level, off }] from one chunk; off = offset of the sentence in the chunk, counted
@@ -282,9 +287,8 @@ function highlightSentences(items, anchor) {
   if (!globalThis.CSS?.highlights || typeof Highlight !== "function") return { found: 0, missed: items.length, unsupported: true };
   ensureStyle();
   let ranges = [];
-  // If the marked root no longer holds the text (the page changed since extraction), try the whole page.
-  for (const root of rootsToSearch()) {
-    const resolve = resolver(textIndex(root), anchor);
+  for (const index of indexesToSearch()) {
+    const resolve = resolver(index, anchor);
     ranges = items.map((it) => { try { return resolve(it.text, it.off); } catch { return null; } });
     if (ranges.some(Boolean)) break;
   }
@@ -326,6 +330,7 @@ function resetHighlights(visible) {
 }
 
 function locate(parts) {
+  if (doubanScope) return parts.some((text) => locateSentence({ text, off: 0 }));
   ensureStyle();
   const el = findElements(parts)[0];
   if (!el) return false;
@@ -340,8 +345,8 @@ function locateSentence(item, anchor) {
   if (!globalThis.CSS?.highlights) return false;
   ensureStyle();
   let range = null;
-  for (const root of rootsToSearch()) {
-    try { range = resolver(textIndex(root), anchor)(item.text, item.off); } catch { range = null; }
+  for (const index of indexesToSearch()) {
+    try { range = resolver(index, anchor)(item.text, item.off); } catch { range = null; }
     if (range) break;
   }
   if (!range || !range.getClientRects().length) return false;
