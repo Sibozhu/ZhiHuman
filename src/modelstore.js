@@ -6,7 +6,12 @@
 // Updating the model in a later version: publish the new files, replace model_manifest.json (and the graph).
 // Files are tracked by hash, so an installed copy downloads only the files whose hash changed, keeps the
 // rest, and drops what the new manifest no longer lists. A file is replaced only after its download verifies.
+//
+// A manifest with `assemble` names a training checkpoint in the model's own repository instead of ready-made files:
+// the checkpoint is downloaded and verified the same way, the files listed under `assemble.outputs` are made from
+// it here (assemble.js) and verified against their own hashes, and the checkpoint is then deleted.
 import { Sha256 } from "./sha256.js";
+import { runStep, stepInput } from "./assemble.js";
 
 const DIR = "model-laya3-v1";
 const STATE = "state.json";
@@ -23,6 +28,8 @@ async function remove(d, name) { try { await d.removeEntry(name); } catch { /* n
 
 // Which stored file holds each manifest file: its last path segment.
 const local = (file) => file.path.split("/").pop();
+// An unfinished download, named after the file's hash so that it is never resumed into another version of the file.
+const partName = (file) => `${local(file)}.${file.sha256.slice(0, 12)}.part`;
 
 // Hash of each stored file, by name. Versions up to 0.8.0 converted a float32 download in the browser and
 // recorded only the weights hash; what they stored is byte-identical to the published FP16 files.
@@ -39,12 +46,22 @@ async function missing(d, manifest) {
   return out;
 }
 
+// What has to be fetched for the files in `need`: the files themselves, or in place of those that are made from the
+// checkpoint, the checkpoint (unless a verified copy is already stored).
+async function toFetch(d, manifest, need, st) {
+  const made = manifest.assemble ? need.filter((f) => manifest.assemble.outputs[f.path]) : [];
+  if (!made.length) return { fetch: need, made, source: null };
+  const source = manifest.assemble.source;
+  const have = st?.source === source.sha256 && (await sizeOf(d, local(source))) === source.size;
+  return { fetch: [...(have ? [] : [source]), ...need.filter((f) => !made.includes(f))], made, source };
+}
+
 // What the stored copy needs for this manifest. Cheap; also callable from the side panel page.
 //   ready: every file is in place.  bytes: how much is left to download.  update: an older model is stored.
 export async function modelStatus(manifest) {
   try {
     const d = await dir(), st = await readJson(d, STATE), need = await missing(d, manifest);
-    return { ready: need.length === 0, bytes: need.reduce((a, f) => a + f.size, 0), update: need.length > 0 && !!(st?.done || st?.had || st?.prepared) };
+    return { ready: need.length === 0, bytes: (await toFetch(d, manifest, need, st)).fetch.reduce((a, f) => a + f.size, 0), update: need.length > 0 && !!(st?.done || st?.had || st?.prepared) };
   } catch { return { ready: false, bytes: manifest.files.reduce((a, f) => a + f.size, 0), update: false }; }
 }
 export async function isPrepared(manifest) { return (await modelStatus(manifest)).ready; }
@@ -74,9 +91,20 @@ async function rankSources(sources, path, log) {
   return timed.sort((a, b) => a.ms - b.ms).map((t) => t.s);
 }
 
+// SHA-256 of the first `size` bytes behind an open handle.
+function hashOf(h, size) {
+  const sha = new Sha256(), buf = new Uint8Array(4 << 20);
+  for (let o = 0; o < size; o += buf.length) {
+    const n = h.read(buf, { at: o });
+    if (n <= 0) break;
+    sha.update(n === buf.length ? buf : buf.subarray(0, n));
+  }
+  return sha.hex();
+}
+
 // Download one file into `<name>.part`, resuming from whatever is already there, then verify its hash.
 async function download(d, file, order, onProgress, isCancelled) {
-  const name = local(file), part = name + ".part";
+  const name = local(file), part = partName(file);
   const fh = await d.getFileHandle(part, { create: true });
   const h = await fh.createSyncAccessHandle();
   try {
@@ -89,6 +117,8 @@ async function download(d, file, order, onProgress, isCancelled) {
       const src = order[si % order.length];
       const ac = new AbortController();
       let timer = setTimeout(() => ac.abort(), CONNECT_MS);
+      // A source that cannot serve part of a file (the package itself) is read from the start.
+      if (src.range === false && off > 0) { h.truncate(0); off = 0; }
       const before = off, t0 = performance.now();
       try {
         const res = await fetchRange(src.base + file.path, off, null, ac.signal);
@@ -116,21 +146,53 @@ async function download(d, file, order, onProgress, isCancelled) {
       } finally { clearTimeout(timer); }
     }
     onProgress({ file, done: off, verifying: true });
-    const sha = new Sha256(), buf = new Uint8Array(4 << 20);
-    for (let o = 0; o < file.size; o += buf.length) {
-      const n = h.read(buf, { at: o });
-      sha.update(n === buf.length ? buf : buf.subarray(0, n));
-    }
-    if (sha.hex() !== file.sha256) { h.truncate(0); throw new Error(`${file.path} 下载后校验不通过,已丢弃`); }
+    if (hashOf(h, file.size) !== file.sha256) { h.truncate(0); throw new Error(`${file.path} 下载后校验不通过,已丢弃`); }
   } finally { h.close(); }
   // Verified: give it its final name.
   await remove(d, name);
   await fh.move(name);
 }
 
+// Make one file from the stored checkpoint, step by step, and verify it before it takes its name.
+async function assemble(d, source, file, steps, onProgress) {
+  const tmp = `${local(file)}.build`;
+  const src = await (await d.getFileHandle(local(source))).createSyncAccessHandle();
+  let out = null;
+  try {
+    const fh = await d.getFileHandle(tmp, { create: true });
+    out = await fh.createSyncAccessHandle(); out.truncate(0);
+    const sha = new Sha256();
+    let at = 0;
+    const read = (offset, bytes) => { const buf = new Uint8Array(bytes); if (src.read(buf, { at: offset }) !== bytes) throw new Error(`读取 ${source.path} 失败`); return buf; };
+    const full = () => new Error("保存模型的空间不够了:转换时需要约 1.3 GB 的可用磁盘空间。腾出空间后再点一次,已下载的部分不用重下。");
+    const write = (bytes) => {
+      sha.update(bytes);
+      let n; try { n = out.write(bytes, { at }); } catch (e) { throw e?.name === "QuotaExceededError" ? full() : e; }
+      if (n !== bytes.length) throw full();
+      at += bytes.length;
+    };
+    for (const step of steps) {
+      const input = stepInput(step);
+      // A copy can be the 390 MB embedding table: it goes through in pieces.
+      if (step[0] === "copy") for (let o = 0; o < input[1]; o += 4 << 20) { write(read(input[0] + o, Math.min(4 << 20, input[1] - o))); onProgress(at); }
+      else write(runStep(step, input ? read(input[0], input[1]) : null));
+      onProgress(at);
+    }
+    out.flush();
+    if (at !== file.size || sha.hex() !== file.sha256) throw new Error(`${file.path} 转换后校验不通过`);
+    out.close(); out = null;
+    await remove(d, local(file));
+    await fh.move(local(file));
+  } catch (e) {
+    out?.close(); out = null;
+    await remove(d, tmp); // what was written so far is of no use
+    throw e;
+  } finally { src.close(); out?.close(); }
+}
+
 // Remove what this manifest does not use: files of an older model, and downloads an older version left unfinished.
 async function tidy(d, manifest) {
-  const keep = new Set([STATE, ...manifest.files.flatMap((f) => [local(f), local(f) + ".part"])]);
+  const keep = new Set([STATE, ...[...manifest.files, ...(manifest.assemble ? [manifest.assemble.source] : [])].flatMap((f) => [local(f), partName(f)])]);
   for await (const name of d.keys()) if (!keep.has(name)) await remove(d, name);
 }
 
@@ -149,35 +211,65 @@ export async function loadModel(manifest, { allowDownload, prefer, sources, stat
   const need = await missing(d, manifest), before = await readJson(d, STATE);
   // Rewrite a record left by 0.8.0 or earlier, so a later model update can tell which files it may keep.
   if (!need.length && !before?.files) await writeJson(d, STATE, { files: storedHashes(before, manifest), done: true, at: Date.now() });
+  if (!need.length && manifest.assemble) {
+    // Everything is in place. A checkpoint still here was left when the last run was cut off right at its end.
+    const source = manifest.assemble.source;
+    if ((await sizeOf(d, local(source))) >= 0) await remove(d, local(source));
+    await remove(d, partName(source));
+    if (before?.files && !before.done) await writeJson(d, STATE, { files: before.files, done: true, at: Date.now() });
+  }
   if (need.length) {
-    if (!allowDownload) throw Object.assign(new Error("检测模型还没有下载"), { code: "need-model" });
+    // A checkpoint that is stored but not on record (the run was cut off between the two) is checked here, not downloaded again.
+    const src = manifest.assemble?.source;
+    let known = before;
+    if (src && before?.source !== src.sha256 && (await sizeOf(d, local(src))) === src.size) {
+      status({ stage: "verify", text: `校验 ${src.path}…` });
+      const h = await (await d.getFileHandle(local(src))).createSyncAccessHandle();
+      let ok; try { ok = hashOf(h, src.size) === src.sha256; } finally { h.close(); }
+      if (ok) { known = { ...before, source: src.sha256 }; await writeJson(d, STATE, { ...known, files: storedHashes(before, manifest), done: undefined, had: !!(before?.done || before?.had || before?.prepared), at: Date.now() }); }
+      else await remove(d, local(src));
+    }
+    const plan = await toFetch(d, manifest, need, known);
+    // With the checkpoint stored, what is left is work on this machine: no download, nothing to allow.
+    if (plan.fetch.length && !allowDownload) throw Object.assign(new Error("检测模型还没有下载"), { code: "need-model" });
     await tidy(d, manifest); // free the space first
     try { await navigator.storage.persist?.(); } catch { /* best effort */ }
     const all = sources ?? manifest.sources;
-    let order = all;
-    const chosen = all.find((s) => s.id === prefer);
+    if (plan.fetch.length && !all?.length) throw new Error("这个安装包没有写明检测模型的下载地址");
+    let order = all ?? [];
+    const chosen = order.find((s) => s.id === prefer);
     if (chosen) order = [chosen, ...all.filter((s) => s !== chosen)];
-    else {
+    else if (plan.fetch.length) {
       status({ stage: "probe", text: "测试下载源…" });
-      let note = ""; order = await rankSources(all, need[0].path, (t) => { note = t; });
+      let note = ""; order = await rankSources(all, plan.fetch[0].path, (t) => { note = t; });
       status({ stage: "probe", text: "开始下载…", note: `下载源测速:${note}` });
     }
     // Start the record over in the current format, keeping only what this manifest still uses.
     const kept = storedHashes(before, manifest);
     const had = !!(before?.done || before?.had || before?.prepared); // a complete model was stored before: this is an update
     const files = Object.fromEntries(manifest.files.filter((f) => !need.includes(f)).map((f) => [local(f), kept[local(f)]]));
-    const totalBytes = need.reduce((a, f) => a + f.size, 0);
-    let base = 0;
-    for (const file of need) {
+    const totalBytes = plan.fetch.reduce((a, f) => a + f.size, 0);
+    const source = plan.source && { source: plan.source.sha256 }; // recorded once the checkpoint is stored and verified
+    let base = 0, haveSource = plan.source && !plan.fetch.includes(plan.source);
+    for (const file of plan.fetch) {
       await download(d, file, order, (p) => {
         const mb = (x) => (x / 1e6).toFixed(0);
         status({ stage: "download", progress: (base + p.done) / totalBytes,
           text: p.verifying ? `校验 ${file.path}…` : `下载模型 ${mb(base + p.done)} / ${mb(totalBytes)} MB · ${p.source.name}` + (p.speed ? ` · ${(p.speed / 1e6).toFixed(1)} MB/s` : ""), note: p.note });
       }, isCancelled);
-      files[local(file)] = file.sha256;
-      await writeJson(d, STATE, { files, had, at: Date.now() });
+      if (file === plan.source) haveSource = true; else files[local(file)] = file.sha256;
+      await writeJson(d, STATE, { files, had, ...(haveSource ? source : {}), at: Date.now() });
       base += file.size;
     }
+    // The checkpoint is here and verified: an older copy of what is about to be made only takes up room.
+    for (const file of plan.made) await remove(d, local(file));
+    for (const file of plan.made) {
+      status({ stage: "convert", progress: 0, text: `转换模型 ${file.path}…` });
+      await assemble(d, plan.source, file, manifest.assemble.outputs[file.path], (done) => status({ stage: "convert", progress: done / file.size, text: `转换模型 ${file.path}…` }));
+      files[local(file)] = file.sha256;
+      await writeJson(d, STATE, { files, had, ...source, at: Date.now() });
+    }
+    if (plan.source) await remove(d, local(plan.source)); // the checkpoint has done its work
     await writeJson(d, STATE, { files, done: true, at: Date.now() });
   }
   status({ stage: "embeddings", text: "读取词表向量…" });

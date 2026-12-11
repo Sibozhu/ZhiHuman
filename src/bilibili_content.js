@@ -1,0 +1,19 @@
+// The content script on www.bilibili.com. It is not in the manifest: the side panel registers it when the reader
+// turns the cover badges on and grants access to the site, and takes it away again when they are turned off.
+import { startBilibiliFeed } from "./bilibili_feed.js";
+import { ext } from "./ext.js";
+
+if (!globalThis.__zhBiliFeed) {
+  const alive = () => Boolean(ext.runtime?.id);
+  const feed = globalThis.__zhBiliFeed = startBilibiliFeed(() => {
+    if (!alive()) { queueMicrotask(off); return null; } // the extension was updated or removed: this copy is done
+    const port = ext.runtime.connect({ name: "bili-feed" });
+    port.onDisconnect.addListener(() => { void ext.runtime.lastError; });
+    return port;
+  }, { wake: () => (alive() ? ext.runtime.sendMessage({ type: "wake" }) : Promise.reject(new Error("extension reloaded"))) });
+  function off() { feed.stop(); if (globalThis.__zhBiliFeed === feed) globalThis.__zhBiliFeed = null; }
+  ext.runtime.onMessage.addListener((m) => {
+    if (m?.type === "bili-feed-panel-ready") feed.reconnect();
+    else if (m?.type === "bili-feed-off") off();
+  });
+}

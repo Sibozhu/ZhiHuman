@@ -40,20 +40,21 @@
     <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中文字，或把文字粘贴到侧边栏。</li>
   </ol>
 
+  <p><strong>英文检测暂时关闭。</strong>当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。英文的讨论页和论文会提示这一点，中文的照常检测。</p>
   <h2>讨论页</h2>
   <p>在 OpenReview 的论文页点<strong>检测当前页面</strong>，投稿正文、每份 review、每条回复会分开检测并各自汇总。不足 200 字的发言不检测。</p>
 
   <h2>PDF 和论文</h2>
-  <p>在 Chrome 里打开 PDF（比如 arXiv 论文），点工具栏的人乎图标，再点<strong>检测当前页面</strong>。侧边栏读取整个 PDF（最多前 80 页），略过页眉页脚、公式、表格和参考文献后检测，结果只显示在侧边栏。电脑上的 PDF 可以点<strong>打开 PDF</strong>或拖进侧边栏。arXiv 的 HTML 全文按网页检测，可以在网页里高亮。</p>
+  <p>在 Chrome 里打开 PDF（比如 arXiv 论文），点工具栏的人乎图标，再点<strong>检测当前页面</strong>。侧边栏读取整个 PDF（最多前 80 页），略过页眉页脚、公式、表格和参考文献后检测，结果只显示在侧边栏。网页里嵌入的 PDF 预览也能检测。电脑上的 PDF 可以点<strong>打开 PDF</strong>或拖进侧边栏。arXiv 的 HTML 全文按网页检测，可以在网页里高亮。</p>
 
   <h2>在知乎浏览</h2>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>侧边栏关闭时也检测</strong>。</p>
-  <p>点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。已经展开的回答，点它的检测标记来高亮；再点一次标记取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
+  <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
   <p>少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
 
   <h2 id="manual-install">手动安装 ZIP</h2>
   <ol>
-    <li>下载<a href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.11.1/zhihuman-chrome.zip">扩展安装包 v0.11.1</a>并解压。</li>
+    <li>下载<a href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.17.0/zhihuman-chrome.zip">扩展安装包 v0.17.0</a>并解压。</li>
     <li>在地址栏打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>。</li>
     <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹，然后按<a href="#first-use">首次使用</a>准备模型。</li>
   </ol>
@@ -66,7 +67,7 @@
 <footer class="bottom">
   <div class="wrap">
     <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
-    <p class="links"><a href="../../privacy/">隐私政策</a><a href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">源码</a><a href="https://github.com/Sibozhu/ZhiHuman/releases" target="_blank" rel="noopener">版本记录</a><a href="https://github.com/Sibozhu/ZhiHuman/issues" target="_blank" rel="noopener">问题反馈</a><a href="https://github.com/Sibozhu/ZhiHuman/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可证</a></p>
+    <p class="links"><a href="../../privacy/">隐私政策</a><a href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">源码</a><a href="../../changelog/">更新记录</a><a href="https://github.com/Sibozhu/ZhiHuman/issues" target="_blank" rel="noopener">问题反馈</a><a href="https://github.com/Sibozhu/ZhiHuman/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可证</a></p>
     <p class="fine">项目网站没有访问统计。</p>
   </div>
 </footer>

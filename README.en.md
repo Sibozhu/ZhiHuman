@@ -5,13 +5,18 @@
 </div>
 
 <p align="center">
+  <strong>Core Contributors</strong> (listed alphabetically by GitHub username)<br>
+  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
+</p>
+
+<p align="center">
   <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.8.0"><img src="https://img.shields.io/badge/Chrome%20Extension-v0.8.0-2ea44f" alt="Chrome extension v0.8.0"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Current version in the Chrome Web Store"></a>
 </p>
 
 <div align="center">
@@ -38,7 +43,7 @@ Every channel runs the model in the browser. The first model download is about 6
 
 1. In Chrome 121 or newer, open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio), select **Add to Chrome**, and confirm.
 2. A welcome page opens after installation: select **打开侧边栏并下载** (Open the side panel and download). You can also open **ZhiHuman** from the Chrome toolbar's extensions menu and select **下载模型** (Download model) in the side panel.
-3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. Expanding a scored answer (阅读全文) highlights its flagged sentences; on an answer that is already expanded, click its badge. To score Zhihu only while the side panel is open, turn off **侧边栏关闭时也检测** (Also check with the side panel closed).
+3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. To highlight flagged sentences, turn on **在网页中高亮** (Highlight on the page) in the side panel. Then expand a scored answer (阅读全文) or click its badge. To score Zhihu only while the side panel is open, turn off **侧边栏关闭时也检测** (Also check with the side panel closed).
 
 Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [Manual ZIP installation (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
@@ -73,6 +78,8 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 [Full DSH Web guide and package (Chinese)](https://sibozhu.github.io/ZhiHuman/install/dsh/)
 
+> **English checking is switched off for now.** The current model flags a large share of human-written English, papers from before language models included, so text that is mostly not Chinese is not checked until an improved model ships. English papers and discussion pages show a message saying so; Chinese PDFs are checked as described below.
+
 ### macOS desktop app
 
 A menu bar widget that works outside the browser: select text in any app and press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>, or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> to frame text on screen (recognised on the Mac). The result opens next to the pointer. It uses the same model; if the browser extension has already downloaded it, the app uses that copy instead of downloading again. For now, run it from source or package it yourself: see [desktop/README.md](desktop/README.md).
@@ -81,7 +88,18 @@ A menu bar widget that works outside the browser: select text in any app and pre
 
 Open a PDF in Chrome (an `arxiv.org/pdf/…` paper, for example), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the whole file (the first 80 pages, up to 60 MB), rebuilds its paragraphs from the layout, leaves out running heads, page numbers, equations, tables, figure text and the reference list, and scores the rest like an article. Results are shown in the side panel only; nothing is highlighted inside the PDF. Scanned PDFs without a text layer cannot be checked.
 
+A PDF embedded in a web page (a paper's preview page, for example) can be checked too: when the page has under 200 characters of its own, the extension reads the embedded PDF instead. If the PDF comes from another site that does not allow it to be read, open it in its own tab and check it there.
+
 For a PDF on your computer, click **打开 PDF** under the text box or drop the file on the side panel. arXiv's HTML version (`arxiv.org/html/…`) is read as a web page, without authors, equations, tables, footnotes and references, and can be highlighted.
+
+## Bilibili videos
+
+Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the video's subtitles and scores them: a Chinese track the uploader provided if there is one, otherwise Bilibili's AI subtitles (automatic speech recognition). Chinese subtitles that Bilibili machine-translated from another language are not checked: machine-translated text is AI-written whoever spoke. For a video in several parts, the part being shown is checked. Click a flagged passage to take the video there.
+
+- Only videos with subtitles can be checked. Bilibili gives subtitles to logged-in users only; when you are not logged in, the side panel asks you to log in first.
+- Bilibili's AI subtitles have no punctuation, so their results are given per passage (about 80 to 300 characters); punctuated uploaded subtitles are scored per sentence. Nothing is highlighted on the page.
+- Only the subtitle text is checked: a video read from an AI-written script is more likely to show AI signals; unscripted speech usually does not. Recognition errors in AI subtitles affect the result.
+- Select text on a video page (the description, for example) and check the page to score only that text.
 
 ## Browse Zhihu answers
 
@@ -105,6 +123,7 @@ If you have evidence of a false positive, [submit an allowlist request](https://
 - Model downloads can switch between Hugging Face and ModelScope and resume after an interruption. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
 - The extension includes the allowlist and downloads updates at most once a day. Matching happens locally. Opening the prefilled review form sends the detected page URL and title to GitHub.
 - To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
+- To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). The subtitles are checked in the side panel and not sent anywhere else.
 - The toolbar action grants access to the current page. Zhihu badges use permission for `www.zhihu.com`. The extension requests access to other sites when you enable automatic checking on tab switches.
 
 [Privacy policy (Chinese)](https://sibozhu.github.io/ZhiHuman/privacy/)

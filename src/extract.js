@@ -2,6 +2,8 @@
 import { Readability } from "@mozilla/readability";
 import { ANSWER_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
 import { occurrences, rangeAt, strip, textIndex } from "./text_ranges.js";
+import { looksLikePdf } from "./pdf_url.js";
+import { ext } from "./ext.js";
 
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,figcaption";
 
@@ -120,10 +122,18 @@ function extractLatexml(base) {
   return { ...base, title: title || base.title, source: "paper", paragraphs, references: !!doc.querySelector(".ltx_bibliography") };
 }
 
+// The address of a PDF the page shows in an <embed>, <object> or <iframe> (the largest one in view), or null.
+// The side panel reads it when the page has too little text of its own, as on a paper's preview page.
+function embeddedPdf() {
+  const isPdf = (el) => /^application\/pdf$/i.test(el.type || "") || looksLikePdf(el.src || el.data || "");
+  const el = mostVisible([...document.querySelectorAll("embed, object, iframe")].filter(isPdf));
+  return el ? el.src || el.data || null : null;
+}
+
 function extract() {
   const r = extractText();
-  if (r.source === "selection" || r.list !== undefined) return r;
-  return { ...r, ...pageMeta(document.querySelector(`[${ROOT_ATTR}]`)) };
+  if (r.source === "selection" || r.list !== undefined || r.pdf) return r;
+  return { ...r, ...pageMeta(document.querySelector(`[${ROOT_ATTR}]`)), embeddedPdf: embeddedPdf() };
 }
 
 function extractText() {
@@ -286,17 +296,33 @@ function highlightSentences(items, anchor) {
     if (dupe) { missed++; return; }
     seen.add(range);
     const level = items[k].level, name = HL_NAMES[level] ?? HL_NAMES.weak;
-    let hl = CSS.highlights.get(name);
-    if (!hl) { hl = new Highlight(); hl.priority = level === "strong" ? 2 : 1; CSS.highlights.set(name, hl); }
+    let hl = sentenceHighlights.get(name);
+    if (!hl) {
+      hl = new Highlight();
+      hl.priority = level === "strong" ? 2 : 1;
+      sentenceHighlights.set(name, hl);
+      if (highlightsVisible) CSS.highlights.set(name, hl);
+    }
     hl.add(range); found++;
   });
   return { found, missed };
 }
 
-function clearHighlights() {
-  let n = 0;
-  for (const name of Object.values(HL_NAMES)) { n += globalThis.CSS?.highlights?.get(name)?.size ?? 0; globalThis.CSS?.highlights?.delete(name); }
-  return n;
+const sentenceHighlights = new Map();
+let highlightsVisible = true;
+
+function setHighlightsVisible(visible) {
+  highlightsVisible = visible;
+  for (const [name, hl] of sentenceHighlights) {
+    if (visible) CSS.highlights.set(name, hl);
+    else CSS.highlights.delete(name);
+  }
+}
+
+function resetHighlights(visible) {
+  setHighlightsVisible(false);
+  sentenceHighlights.clear();
+  highlightsVisible = visible;
 }
 
 function locate(parts) {
@@ -348,5 +374,20 @@ function pdfSlice(from, to) {
   return btoa(bin);
 }
 function pdfClose() { pdfBytes = null; }
+// Whether this page's own address serves a PDF. Asked when the page has almost no text: with another PDF
+// viewer installed (Adobe Acrobat's extension takes PDFs over from Chrome's), the document no longer says it is
+// one. Only the response's headers are read.
+async function pdfProbe() {
+  if (!/^https?:$/.test(location.protocol)) return false;
+  const res = await fetch(location.href, { credentials: "include" });
+  const type = res.headers.get("content-type") || "";
+  res.body?.cancel().catch(() => {});
+  return res.ok && /^application\/(x-)?pdf\b/i.test(type);
+}
 
-globalThis.__zhAiDetectPage = { extract, highlightSentences, clearHighlights, locate, locateSentence, pdfOpen, pdfSlice, pdfClose };
+if (!globalThis.__zhAiDetectPage) {
+  globalThis.__zhAiDetectPage = { extract, highlightSentences, resetHighlights, locate, locateSentence, pdfOpen, pdfSlice, pdfClose, pdfProbe };
+  ext?.runtime?.onMessage?.addListener((m) => {
+    if (m?.type === "page-highlights") setHighlightsVisible(m.visible);
+  });
+}

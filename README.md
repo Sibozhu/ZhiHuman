@@ -5,13 +5,18 @@
 </div>
 
 <p align="center">
+  <strong>核心贡献者</strong>（按 GitHub 用户名的字母顺序排列）<br>
+  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
+</p>
+
+<p align="center">
   <a href="https://sibozhu.github.io/ZhiHuman/">项目网站</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.8.0"><img src="https://img.shields.io/badge/Chrome%20Extension-v0.8.0-2ea44f" alt="Chrome 扩展 v0.8.0"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Chrome 应用商店里的当前版本"></a>
   <img src="https://img.shields.io/badge/Chrome-121%2B-4285F4" alt="Chrome 121 或更新版本">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证"></a>
 </p>
@@ -75,6 +80,8 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 
 [DSH Web 完整指南与安装包](https://sibozhu.github.io/ZhiHuman/install/dsh/)
 
+> **英文检测暂时关闭。** 当前模型在英文上误报偏高（大语言模型出现之前的英文论文也会被大面积标记），所以主要不是中文的文字目前不检测，改进后会重新开放。下面两节里的 OpenReview 和 arXiv 例子多为英文，现在会提示「英文检测暂时关闭」；中文的讨论页和 PDF 照常检测。
+
 ### macOS 桌面版
 
 菜单栏里的小组件，不限于浏览器：在任何应用里选中文字按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>，或按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> 框选屏幕上的文字（本机识别），结果弹在鼠标旁边。用的是同一个模型；装过浏览器扩展并下载过模型的话会直接使用那一份，不再下载。目前从源码运行或自行打包，见 [desktop/README.md](desktop/README.md)。
@@ -87,13 +94,24 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 
 在 Chrome 里打开 PDF（比如 `arxiv.org/pdf/…`），点工具栏的人乎图标，再点**检测当前页面**。侧边栏会读取整个 PDF（最多前 80 页、60 MB），按版面还原段落，略过页眉页脚、页码、公式、表格、图中文字和参考文献，再按普通文章检测。结果只显示在侧边栏，PDF 里不高亮。扫描件没有文字层，无法检测。
 
+网页里嵌入的 PDF（比如论文预览页）也能检测：网页自身的文字不足 200 字时，扩展改为读取嵌入的 PDF。嵌入的 PDF 来自其他网站、而这个网站不允许读取时，在新标签页单独打开这个 PDF 再检测。
+
 电脑上的 PDF 可以点输入框下方的**打开 PDF**，或者直接拖进侧边栏。arXiv 的 HTML 全文（`arxiv.org/html/…`）按网页检测，同样略过作者、公式、表格、脚注和参考文献，可以在网页里高亮。
+
+## 在 B站视频上使用
+
+打开 B站视频页（`www.bilibili.com/video/BV…`），点工具栏的人乎图标，再点**检测当前页面**。侧边栏读取这个视频的字幕再检测：优先用 UP 主上传的中文字幕，没有就用 B站的 AI 字幕（语音自动识别）。B站用 AI 从其他语言翻译成中文的字幕不检测：机器翻译的文字本身就是 AI 写的。多 P 视频检测当前这一 P。点被标记的段落，视频会跳到那里。
+
+- 只检测有字幕的视频。B站只向登录用户提供字幕，没登录时侧边栏会提示先登录。
+- AI 字幕没有标点，结果按段（约 80～300 字）给出；带标点的上传字幕按句给出。结果不在网页里高亮。
+- 检测的只是字幕文字：照着 AI 写的稿子念的视频更可能有 AI 信号，即兴说话一般不会。AI 字幕里的错字会影响结果。
+- 在视频页选中文字（比如简介）再点检测，只检测选中的文字。
 
 ## 在知乎使用
 
 Chrome 扩展和油猴都按回答逐条标记。首页和搜索结果的标签位于标题右侧，窄卡片会自动换行。问题页的标签在各回答的作者区下方靠右显示。继续滚动时，新加载的回答会逐条进入检测队列。
 
-点**阅读全文**展开一条已检测的回答，有 AI 信号的句子会自动高亮。已经展开的回答，点它的检测标记来高亮；再点一次标记取消。长回答的标记只看开头约 2400 字，点击后会多检测一段（最多约 12000 字）。
+使用浏览器扩展时，先在侧栏开启**在网页中高亮**。点**阅读全文**展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段（最多约 12000 字）。
 
 Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十分钟没有检测就释放模型占用的内存。不想在后台检测，可以在侧边栏关闭**侧边栏关闭时也检测**。
 
@@ -113,6 +131,7 @@ Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十�
 
 - 检测文字和结果留在浏览器。Chrome 扩展优先使用 WebGPU，可用时通过 GPU 运行，其他情况下使用 WASM 在 CPU 上运行。
 - 检测 PDF 时，扩展向 PDF 所在的网站再请求一次这个文件（和浏览器打开它时的请求相同），在侧边栏里解析，不发往别处。
+- 检测 B站视频时，扩展在视频页面里向 B站请求这个视频的信息和字幕（和播放器打开字幕时的请求相同，带着你在 B站的登录），字幕只在侧边栏里检测，不发往别处。
 - 模型下载可在 Hugging Face 和魔搭之间选择并续传。浏览器对下载文件做 SHA-256 校验。可从侧边栏底部删除模型。
 - 扩展自带白名单，并每天最多下载一次最新名单。匹配在本机完成。点击预填的白名单申请会把检测页的网址和标题传给 GitHub。
 - 点击图标会授权扩展读取当前页面。知乎标记用到 `www.zhihu.com` 的站点权限。只有启用「切换页面时自动检测」才会申请其他网站的访问权限。

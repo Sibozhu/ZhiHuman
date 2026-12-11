@@ -1,6 +1,6 @@
 {
   "name": "zhihuman-dsh",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "ZhiHuman's local text detector in DeepSeek Harness Web",
   "type": "module",
   "license": "MIT",

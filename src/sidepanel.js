@@ -1,11 +1,17 @@
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
 import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
+import { BATCH_GAP_MS, batches, began, engineName, exportText, secs, steps, summarise, valid, verdict, whole } from "./speed.js";
 import { modelStatus, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
 import { describeMatch } from "./allowlist.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
+import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
+import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
+import { bilibiliVideo, subtitleProblem } from "./bilibili.js";
+import { compareVersions, getSeen, news, setSeen } from "./changelog.js";
+import { clock, paragraphsFromCues, timeAt } from "./subtitles.js";
 
 const $ = (id) => document.getElementById(id);
 const extensionName = ext.i18n.getMessage("extensionName");
@@ -23,6 +29,7 @@ let STRONG = 0.9; // sentence mean at or above this is shown as a strong signal;
 const MODEL = __MODEL__; // filled in at build time from the packaged model's config
 const SITE = __SITE__, REPO = __REPO__; // the project website (GitHub Pages) and repository
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
+const SCORES_EN = BILINGUAL && ENGLISH; // the model reads English, and scoring it is switched on
 const REMOTE = MODEL.remote === true; // weights are downloaded on first use instead of being packaged
 const PDF_MAX_PAGES = 80, PDF_MAX_MB = 60; // a PDF is read up to this many pages, and not at all past this size
 const EN_STOP = new Set("the of and to in is that for it with as was on are be this by at from or an have not but they which you we his her their has had were been its".split(" "));
@@ -31,17 +38,18 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
   set("input-hint", `选中文字时只检测所选内容。在 PDF 上会读取整个文件（最多前 ${PDF_MAX_PAGES} 页）。至少需要 ${MIN_TEXT_CHARS} 字才会检测，字数只统计文字和数字。`);
   set("foot-thr", `模型给每个 token 一个 AI 概率,但单个 token 的边界不准,所以这里按句子取平均:平均值达到 ${MODEL.token.toFixed(3)} 记为弱信号(黄色),达到 ${MODEL.strong.toFixed(2)} 记为强信号(红色)。${MODEL.token.toFixed(3)} 是模型自带的阈值,${MODEL.strong.toFixed(2)} 是本扩展自己定的分界。`);
   set("foot-train", MODEL.kind === "laya3"
-    ? `当前模型:${MODEL.name}(中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;模型卡自己说明评测用的知乎数据不是盲测,在其他文体上没有独立验证。「判为 AI」用的是模型卡里的通用阈值 ${MODEL.ai},不是它保存的 ${MODEL.modelAi}(后者在人写文本上的误报率约 8%)。`
+    ? `当前模型:${MODEL.name}(中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;模型卡自己说明评测用的知乎数据不是盲测,在其他文体上没有独立验证。「判为 AI」用的是通用阈值 ${MODEL.ai},不是模型自己保存的 ${Number(MODEL.modelAi).toFixed(3)}。`
     : BILINGUAL
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
   set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
-    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。除此之外,扩展不发其他网络请求。");
+    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。除此之外,扩展不发其他网络请求。");
   const foot = document.getElementById("foot-allow");
   if (foot) {
     const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
     foot.append("有证据表明是人写的内容会收进", a, ",扩展遇到它们显示「已核验」,不运行检测。名单匹配在本机完成。");
   }
+  if (BILINGUAL && !ENGLISH) { const el = document.getElementById("foot-train"); if (el) el.textContent += "英文检测暂时关闭:它在英文上误报偏高,主要不是中文的文字目前不检测。"; }
   set("foot-src", BILINGUAL ? "" : "\"模型猜测的来源\"只在 11 个已知模型里选,不包含豆包、元宝、文心等,仅供参考。");
   set("foot-chunk", MODEL.kind !== "rbt3" ? "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。" : BILINGUAL ? "模型每次只看 254 个 token(约 250 个汉字)的窗口,同一句话落在不同窗口里分数可能变化;几句话被标记不能说明作者用了 AI。" : "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。");
 }
@@ -59,7 +67,11 @@ let jobSeq = 0, job = null;
 let lastInput = null; // what the last run was about to score, for tests
 let runSeq = 0;      // bumped whenever a run is started or abandoned; stale async steps check it
 let scoring = false; // true while the worker is working through the current job
-const highlightedTabs = new Set();
+const HIGHLIGHT_SETTING = "page-highlights";
+function highlightsOn() {
+  try { return localStorage.getItem(HIGHLIGHT_SETTING) === "1"; } catch { return els.hl.checked; }
+}
+els.hl.checked = highlightsOn();
 const finished = new Map(); // "tabId|url" -> finished job, so switching back to a page does not re-run inference
 const FINISHED_MAX = 20;
 let follow = false, followTimer = null, myWindowId = null;
@@ -133,9 +145,10 @@ function startWorker() {
 }
 
 // Run one of the helpers that extract.js installed in the page.
-async function inPage(tabId, method, args = []) {
+// frameId names a frame inside the page (a PDF it embeds); without it the helper runs in the top frame.
+async function inPage(tabId, method, args = [], frameId = null) {
   const [{ result }] = await ext.scripting.executeScript({
-    target: { tabId }, args: [method, args],
+    target: frameId == null ? { tabId } : { tabId, frameIds: [frameId] }, args: [method, args],
     func: (method, args) => {
       const api = globalThis.__zhAiDetectPage;
       if (!api) throw new Error("page helper missing");
@@ -165,33 +178,28 @@ function fmtP(p) {
 
 async function highlightChunk(j, i) {
   const r = j.results[i];
-  if (!j.locatable || !els.hl.checked || !r) return;
+  if (!j.locatable || j.video || !r) return;
   const text = j.chunks[i];
   const items = flaggedSentences(r).map((x) => ({ ...pageItem(text, x), level: sentLevel(x.mean) }));
   if (!items.length) return;
   try {
-    const n = await inPage(j.tabId, "highlightSentences", [items, anchorOf(text, r)]);
-    j.hl[i] = n;
-    if (n.found > 0) highlightedTabs.add(j.tabId);
+    j.hl[i] = await inPage(j.tabId, "highlightSentences", [items, anchorOf(text, r)]);
   } catch { j.hl[i] = { found: 0, missed: 0, failed: items.length }; }
   if (j === job) renderHlNote();
 }
 
 function renderHlNote() {
+  if (!job) { els.sumHl.hidden = true; return; }
   const done = job.hl.filter(Boolean);
-  if (!job.locatable || !els.hl.checked || !done.length) { els.sumHl.hidden = true; return; }
+  // A PDF is drawn by the browser's viewer, not as page text: there is nothing to mark. Say so by the switch.
+  if (/^pdf/.test(job.source)) { els.sumHl.hidden = false; els.sumHl.textContent = "PDF 里不能高亮,被标记的句子列在下面。"; return; }
+  if (!job.locatable || job.video || !els.hl.checked || !done.length) { els.sumHl.hidden = true; return; }
   const ok = done.reduce((a, n) => a + n.found, 0), missed = done.reduce((a, n) => a + n.missed, 0), failed = done.reduce((a, n) => a + (n.failed ?? 0), 0);
   els.sumHl.hidden = false;
   els.sumHl.textContent = failed
     ? `网页已变化或权限失效,有 ${failed} 个句子没能在网页中高亮。`
     : missed ? `已在网页中高亮 ${ok} 个句子;另有 ${missed} 个在网页中没有找到对应文字。`
     : `已在网页中高亮 ${ok} 个句子。`;
-}
-
-async function clearHighlights() {
-  const tabs = [...highlightedTabs]; highlightedTabs.clear();
-  for (const id of tabs) { try { await inPage(id, "clearHighlights"); } catch { /* tab closed or navigated */ } }
-  if (job) { job.hl = new Array(job.chunks.length); els.sumHl.hidden = true; }
 }
 
 // The heading of a post on a discussion page, shown above its first chunk with that post's own totals.
@@ -231,13 +239,13 @@ const FOLD_AT = 5, FOLD_KEEP = 3; // a chunk with more flagged sentences than FO
 function renderChunk(i, r) {
   const li = els.list.children[i];
   if (!li) return;
-  const st = chunkStats(r), text = job.chunks[i];
+  const st = chunkStats(r), text = job.chunks[i], unit = job.video?.unit ?? "句";
   li.className = `chunk ${st.level}`;
-  li.querySelector(".tag").textContent = st.flagged ? `${st.flagged}/${st.sents} 句有 AI 信号` : LABEL.below;
+  li.querySelector(".tag").textContent = st.flagged ? `${st.flagged}/${st.sents} ${unit}有 AI 信号` : LABEL.below;
   if (job.locatable) {
     li.tabIndex = 0; li.setAttribute("role", "button");
-    li.setAttribute("aria-label", `第 ${i + 1} 块,${st.sents} 句中 ${st.flagged} 句有 AI 信号,在页面中定位这段文字`);
-    li.title = "点击在页面中定位";
+    li.setAttribute("aria-label", `第 ${i + 1} 块,${st.sents} ${unit}中 ${st.flagged} ${unit}有 AI 信号,` + (job.video ? "在视频里跳到这里" : "在页面中定位这段文字"));
+    li.title = job.video ? "点击让视频跳到这里" : "点击在页面中定位";
   } else li.style.cursor = "default";
   if (st.flagged) {
     // Replace the preview with the flagged sentences themselves.
@@ -246,15 +254,17 @@ function renderChunk(i, r) {
       const lv = sentLevel(x.mean);
       const p = document.createElement("p"); p.className = `sent ${lv}`; p.dataset.s = String(x.s); p.dataset.e = String(x.e);
       const sc = document.createElement("span"); sc.className = "score"; sc.textContent = x.mean.toFixed(2);
-      p.append(sc, text.slice(x.s, x.e).trim());
-      p.title = `${LABEL[lv]}:这句话里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}`;
+      const at = job.video ? timeAt(job.video.paragraphs, job.chunks, i, x.s) : null;
+      if (at != null) { const t = document.createElement("span"); t.className = "time"; t.textContent = clock(at); p.append(sc, t, text.slice(x.s, x.e).trim()); }
+      else p.append(sc, text.slice(x.s, x.e).trim());
+      p.title = job.video ? `${LABEL[lv]}:这段字幕里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}。点击让视频跳到这里` : `${LABEL[lv]}:这句话里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}`;
       box.append(p);
     }
     // A long list is folded to its first sentences; the rest opens in place.
     if (box.children.length > FOLD_AT) {
       box.classList.add("folded");
       const more = document.createElement("button"); more.type = "button"; more.className = "link more-sents";
-      const label = () => { more.textContent = box.classList.contains("folded") ? `展开其余 ${box.querySelectorAll(".sent").length - FOLD_KEEP} 句` : "收起"; };
+      const label = () => { more.textContent = box.classList.contains("folded") ? `展开其余 ${box.querySelectorAll(".sent").length - FOLD_KEEP} ${unit}` : "收起"; };
       more.addEventListener("click", (e) => { e.stopPropagation(); box.classList.toggle("folded"); label(); });
       more.addEventListener("keydown", (e) => e.stopPropagation());
       label(); box.append(more);
@@ -293,9 +303,10 @@ function renderSummary(final) {
   const partial = done.length < job.chunks.length;
   const prog = !partial ? "" : final ? `(只检测了 ${done.length}/${job.chunks.length} 块,其余未检测)` : `(已完成 ${done.length}/${job.chunks.length} 块)`;
   const pct = Math.round((100 * flaggedChars) / chars);
+  const [n, u] = job.video?.unit === "段" ? ["段", "段"] : ["个句子", "句"];
   els.sumLine.textContent = tot.flagged
-    ? `${tot.sents} 个句子中 ${tot.flagged} 句出现 AI 信号(其中强信号 ${tot.strong} 句),约占已检测文字的 ${pct}%。${prog}`
-    : `${tot.sents} 个句子都没有出现 AI 信号。${prog}`;
+    ? `${tot.sents} ${n}中 ${tot.flagged} ${u}出现 AI 信号(其中强信号 ${tot.strong} ${u}),约占已检测文字的 ${pct}%。${prog}`
+    : `${tot.sents} ${n}都没有出现 AI 信号。${prog}`;
   const secs = (job.ms / 1000).toFixed(1);
   els.sumMeta.textContent = `${job.sourceLabel} · 共 ${tot.chars} 字 · 推理用时 ${secs} 秒 · 句子阈值 ${tokThr.toFixed(3)}`
     + (truncated ? ` · ${truncated} 块过长,末尾未检测` : "")
@@ -310,9 +321,9 @@ function renderSummary(final) {
   els.summary.classList.toggle("cached", !!job.restored);
   const notes = [];
   if (BILINGUAL) notes.push("当前模型在人写的中文散文和报道上误报明显,结果请谨慎看待。");
-  else if (job.source !== "zhihu") notes.push("模型只在知乎回答上训练和评测,这类文本上的准确率没有验证。");
+  else if (job.source !== "zhihu" && !job.video) notes.push("模型只在知乎回答上训练和评测,这类文本上的准确率没有验证。");
   if (job.otherLatin) notes.push("这段文字看起来不是中文或英文,模型没有在其他语言上训练,结果不可靠。");
-  if (job.lowHan) notes.push("这段文字里中文比例偏低,模型只适用于中文。");
+  if (job.lowHan) notes.push(BILINGUAL ? "这段文字里中文比例偏低。英文检测暂时关闭,其中英文句子的结果不可靠。" : "这段文字里中文比例偏低,模型只适用于中文。");
   notes.push(...(job.notes ?? []));
   notes.push("有 AI 信号不等于确定是 AI 写的。");
   els.sumScope.textContent = notes.join("");
@@ -391,7 +402,7 @@ function finish(text, isError = false) {
 }
 
 const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本",
-  paper: "论文正文", pdf: "PDF 正文", "pdf-file": "本地 PDF 文件" };
+  paper: "论文正文", pdf: "PDF 正文", "pdf-embed": "网页里嵌入的 PDF", "pdf-file": "本地 PDF 文件", subtitles: "B站视频字幕" };
 
 // A discussion page comes as sections, one per post. Each is chunked on its own so that no chunk mixes two
 // people's writing; posts under the minimum length are left out, as a whole page would be.
@@ -407,7 +418,7 @@ function chunkSections(sections, target) {
   return { chunks, groups, skipped };
 }
 
-async function analyse({ paragraphs, sections = null, title, source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [] }, run) {
+async function analyse({ paragraphs, sections = null, title, source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [], video = null }, run) {
   if (hit) showAllow(hit, { tabId }); // a reviewed author or site, but this page is newer or undated: say so, then score it
   const chars = countTextChars(paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
@@ -429,20 +440,20 @@ async function analyse({ paragraphs, sections = null, title, source, tabId, key,
   const han = (joined.match(/\p{Script=Han}/gu) ?? []).length;
   const letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
   const latin = BILINGUAL ? (joined.match(/\p{Script=Latin}/gu) ?? []).length : 0;
-  if (BILINGUAL ? (han + latin) / letters < 0.5 : han / letters < 0.1) {
-    finish(BILINGUAL ? "这段文字基本不是中文或英文,已取消检测。" : "这段文字基本不是中文。模型只适用于中文文本,已取消检测。", !auto); return;
+  lastInput = { title, source, paragraphs, notes, locatable, video };
+  if (SCORES_EN ? (han + latin) / letters < 0.5 : BILINGUAL ? hanShare(joined) < MIN_HAN : han / letters < 0.1) {
+    finish(SCORES_EN ? "这段文字基本不是中文或英文,已取消检测。" : BILINGUAL ? ENGLISH_OFF_TEXT : "这段文字基本不是中文。模型只适用于中文文本,已取消检测。", !auto); return;
   }
   // Latin-script text with few English function words is probably another language: score it, but say so.
   let otherLatin = false;
-  if (BILINGUAL && latin > han) {
+  if (SCORES_EN && latin > han) {
     const words = joined.toLowerCase().match(/\p{Script=Latin}+/gu) ?? [];
     otherLatin = words.length >= 30 && words.filter((w) => EN_STOP.has(w)).length / words.length < 0.15;
   }
-  lastInput = { title, source, paragraphs, notes, locatable };
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
   job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
-    sourceLabel: SOURCE_LABEL[source] ?? source, locatable, tabId, key: source === "selection" ? null : key, lowHan: !BILINGUAL && han / letters < 0.5, otherLatin, notes,
-    groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0 };
+    sourceLabel: SOURCE_LABEL[source] ?? source, locatable, tabId, key: source === "selection" ? null : key, lowHan: !SCORES_EN && (BILINGUAL ? hanShare(joined) : han / letters) < 0.5, otherLatin, notes,
+    groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0, video };
   document.body.dataset.state = "running";
   els.summary.hidden = true; els.sumHl.hidden = true;
   renderPending(chunks);
@@ -457,7 +468,8 @@ async function analyse({ paragraphs, sections = null, title, source, tabId, key,
   setStatus(`正在检测第 1/${chunks.length} 块…`);
   els.progress.hidden = false; els.progress.value = 0;
   scoring = true;
-  worker.postMessage({ type: "score", job: job.id, chunks, wantTokens: params.has("tokens") });
+  // Subtitles without punctuation are a kind of text the model has a prefix of its own for.
+  worker.postMessage({ type: "score", job: job.id, chunks, wantTokens: params.has("tokens"), textType: video?.unit === "段" ? "zh_subtitle" : undefined });
 }
 
 function beginRun() {
@@ -465,6 +477,7 @@ function beginRun() {
   if (scoring && job && worker) worker.postMessage({ type: "cancel", job: job.id });
   scoring = false;
   setBusy(true); els.list.replaceChildren(); els.summary.hidden = true; job = null;
+  renderHlNote();
   if (els.allowBox) els.allowBox.hidden = true;
   document.body.dataset.state = "running";
   return ++runSeq;
@@ -492,16 +505,18 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     const key = tab.url ? `${tabId}|${tab.url}` : null;
     // Switching back to a PDF that was already read shows the earlier result instead of reading the file again.
     const done = auto ? finished.get(key) : null;
-    if (done?.source === "pdf") { restore(done); return; }
+    if (done?.source === "pdf" || done?.source === "pdf-embed") { restore(done); return; }
     try {
       await ext.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
     } catch (e) {
       // Firefox shows PDFs in a viewer no extension can script: read the file from here instead.
       if (looksLikePdf(tab.url)) { await analysePdf({ tabId, url: tab.url, title: tab.title, key, auto, force, inPage: false }, run); return; }
+      // Another extension's PDF viewer page, which names the file in its address.
+      const wrapped = viewerPdfUrl(tab.url);
+      if (wrapped) { await analysePdf({ tabId, url: directPdfUrl(wrapped), title: tab.title, key, auto, force, inPage: false }, run); return; }
       throw e;
     }
-    try { await inPage(tabId, "clearHighlights"); } catch { /* nothing to clear */ }
-    highlightedTabs.delete(tabId);
+    await inPage(tabId, "resetHighlights", [highlightsOn()]);
     const result = await inPage(tabId, "extract");
     if (run !== runSeq) return;
     if (result?.pdf) { await analysePdf({ tabId, url: result.url ?? tab.url, title: result.title || tab.title, key, auto, force, inPage: true }, run); return; }
@@ -511,9 +526,11 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
         ? `这是知乎问题页，已加载 ${result.list} 条回答。检测标签在各回答的作者信息下方靠右显示。`
         : `这是知乎列表页,有 ${result.list} 篇:每篇的结果显示在标题右侧的标记上,不在这里汇总。`;
       finish(scope + (feedOn ? (s ? "" : "如果页面没有显示检测标记，请刷新知乎页面。") : "「知乎卡片自动检测」当前已关闭。")
-        + "要查看某一条的逐句结果，点它的检测标记可以在页面里高亮，也可以选中正文再点检测。");
+        + "开启「在网页中高亮」后，点检测标记即可高亮这一条。也可以选中正文再点检测。");
       return;
     }
+    // A video page is read from its subtitles, not its text; a selection on it is still scored as selected.
+    if (result?.source !== "selection" && bilibiliVideo(tab.url)) { await analyseVideo({ tabId, tab, key, auto, force }, run); return; }
     // A selection is scored as asked: on a page with several answers the URL may name a different one.
     const hit = force || result?.source === "selection" ? null : allow.match({ url: result?.url ?? tab.url, author: result?.author, published: result?.published });
     if (hit?.mode === "verified") {
@@ -522,8 +539,26 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       finish("这篇内容在核验名单里,没有运行检测。");
       return;
     }
+    // Too little text of its own, but the page shows a PDF in a frame (a paper's preview page): read the PDF.
+    if (result?.source !== "selection" && countTextChars((result?.paragraphs ?? []).join("\n")) < MIN_TEXT_CHARS) {
+      // The tab itself may be a PDF that another viewer (Adobe Acrobat's extension) has taken over: the document
+      // then does not say so, but its address still serves the file.
+      let own = false;
+      try { own = await inPage(tabId, "pdfProbe"); } catch { /* not reachable: carry on as a page */ }
+      if (run !== runSeq) return;
+      if (own) { await analysePdf({ tabId, url: result?.url ?? tab.url, title: tab.title, key, auto, force, inPage: true }, run); return; }
+      const framed = await findPdfFrame(tabId, result?.embeddedPdf);
+      if (run !== runSeq) return;
+      if (framed) {
+        await analysePdf({ tabId, url: framed.url, title: result?.title || tab.title, key, auto, force, inPage: framed.frameId != null, frameId: framed.frameId, embedded: true }, run);
+        return;
+      }
+    }
+    // A PDF address that could not be read as one (another viewer shows it, and the site refused a second request).
+    if (!result?.paragraphs?.length && looksLikePdf(result?.url ?? tab.url)) throw pdfRefused();
     if (!result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文");
     const notes = result.references ? ["参考文献没有检测。"] : [];
+    if (result.embeddedPdf && result.source !== "selection") notes.push("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。");
     if (isArxivAbstract(result.url ?? tab.url)) notes.push("这是 arXiv 的摘要页,只检测了摘要。打开 PDF 或 HTML 全文可以检测整篇论文。");
     await analyse({ ...result, tabId, key, auto, allow: hit, notes }, run);
   } catch (e) {
@@ -531,24 +566,82 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
   }
 }
 
+// ---- Bilibili video ----------------------------------------------------------
+// A video is scored from its subtitles. Cues are put together into paragraphs as subtitles.js explains; each paragraph
+// keeps the times of its cues, so a flagged passage can take the video to where it is said.
+const VIDEO_MAX_CHARS = 20000; // about an hour and a half of speech
+
+// Run something in the video page's own JavaScript world, where bilibili_main.js put its helper.
+async function inVideoPage(tabId, func, args = []) {
+  const [{ result }] = await ext.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args });
+  return result;
+}
+
+async function analyseVideo({ tabId, tab, key, auto, force }, run) {
+  setStatus("读取视频字幕…");
+  await ext.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["bilibili_main.js"] });
+  const r = await inVideoPage(tabId, () => globalThis.__zhBili?.read());
+  if (run !== runSeq) return;
+  if (!r) throw Object.assign(new Error("读取 B站字幕失败:页面脚本没有运行。请刷新视频页面后再试。"), { shown: true });
+  const problem = subtitleProblem(r);
+  if (problem) { setBadge(tabId, ""); finish(problem, !["none", "translated"].includes(r.status) && !auto); return; }
+  const url = `https://www.bilibili.com/video/${r.bvid}/` + (r.part ? `?p=${r.part.p}` : "");
+  const hit = force ? null : allow.match({ url });
+  if (hit?.mode === "verified") { showAllow(hit, { tabId, anyway: true }); setBadge(tabId, "✓", "#2f6f3e"); finish("这个视频在核验名单里,没有运行检测。"); return; }
+  let paragraphs = paragraphsFromCues(r.cues);
+  const total = paragraphs.reduce((a, p) => a + p.text.length, 0);
+  const notes = [];
+  if (total > VIDEO_MAX_CHARS) {
+    let n = 0, i = 0;
+    while (i < paragraphs.length && n + paragraphs[i].text.length <= VIDEO_MAX_CHARS) n += paragraphs[i++].text.length;
+    paragraphs = paragraphs.slice(0, Math.max(1, i));
+    const last = r.cues.findLast((c) => c.start <= (paragraphs.at(-1).marks.at(-1)[1])) ?? r.cues.at(-1);
+    notes.push(`字幕很长,只检测了前 ${clock(last.end || last.start)}(约 ${Math.round(n / 1000)} 千字)。`);
+  }
+  notes.push(r.ai
+    ? "检测的是 B站根据语音自动生成的字幕(AI 字幕),识别错字会影响结果。"
+    : "检测的是 UP 主上传的字幕。");
+  if (!r.ai && r.spoken === "other") notes.push("B站识别出视频里说的不是中文:这条中文字幕是翻译,结果反映的是译文,不是说话的人自己的文字。");
+  else if (!r.ai && r.spoken !== "zh") notes.push("如果视频里说的不是中文,这条字幕可能是翻译,结果反映的是译文。");
+  // Speech recognition writes no punctuation: a "sentence" is then a whole paragraph, and results are counted as such.
+  const text = paragraphs.map((p) => p.text).join(""), punctuated = (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100;
+  if (!punctuated) notes.push("字幕没有标点,结果按段给出。");
+  notes.push("只检测字幕文字:照着 AI 写的稿子念的视频更可能有 AI 信号,即兴说话一般不会。");
+  const title = r.title + (r.part ? ` · P${r.part.p} ${r.part.title}` : "");
+  await analyse({ paragraphs: paragraphs.map((p) => p.text), title, source: "subtitles", tabId, key, auto, url, allow: hit, locatable: true, notes, video: { paragraphs, unit: punctuated ? "句" : "段", want: { bvid: r.bvid, aid: r.aid, p: r.part?.p ?? 1 } } }, run);
+}
+
+// Take the video to the start of a scored passage: a flagged sentence, or the chunk when none is given.
+async function seekVideo(index, sentence) {
+  const ms = timeAt(job.video.paragraphs, job.chunks, index, sentence?.s ?? 0);
+  if (ms == null) return;
+  const seconds = Math.max(0, ms / 1000 - 1); // a second early, so the passage is heard from its start
+  try {
+    // The tab may have moved on to another video since the run: the helper then says "moved".
+    const ok = await inVideoPage(job.tabId, (s, want) => globalThis.__zhBili?.seek(s, want) ?? false, [seconds, job.video.want]);
+    if (ok === "moved") setStatus("这个标签页已经换成了别的视频,无法跳转。", true);
+    else if (!ok) setStatus("没有找到视频播放器,无法跳转。", true);
+    else setStatus(`视频已跳到 ${clock(ms)}。`);
+  } catch { setStatus("无法跳转:视频页面已关闭或变化,或需要重新点击扩展图标授权。", true); }
+}
+
 // ---- PDF ---------------------------------------------------------------------
-const arxivPath = (url, re) => { try { const u = new URL(url); return /(^|\.)arxiv\.org$/.test(u.hostname) && re.test(u.pathname); } catch { return false; } };
-const looksLikePdf = (url) => { try { return /\.pdf$/i.test(new URL(url).pathname) || arxivPath(url, /^\/pdf\//); } catch { return false; } };
-const isArxivAbstract = (url) => arxivPath(url, /^\/abs\//);
 const SLICE = 4 << 20;
 const fromBase64 = (b64) => { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
-const tooLarge = (bytes) => Object.assign(new Error(`这个 PDF 有 ${Math.round(bytes / 1e6)} MB,超过了 ${PDF_MAX_MB} MB 的上限`), { shown: true });
+const tooLarge = (bytes) => Object.assign(new Error(`这个 PDF 有 ${Math.round(bytes / 1e6)} MB,超过了 ${PDF_MAX_MB} MB 的上限`), { shown: true, tooLarge: true });
 
 // The file's bytes: fetched inside the tab (its own origin and cookies) when the page helper runs there,
 // else from here, which works for files served to any origin (arXiv) and, with file access, local files.
-async function pdfBytes(tabId, url, viaPage) {
+// frameId: the frame inside the page that shows the PDF, when the PDF is embedded.
+async function pdfBytes(tabId, url, viaPage, frameId = null) {
   if (viaPage) {
     try {
-      const { size, tooLarge: big } = await inPage(tabId, "pdfOpen", [PDF_MAX_MB * 1e6]);
+      if (frameId != null) await ext.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ["extract.js"] });
+      const { size, tooLarge: big } = await inPage(tabId, "pdfOpen", [PDF_MAX_MB * 1e6], frameId);
       if (big) throw tooLarge(size);
       const out = new Uint8Array(size);
-      for (let at = 0; at < size; at += SLICE) out.set(fromBase64(await inPage(tabId, "pdfSlice", [at, Math.min(size, at + SLICE)])), at);
-      inPage(tabId, "pdfClose").catch(() => {});
+      for (let at = 0; at < size; at += SLICE) out.set(fromBase64(await inPage(tabId, "pdfSlice", [at, Math.min(size, at + SLICE)], frameId)), at);
+      inPage(tabId, "pdfClose", [], frameId).catch(() => {});
       return out;
     } catch (e) { if (e.shown) throw e; /* fall through to a direct read */ }
   }
@@ -575,15 +668,20 @@ async function pdfBytes(tabId, url, viaPage) {
   return buf;
 }
 
+const isPdfData = (bytes) => { const head = String.fromCharCode(...bytes.subarray(0, 1024)); return head.includes("%PDF-"); };
+const pdfRefused = () => Object.assign(new Error("这个网站没有把 PDF 再交给扩展(返回的是验证或登录页面)。请用 PDF 查看器的下载按钮把文件保存到电脑,再点「打开 PDF」选择它。"), { shown: true });
+
 // pdf.js is loaded on first use only (about 2 MB with its worker).
 let pdfModule = null;
 const loadPdfReader = () => (pdfModule ??= import(new URL("./pdfread.js", import.meta.url).href).catch((e) => { pdfModule = null; throw e; }));
 
 // Reads the PDF's text, then scores it like a page. Highlighting is not possible inside a PDF viewer.
-async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, force = false }, run) {
+async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, force = false, notes: lead = [] }, run) {
   setStatus("读取 PDF…");
   const [bytes, { readPdf }] = await Promise.all([getBytes(), loadPdfReader()]);
   if (run !== runSeq) return;
+  // Some sites hand the file over once and answer a second request with a verification or sign-in page.
+  if (source !== "pdf-file" && !isPdfData(bytes)) throw pdfRefused();
   const doc = await readPdf(bytes, { maxPages: PDF_MAX_PAGES, isCancelled: () => run !== runSeq, onPage: (i, n) => { if (run === runSeq) setStatus(`读取 PDF 第 ${i}/${n} 页…`); } });
   if (run !== runSeq) return;
   if (!doc.paragraphs.length) throw Object.assign(new Error("这个 PDF 里没有可以读取的文字,可能是扫描件或图片。"), { shown: true });
@@ -593,15 +691,39 @@ async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = 
     finish("这篇内容在核验名单里,没有运行检测。");
     return;
   }
-  const notes = [];
+  const notes = [...lead];
   if (doc.pagesRead < doc.pages) notes.push(`PDF 共 ${doc.pages} 页,只读取了前 ${doc.pagesRead} 页。`);
   if (doc.references) notes.push("参考文献没有检测。");
   notes.push("PDF 的正文是按版面还原的,页眉页脚、公式、表格和图里的文字已略过,个别段落可能断开或拼接。");
   await analyse({ paragraphs: doc.paragraphs, title: doc.title || title, source, tabId, key, auto, url, allow: hit, locatable: false, notes }, run);
 }
 
-async function analysePdf({ tabId, url, title, key, auto, force, inPage: viaPage }, run) {
-  await readAndAnalysePdf(() => pdfBytes(tabId, url, viaPage), { title, source: "pdf", tabId, key, url, auto, force }, run);
+// embedded: the PDF is shown inside a web page, in the frame frameId, or in a frame the extension cannot
+// script (from another site) when frameId is null.
+async function analysePdf({ tabId, url, title, key, auto, force, inPage: viaPage, frameId = null, embedded = false }, run) {
+  const getBytes = () => pdfBytes(tabId, url, viaPage, frameId).catch((e) => {
+    if (embedded && frameId == null && !e.tooLarge) {
+      throw Object.assign(new Error("这个网页嵌入的 PDF 来自其他网站,扩展没有读取它的权限。可以在新标签页单独打开这个 PDF,再点「检测当前页面」。"), { shown: true });
+    }
+    throw e;
+  });
+  await readAndAnalysePdf(getBytes, { title, source: embedded ? "pdf-embed" : "pdf", tabId, key, url, auto, force, notes: embedded ? ["检测的是网页里嵌入的 PDF。"] : [] }, run);
+}
+
+// The frame inside a page that shows a PDF: the one at `hint` (the page's largest PDF element) when several
+// do. A frame from a site the extension cannot script is not listed, nor is one that has not loaded yet;
+// then the hint alone is returned, and the panel tries to download the file itself.
+async function findPdfFrame(tabId, hint) {
+  let frames = [];
+  try {
+    // injectImmediately: without it the call waits for every frame to load, which a frame below the fold
+    // with loading="lazy", or one whose site never answers, does not do.
+    frames = await ext.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: () => (document.contentType === "application/pdf" ? location.href : null) });
+  } catch { /* the page's frames could not be listed */ }
+  const pdfs = frames.filter((f) => f.frameId !== 0 && f.result);
+  const f = pdfs.find((x) => x.result === hint) ?? pdfs[0];
+  if (f) return { frameId: f.frameId, url: f.result };
+  return hint && /^(https?|file):/i.test(hint) ? { frameId: null, url: directPdfUrl(hint) } : null;
 }
 
 // A PDF file the reader picked or dropped on the panel.
@@ -667,6 +789,7 @@ async function setFollow(on, { ask }) {
 
 async function locate(index, sentence) {
   if (!job?.locatable || !job.results[index]) return;
+  if (job.video) { seekVideo(index, sentence); return; }
   const text = job.chunks[index];
   try {
     const ok = sentence
@@ -717,10 +840,20 @@ function feedbackUrl() {
   const a = $("feedback"); a.href = feedbackUrl();
   for (const type of ["pointerdown", "focus"]) a.addEventListener(type, () => { a.href = feedbackUrl(); }); // the engine may have loaded since
 }
-els.hl.addEventListener("change", async () => {
-  if (!els.hl.checked) { await clearHighlights(); return; }
-  if (!job?.locatable) return;
-  for (let i = 0; i < job.results.length; i++) await highlightChunk(job, i);
+els.hl.addEventListener("change", () => {
+  try { localStorage.setItem(HIGHLIGHT_SETTING, els.hl.checked ? "1" : "0"); } catch { /* storage unavailable */ }
+  renderHlNote();
+  toEngine({ t: "settings" });
+  // A page may still be showing results from a panel that has since been closed.
+  ext.tabs.query({}).then((tabs) => {
+    const visible = highlightsOn();
+    for (const { id } of tabs) ext.tabs.sendMessage(id, { type: "page-highlights", visible }).catch(() => {});
+  }).catch(() => {});
+});
+window.addEventListener("storage", (e) => {
+  if (e.key !== HIGHLIGHT_SETTING) return;
+  els.hl.checked = highlightsOn();
+  renderHlNote();
 });
 els.stop.addEventListener("click", () => {
   if (scoring && job && worker) {
@@ -798,7 +931,8 @@ if (REMOTE) {
     showModel(MODEL_PROMPT); setStatus("已删除下载的模型。");
   });
   fetch(new URL("./models/model_manifest.json", import.meta.url)).then((r) => r.json()).then(modelStatus).then((st) => {
-    if (st.ready) { modelReady = true; mEls.del.hidden = false; }
+    // Nothing left to download: the model is used as it is, or (bytes 0) first finished on this machine when it loads.
+    if (st.ready || st.bytes === 0) { modelReady = true; mEls.del.hidden = false; }
     else if (st.update) { mEls.go.textContent = "更新模型"; mEls.del.hidden = false; showModel(updatePrompt(st.bytes)); }
     else showModel(MODEL_PROMPT);
   }).catch(() => showModel(MODEL_PROMPT));
@@ -826,13 +960,142 @@ function renderFeedStats() {
 }
 // The badges are scored in the background page; this panel only holds the switches and shows the counts.
 let feedBg = true; try { feedBg = localStorage.getItem("feed-bg") !== "0"; } catch { /* storage unavailable */ }
-if (els.feedBg) { els.feedBg.checked = feedBg; els.feedBg.disabled = !feedOn; }
+// The background switch serves every kind of badge: it is live while any of them is on.
+const syncBg = () => { if (els.feedBg) els.feedBg.disabled = !feedOn && !$("opt-bili")?.checked; };
+if (els.feedBg) { els.feedBg.checked = feedBg; syncBg(); }
 els.feed?.addEventListener("change", () => {
   feedOn = els.feed.checked;
-  if (els.feedBg) els.feedBg.disabled = !feedOn;
+  syncBg();
   try { localStorage.setItem("feed", feedOn ? "1" : "0"); } catch { /* storage unavailable */ }
   toEngine({ t: "settings" });
 });
+// ---- Bilibili cover badges ----
+// Off by default. Turning it on asks for access to www.bilibili.com and registers the content script there, so
+// nobody who leaves it off is asked for a new permission. The switch shows what is really in place.
+const BILI = { origins: ["https://www.bilibili.com/*"] }, BILI_SCRIPT = { id: "bili-feed", matches: BILI.origins, js: ["bilibili_feed.js"], css: ["bilibili_feed.css"], runAt: "document_idle", persistAcrossSessions: true };
+const biliEl = $("opt-bili");
+async function biliInPlace() {
+  try { return (await ext.permissions.contains(BILI)) && (await ext.scripting.getRegisteredContentScripts({ ids: [BILI_SCRIPT.id] })).length > 0 && localStorage.getItem("bili-feed") === "1"; } catch { return false; }
+}
+async function setBili(on) {
+  if (on) {
+    await ext.scripting.unregisterContentScripts({ ids: [BILI_SCRIPT.id] }).catch(() => {});
+    await ext.scripting.registerContentScripts([BILI_SCRIPT]);
+    localStorage.setItem("bili-feed", "1");
+    // Pages that are open already get it now; later ones through the registration.
+    for (const tab of await ext.tabs.query({ url: BILI.origins }).catch(() => [])) {
+      ext.scripting.insertCSS({ target: { tabId: tab.id }, files: BILI_SCRIPT.css }).catch(() => {});
+      ext.scripting.executeScript({ target: { tabId: tab.id }, files: BILI_SCRIPT.js }).catch(() => {});
+    }
+  } else {
+    localStorage.setItem("bili-feed", "0");
+    await ext.scripting.unregisterContentScripts({ ids: [BILI_SCRIPT.id] }).catch(() => {});
+    for (const tab of await ext.tabs.query({ url: BILI.origins }).catch(() => [])) ext.tabs.sendMessage(tab.id, { type: "bili-feed-off" }).catch(() => {});
+  }
+  toEngine({ t: "settings" });
+}
+// What is in place can fall behind the switch: the permission can be taken away in the browser's settings, and an
+// update of the extension drops the registration. Without the permission the badges are switched off; with it, a
+// lost registration is put back.
+async function reconcileBili() {
+  let wanted = false; try { wanted = localStorage.getItem("bili-feed") === "1"; } catch { /* storage unavailable */ }
+  if (!wanted) return false;
+  try {
+    if (!(await ext.permissions.contains(BILI))) { await setBili(false); return false; }
+    if (!(await ext.scripting.getRegisteredContentScripts({ ids: [BILI_SCRIPT.id] })).length) await ext.scripting.registerContentScripts([BILI_SCRIPT]);
+    return true;
+  } catch { return biliInPlace(); }
+}
+// The badges are not switched on for anyone: that would need access to bilibili.com for every installation. A
+// reader who has a Bilibili page in front of them is asked once instead, and one click switches them on.
+const biliOffer = $("bili-offer");
+async function offerBili() {
+  if (!biliOffer || !biliEl?.isConnected) return;
+  let show = false;
+  try {
+    const asked = localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0" || !$("news").hidden; // the news card makes the same offer
+    if (!asked && !biliEl.checked) {
+      // The address is readable only where this extension has been let in (the toolbar icon was clicked there).
+      const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
+      show = $("news").hidden && /^https:\/\/([\w-]+\.)?bilibili\.com\//.test(tab?.url ?? ""); // the card may have come up meanwhile
+    }
+  } catch { show = false; }
+  biliOffer.hidden = !show;
+}
+if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) { $("bili-row").remove(); biliOffer?.remove(); }
+else if (biliEl) {
+  $("btn-bili-on").addEventListener("click", () => { biliOffer.hidden = true; biliEl.click(); }); // the switch's own handler asks for the permission, inside this click
+  $("btn-bili-no").addEventListener("click", () => { biliOffer.hidden = true; try { localStorage.setItem("bili-offer", "0"); } catch { /* storage unavailable */ } });
+  ext.runtime?.onMessage?.addListener((m) => { if (m?.type === "action-clicked") setTimeout(offerBili, 300); });
+  ext.tabs?.onActivated?.addListener(() => { offerBili(); });
+  ext.tabs?.onUpdated?.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === "complete")) offerBili(); });
+  // The card first: it makes the same offer, and the two are not shown together.
+  reconcileBili().then((on) => { biliEl.checked = on; syncBg(); return showNews(); }).finally(offerBili);
+  ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; syncBg(); }); });
+  biliEl.addEventListener("change", async () => {
+    const want = biliEl.checked;
+    biliEl.disabled = true; // one change at a time: a second click cannot overtake the first
+    try {
+      // permissions.request must run inside this click.
+      if (want && !(await ext.permissions.request(BILI))) { biliEl.checked = false; return; }
+      await setBili(want);
+    } catch (e) { biliEl.checked = false; await setBili(false).catch(() => {}); $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
+    finally { biliEl.disabled = false; syncBg(); offerBili(); if (biliEl.checked) document.querySelectorAll(".news-bili").forEach((x) => x.remove()); }
+  });
+}
+// ---- what is new since the reader last looked ----
+// Shown after an update that brought something worth telling (changelog.js), until "知道了" is clicked; the mark on
+// the toolbar icon goes away with it.
+let newsMended = false; // once per panel: the message makes the other panels look again
+async function showNews() {
+  const box = $("news"); if (!box) return;
+  // The record is also kept here, for a browser whose extension database cannot be written.
+  let seen = await getSeen();
+  try {
+    const mine = localStorage.getItem("changelog-seen");
+    if (mine && (seen == null || compareVersions(mine, seen) > 0)) {
+      // The database did not take it when it was seen: try again, and take the mark off the icon, which goes by the database.
+      if (compareVersions(mine, __VERSION__) >= 0 && !newsMended) { newsMended = true; if (seen !== undefined) setSeen(mine); ext.runtime.sendMessage({ type: "news-seen" }).catch(() => {}); }
+      seen = mine;
+    }
+  } catch { /* storage unavailable */ }
+  const { entries, more } = news(seen, __VERSION__);
+  $("news-all").href = new URL("changelog/", SITE).href;
+  if (!entries.length) { box.hidden = true; return; }
+  $("news-title").textContent = entries.length === 1 ? `${entries[0].version} 更新了什么` : "最近更新了什么";
+  const list = $("news-list"); list.textContent = "";
+  for (const e of entries) {
+    if (entries.length > 1) { const h = document.createElement("h3"); h.textContent = e.version; list.append(h); }
+    const ul = document.createElement("ul");
+    for (const item of e.items) {
+      const li = document.createElement("li"); li.textContent = item.text;
+      const bili = $("opt-bili");
+      if (item.action === "bili" && bili?.isConnected && !bili.checked) {
+        const b = document.createElement("button"); b.textContent = "开启";
+        b.className = "news-bili";
+        // The switch's own handler asks for the permission, inside this click. It may have been switched on since.
+        b.addEventListener("click", () => { if (bili.disabled) return; if (bili.checked) b.remove(); else bili.click(); }); // removed once it is on; kept when the permission is declined
+        li.append(b);
+      }
+      ul.append(li);
+    }
+    list.append(ul);
+  }
+  if (more) { const p = document.createElement("p"); p.id = "news-more"; p.textContent = `更早还有 ${more} 个版本的更新,见「全部更新记录」。`; list.append(p); }
+  box.hidden = false;
+  offerBili();
+}
+$("btn-news-ok")?.addEventListener("click", async () => {
+  $("news").hidden = true;
+  try { localStorage.setItem("changelog-seen", __VERSION__); } catch { /* storage unavailable */ }
+  await setSeen(__VERSION__);
+  ext.runtime.sendMessage({ type: "news-seen" }).catch(() => {});
+  offerBili();
+});
+// Seen in another window's panel: this one's card goes too.
+ext.runtime?.onMessage?.addListener((m) => { if (m?.type === "news-seen") showNews().then(offerBili); });
+if (!$("opt-bili")?.isConnected) showNews(); // otherwise shown once the Bilibili switch knows its state
+
 els.feedBg?.addEventListener("change", () => {
   feedBg = els.feedBg.checked;
   try { localStorage.setItem("feed-bg", feedBg ? "1" : "0"); } catch { /* storage unavailable */ }
@@ -841,9 +1104,50 @@ els.feedBg?.addEventListener("change", () => {
 const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); };
 // The model may already be in memory for the badges, or get loaded by another window: show that here too.
 const attachIfLoaded = ({ phase }) => { if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {}); };
+// ---- speed: how long the badges took, from the host's records ----
+let speedLog = [];
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+function renderSpeed() {
+  const box = $("speed"), sites = $("speed-sites"), rows = $("speed-rows"); if (!box) return;
+  box.hidden = !speedLog.length; $("speed-none").hidden = !!speedLog.length;
+  sites.replaceChildren(); rows.replaceChildren();
+  for (const [site, name, unit] of [["bili", "B站视频", "个视频"], ["zhihu", "知乎", "条"]]) {
+    const all = batches(speedLog, site); if (!all.length) continue;
+    const s = summarise(all[all.length - 1]), div = el("div", null, "speed-site");
+    div.append(el("b", `${name} · 最近一批`), document.createElement("br"),
+      el("span", `${s.count} ${unit},共 ${secs(s.wallMs)}`, "big"), el("span", ` · 第一个标记 ${secs(s.firstMs)} · 平均每${unit.replace("个", "")} ${secs(s.perItemMs)}`));
+    const dl = el("dl");
+    const row = (k, v) => dl.append(el("dt", k), el("dd", v));
+    if (s.staged) row("全部出现初步标记", secs(s.allFirstMs));
+    if (s.slotMs != null) { row("在页面里排队(平均)", secs(s.lineMs)); row("等待轮到读取(平均)", secs(s.slotMs)); row("读取字幕(平均)", secs(s.readMs)); }
+    row("排队等模型(平均)", secs(s.queueMs));
+    row("模型检测(平均 / 中位)", `${secs(s.inferMs)} / ${secs(s.inferMedianMs)}`);
+    row("检测速度", `每秒 ${Math.round(s.charsPerSec)} 字 · ${engineName(s)}`);
+    row("模型在算的时间占比", `${Math.round(s.modelBusy * 100)}%`);
+    if (s.loadMs >= 500) row("其中加载模型", secs(s.loadMs));
+    div.append(dl, el("p", verdict(s)));
+    sites.append(div);
+  }
+  const head = el("tr"); for (const h of ["", "字数", "排队", "等读取", "读取", "等模型", "检测", "合计"]) head.append(el("th", h)); rows.append(head);
+  let prev = null;
+  for (const r of [...speedLog].reverse().slice(0, 40)) {
+    const tr = el("tr", null, prev && (prev.load !== r.load || began(prev) - r.at >= BATCH_GAP_MS) ? "gap" : ""), ms = (x) => (x == null ? "" : (x / 1000).toFixed(1));
+    const st = steps(r);
+    for (const c of [r.site === "bili" ? "B站" : "知乎", r.chars ?? "", ms(r.page?.lineMs), ms(r.page?.slotMs), ms(r.page?.readMs), ms(st.queueMs + st.loadMs), ms(st.inferMs), ms(whole(r))]) tr.append(el("td", String(c)));
+    rows.append(tr); prev = r;
+  }
+}
+$("speed-copy")?.addEventListener("click", async (e) => {
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(exportText(speedLog, __VERSION__)); b.textContent = "已复制"; } catch { b.textContent = "复制失败"; }
+  setTimeout(() => { b.textContent = "复制这些数字"; }, 2000);
+});
+$("speed-clear")?.addEventListener("click", () => { speedLog = []; renderSpeed(); toEngine({ t: "speed-clear" }); });
 openEngine({
-  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); },
+  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); speedLog = Array.isArray(m.speed) ? m.speed.filter(valid) : []; renderSpeed(); },
   stats: onFeedStats, phase: attachIfLoaded,
+  speed: (m) => { if (valid(m.entry)) { speedLog.push(m.entry); if (speedLog.length > 80) speedLog.shift(); renderSpeed(); } },
+  "speed-reset": () => { speedLog = []; renderSpeed(); },
 });
 // The welcome page's button: start the first download without a second click.
 ext.runtime?.onMessage?.addListener((m, _sender, respond) => {

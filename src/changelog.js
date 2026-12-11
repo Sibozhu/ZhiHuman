@@ -1,0 +1,104 @@
+// What changed in each version, newest first. This file is the one source: the card in the side panel after an
+// update, the mark on the toolbar icon, the notes of the GitHub release (scripts/release-notes.mjs) and the page
+// on the website are all made from it. It starts at 0.12.3; the version being released must have an entry
+// (test/changelog.mjs checks).
+//
+//   kind  "action"   the reader has to do something before the extension works as before: icon marked "!"
+//         "feature"  something new worth pointing out: icon marked "新"
+//         "fix"      small corrections: listed in the history only, no mark and no card
+//   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
+//         in the card: "bili" switches the Bilibili badges on.
+export const CHANGELOG = [
+  { version: "0.17.0", date: "2026-12-11", kind: "feature", items: [
+    { text: "B站封面上的检测标记出得更快:先显示字幕开头一段的初步结果(虚线边框的「X% AI…」),整段检测完再更新成最终数字。" },
+  ] },
+  { version: "0.16.0", date: "2026-12-10", kind: "feature", items: [
+    { text: "侧边栏的设置里多了「检测速度」:最近一批标记用了多久,时间花在读取还是检测上。数字只存在本机。" },
+    { text: "打开 B站页面后,一整屏视频的检测标记都能较快出来(之前是前几个)。" },
+  ] },
+  { version: "0.15.2", date: "2026-12-10", kind: "fix", items: [
+    { text: "打开 B站页面后,前几个视频的检测标记出得更快;之后仍按原来的节奏读取。" },
+    { text: "关掉再打开检测后,已经读过字幕的视频不再重新读取。" },
+  ] },
+  { version: "0.15.1", date: "2026-12-10", kind: "fix", items: [
+    { text: "B站首页的推广视频(封面右下角带小火箭)现在也会显示检测标记。" },
+    { text: "B站封面标记出结果更快:检测一个视频时就开始读下一个的字幕。" },
+  ] },
+  { version: "0.15.0", date: "2026-12-10", kind: "fix", items: [
+    { text: "扩展更新后,新功能会列在侧边栏里,工具栏图标上有「新」字提示。" },
+  ] },
+  { version: "0.14.2", date: "2026-12-10", kind: "fix", items: [
+    { text: "后台检测的开关改名为「关掉侧边栏也继续检测」,对知乎和 B站都生效。" },
+  ] },
+  { version: "0.14.1", date: "2026-12-10", kind: "fix", items: [
+    { text: "B站封面上的标记统一写成「X% AI」,和知乎一致。" },
+  ] },
+  { version: "0.14.0", date: "2026-12-09", kind: "feature", items: [
+    { text: "B站视频封面上可以显示字幕的 AI 信号占比(试验,默认关闭)。", action: "bili" },
+    { text: "检测模型换成了新版,对没有标点的视频字幕更准。" },
+    { text: "页面上的句子高亮改为默认关闭,可以用「在网页中高亮」打开。" },
+  ] },
+  { version: "0.13.0", date: "2026-12-05", kind: "feature", items: [
+    { text: "在 B站视频页打开侧边栏,可以检测这个视频的字幕。" },
+  ] },
+  { version: "0.12.5", date: "2026-12-04", kind: "fix", items: [
+    { text: "修复了「在网页中高亮」开关的问题。" },
+  ] },
+  { version: "0.12.4", date: "2026-12-03", kind: "fix", items: [
+    { text: "网站不肯把 PDF 交给扩展时,提示改为先下载再用「打开 PDF」。" },
+  ] },
+  { version: "0.12.3", date: "2026-12-03", kind: "fix", items: [
+    { text: "暂时只检测中文;英文检测等模型改进后再开放。" },
+  ] },
+];
+
+// Versions before this one were never announced in the extension: whoever has no record of what they have seen
+// is shown what came after it.
+export const UNANNOUNCED_SINCE = "0.13.0";
+const MAX_VERSIONS = 3;
+
+export function compareVersions(a, b) {
+  const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0 ? -1 : 1; }
+  return 0;
+}
+
+// What to tell a reader who last saw `seen` (null: no record) and now runs `current`: the entries in between that
+// are worth a card, newest first, at most three versions; `more` counts the older ones left out.
+// `seen` undefined means the record could not be read: say nothing, sooner than say it at every start.
+// Items whose switch this build does not have (the Bilibili badges on Firefox) are left out.
+const NO_BILI = typeof __FIREFOX__ !== "undefined" && __FIREFOX__;
+export function news(seen, current, log = CHANGELOG, noBili = NO_BILI) {
+  if (seen === undefined) return { entries: [], more: 0 };
+  const from = seen ?? UNANNOUNCED_SINCE;
+  const all = log.filter((e) => e.kind !== "fix" && compareVersions(e.version, from) > 0 && compareVersions(e.version, current) <= 0)
+    .map((e) => (noBili ? { ...e, items: e.items.filter((i) => i.action !== "bili") } : e)).filter((e) => e.items.length);
+  return { entries: all.slice(0, MAX_VERSIONS), more: Math.max(0, all.length - MAX_VERSIONS) };
+}
+// The mark on the toolbar icon for those entries.
+export const badgeFor = (entries) => (entries.some((e) => e.kind === "action") ? "!" : entries.length ? "新" : "");
+
+// The notes of one version's GitHub release.
+export function releaseNotes(version, log = CHANGELOG) {
+  const e = log.find((x) => x.version === version);
+  if (!e) throw new Error(`no changelog entry for ${version}`);
+  return e.items.map((i) => `- ${i.text}`).join("\n") + "\n";
+}
+
+// ---- what the reader has seen: one value, kept where the background worker and the pages can both read it ----
+const DB = "zhihuman-notes", STORE = "kv", KEY = "changelog-seen";
+function store(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(DB, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(STORE);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction(STORE, mode), req = fn(tx.objectStore(STORE));
+      tx.oncomplete = () => { db.close(); resolve(req.result); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+// null: nothing recorded. undefined: the record could not be read.
+export const getSeen = () => store("readonly", (s) => s.get(KEY)).then((v) => (typeof v === "string" ? v : null), () => undefined);
+export const setSeen = (version) => store("readwrite", (s) => s.put(version, KEY)).then(() => true, () => false);

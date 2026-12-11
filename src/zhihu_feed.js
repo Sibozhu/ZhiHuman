@@ -119,14 +119,16 @@ function badgeOf(card) {
 }
 
 const SCOPE_NOTE = { full: "检测范围:全文", preview: "检测范围:试读部分(付费内容未展开)", excerpt: "检测范围:只有折叠时显示的摘要,没能读到全文" };
+const HIGHLIGHTS_OFF = "请在侧栏打开「在网页中高亮」。";
 function paint(card, st) {
   const b = badgeOf(card);
   if (!b) return;
   const num = b.querySelector(".zhai-num"), weak = b.querySelector(".zhai-weak"), strong = b.querySelector(".zhai-strong");
   b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? ""; b.dataset.allow = st.allow?.mode ?? "";
-  b.dataset.hl = st.hl ? "on" : ""; b.setAttribute("aria-pressed", st.hl ? "true" : "false");
+  const pressed = highlightsVisible && !!st.hl;
+  b.dataset.hl = pressed ? "on" : ""; b.setAttribute("aria-pressed", String(pressed));
   // How many of the flagged sentences are highlighted in the page right now (fewer while the card is collapsed).
-  const shown = st.hl && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
+  const shown = pressed && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
   b.dataset.hlShown = shown;
   let pctWeak = 0, pctStrong = 0, label = "", tip = "";
   if (st.state === "done") {
@@ -137,7 +139,7 @@ function paint(card, st) {
       + `${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,只看了前 ${st.used} 字(共 ${st.total} 字)` : `,${st.used} 字`}。\n有 AI 信号不等于确定是 AI 写的。`
       + (st.allow ? `\n${st.allow.text}` : "")
       + (shown ? `\n已在页面里高亮 ${shown.replace("/", " / ")} 句。` : "")
-      + (st.hl ? "\n点击:取消这一条的句子高亮。" : "\n展开全文时会高亮有 AI 信号的句子,也可以点这里。");
+      + (!highlightsVisible ? `\n${HIGHLIGHTS_OFF}` : pressed ? "\n点击:取消这一条的句子高亮。" : "\n展开全文时会高亮有 AI 信号的句子,也可以点这里。");
   } else if (st.state === "verified") { label = "已核验"; tip = `${st.allow.text}\n核验名单:${st.allow.link}`; }
   else if (st.state === "queued") { label = "排队"; tip = "等待检测"; }
   else if (st.state === "running") { label = "检测中"; tip = "正在检测"; }
@@ -159,6 +161,7 @@ const states = new Map();  // key -> state; survives the page re-rendering a car
 const cards = new Map();   // key -> Set of card elements currently showing that item
 const waiting = [];        // keys whose text has not been sent yet, nearest-to-view last
 let port = null, enabled = true, idleTip = null, reason = null, hooks = {};
+let highlightsVisible = true;
 
 function setState(key, st) {
   states.set(key, st);
@@ -193,6 +196,7 @@ function connect(openPort) {
   p.onMessage.addListener((m) => {
     if (m.type === "hello" || m.type === "enabled") {
       enabled = m.enabled !== false; idleTip = m.tip ?? null; reason = m.reason ?? null;
+      setHighlightsVisible(m.highlights !== false);
       if (enabled) pump(); else idleAll();
       repaintIdle();
       reportSoon();
@@ -215,7 +219,7 @@ function connect(openPort) {
       const st = states.get(m.key);
       if (st) {
         setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result });
-        if (st.want && m.result.flagged > 0) { const card = [...(cards.get(m.key) ?? [])].find((c) => c.isConnected && isExpanded(c)); if (card) requestMarks(card); }
+        highlightExpanded(m.key, states.get(m.key));
       }
       pump();
     }
@@ -335,12 +339,24 @@ function dropMarks(key) {
   for (const r of m.ranges) for (const name of Object.values(HL)) globalThis.CSS?.highlights?.get(name)?.delete(r);
   marks.delete(key);
 }
+function setHighlightsVisible(visible) {
+  if (highlightsVisible === visible) return;
+  highlightsVisible = visible;
+  if (!visible) for (const key of marks.keys()) dropMarks(key);
+  for (const [key, st] of states) {
+    if (st.state !== "done") continue;
+    if (visible && st.hl) applyMarks(key);
+    setState(key, st);
+    highlightExpanded(key, st);
+  }
+}
+
 // Find the flagged sentences in whatever text the card shows now, in reading order. Returns how many were
 // found. A collapsed card shows only an excerpt, so few or none are found until the reader expands it; the
 // search is repeated whenever the card's text changes. It does not rely on recognising the expanded state.
 function applyMarks(key) {
   const st = states.get(key), before = marks.get(key);
-  if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
+  if (!highlightsVisible || !st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
   const roots = [...(cards.get(key) ?? [])].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
   const indexes = roots.map(textIndex), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
   // Nothing to redo while the same text nodes are still in place. Comparing the text alone is not enough:
@@ -375,7 +391,7 @@ function hint(key, text) {
   }
 }
 function showMarks(key) {
-  const st = states.get(key); if (!st?.hl) return;
+  const st = states.get(key); if (!highlightsVisible || !st?.hl) return;
   if (!globalThis.CSS?.highlights) { setState(key, { ...st, hl: null }); hint(key, "这个浏览器不支持句子高亮"); return; }
   if (!st.flagged.length) { setState(key, { ...st, hl: null }); hint(key, "这一条没有被标记的句子"); return; }
   const n = applyMarks(key);
@@ -389,7 +405,7 @@ function showMarks(key) {
 // it is scored further first.
 function requestMarks(card) {
   const key = card.dataset.zhaiKey, st = states.get(key);
-  if (!st || st.state !== "done" || !port || !enabled) return;
+  if (!highlightsVisible || !st || st.state !== "done" || !port || !enabled) return;
   const full = readCard(card, DETAIL_MAX);
   if (st.flagged && (!full || full.used <= st.used)) { setState(key, { ...st, hl: true, want: false }); showMarks(key); return; }
   if (!full) return;
@@ -397,11 +413,17 @@ function requestMarks(card) {
   try { port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta }); } catch { setState(key, { ...st, hl: null }); }
 }
 
+function highlightExpanded(key, st) {
+  if (!highlightsVisible || !st.want || !st.result.flagged) return;
+  const card = [...(cards.get(key) ?? [])].find((c) => c.isConnected && isExpanded(c));
+  if (card) requestMarks(card);
+}
+
 // The reader expanded a card (阅读全文): show its flagged sentences without a click on the badge. Not when the
 // badge found none, and not after the reader switched this card's highlights off by hand.
 function onExpanded(card) {
   const key = card.dataset.zhaiKey, st = states.get(key);
-  if (!st || st.hl || st.off) return;
+  if (!highlightsVisible || !st || st.hl || st.off) return;
   if (st.state === "done") { if (st.result.flagged > 0) requestMarks(card); }
   // Not scored yet: do it when the result arrives.
   else if (st.state === "idle" || st.state === "queued" || st.state === "running") setState(key, { ...st, want: true });
@@ -415,6 +437,7 @@ function onBadge(card) {
     return;
   }
   if (!st) return;
+  if (!highlightsVisible && st.state === "done") { hint(key, HIGHLIGHTS_OFF); return; }
   if (st.hl) { dropMarks(key); setState(key, { ...st, hl: null, off: true }); return; }
   if (st.state === "queued" || st.state === "running" || st.state === "idle") { hint(key, "检测完成后再点,可以高亮句子"); return; }
   if (st.state !== "done") return;

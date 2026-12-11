@@ -1,3 +1,13 @@
+// src/language.js
+var ENGLISH = typeof __ENGLISH__ !== "undefined" && __ENGLISH__ === true;
+var MIN_HAN = 0.3;
+var ENGLISH_OFF_TEXT = "\u8FD9\u6BB5\u6587\u5B57\u4E3B\u8981\u4E0D\u662F\u4E2D\u6587\u3002\u82F1\u6587\u68C0\u6D4B\u6682\u65F6\u5173\u95ED:\u5F53\u524D\u6A21\u578B\u5728\u82F1\u6587\u4E0A\u8BEF\u62A5\u504F\u9AD8,\u6539\u8FDB\u540E\u4F1A\u91CD\u65B0\u5F00\u653E\u3002";
+function hanShare(text) {
+  const han = (text.match(new RegExp("\\p{Script=Han}", "gu")) ?? []).length;
+  const words = (text.replace(new RegExp("\\p{Script=Han}", "gu"), " ").match(/[\p{L}\p{N}]+/gu) ?? []).length;
+  return han / (han + words || 1);
+}
+
 // src/allowlist.js
 var CONTENT_TYPES = ["zhihu-answer", "zhihu-article", "url"];
 var AUTHOR_TYPES = ["zhihu-author", "site"];
@@ -186,11 +196,25 @@ var allowKey = (key) => {
   const m = /^(answer|article):(\d+)$/.exec(key);
   return m ? `zhihu-${m[1]}:${m[2]}` : null;
 };
-function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, onStats, bilingual, disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity }) {
+function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002", disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity, onTiming, staged = false, restDelayMs = 150 }) {
   const ports = /* @__PURE__ */ new Set();
   const queue = [];
   const cache = /* @__PURE__ */ new Map();
-  let current = null, seq2 = 0;
+  let current = null, seq2 = 0, loads = 0;
+  const rest = [];
+  let lastFirst = -Infinity, restTimer = null;
+  const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
+  const recall = (key) => {
+    const e = known?.get(key);
+    return e && Date.now() - e.at < (e.status ? remember.statusTtlMs : remember.ttlMs) ? e : null;
+  };
+  function keep(key, entry) {
+    if (!known) return;
+    known.delete(key);
+    known.set(key, { ...entry, at: Date.now() });
+    while (known.size > remember.max) known.delete(known.keys().next().value);
+    remember.save(Object.fromEntries(known));
+  }
   function summarise(results2) {
     const tot = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0, strong: 0 };
     let tokens = 0, pAiSum = 0;
@@ -214,7 +238,8 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
     });
     return out;
   }
-  const hello = () => ({ enabled: isEnabled(), tip: disabledTip?.() ?? null, reason: disabledReason?.() ?? null });
+  const settings = (enabled = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) => ({ enabled, tip, reason, highlights: highlightsOn?.() !== false });
+  const halfDone = (is) => [current, ...rest].find((j) => j && j.results?.[0] && (j !== current || j.from > 0) && !j.detail && is(j)) ?? null;
   const send = (port, m) => {
     try {
       port.postMessage(m);
@@ -222,62 +247,129 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
     }
   };
   async function next() {
-    if (current || !queue.length) return;
+    if (current || !(queue.length || rest.length)) return;
     if (!isEnabled()) {
       for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key });
-      return;
+      if (!rest.length) return;
     }
     onActivity?.();
-    const item = queue.shift();
-    if (!ports.has(item.port)) return next();
-    current = { ...item, id: `feed:${++seq2}`, results: [] };
+    const second = !queue.length;
+    if (second) {
+      const wait = lastFirst + restDelayMs - performance.now();
+      if (wait > 0) {
+        clearTimeout(restTimer);
+        restTimer = setTimeout(next, wait);
+        return;
+      }
+    }
+    const item = second ? rest.shift() : queue.shift();
+    if (!second && !ports.has(item.port)) return next();
+    const split = staged && !item.detail && item.chunks.length > 1;
+    current = second ? { ...item, id: `${jobPrefix}${++seq2}`, from: item.to, to: item.to + 1 } : { ...item, id: `${jobPrefix}${++seq2}`, results: [], startedAt: performance.now(), chunkMs: [], from: 0, to: split ? 1 : item.chunks.length };
+    const mine = current;
     try {
       await ensureWorker();
+      if (!second) mine.loadedAt = performance.now();
     } catch (e) {
-      send(item.port, { type: "error", key: item.key, message: `\u6A21\u578B\u52A0\u8F7D\u5931\u8D25:${e.message}` });
-      current = null;
+      if (current === mine) {
+        current = null;
+        send(item.port, second ? { type: "partial-final", key: item.key } : { type: "error", key: item.key, message: `\u6A21\u578B\u52A0\u8F7D\u5931\u8D25:${e.message}` });
+      }
       return next();
     }
-    if (!current) return;
-    send(item.port, { type: "running", key: item.key });
-    postToWorker({ type: "score", job: current.id, chunks: current.chunks });
+    if (current !== mine) return;
+    if (!second) send(item.port, { type: "running", key: item.key });
+    postToWorker({ type: "score", job: current.id, chunks: current.chunks.slice(current.from, current.to), textType: current.textType });
   }
   function onWorkerMessage2(m) {
-    if (typeof m.job !== "string" || !m.job.startsWith("feed:")) return false;
+    if (typeof m.job !== "string" || !m.job.startsWith(jobPrefix)) return false;
     if (!current || m.job !== current.id) return true;
-    if (m.type === "chunk") current.results[m.index] = m.result;
-    else {
+    if (m.type === "chunk") {
+      current.results[current.from + m.index] = m.result;
+      current.chunkMs[current.from + m.index] = Number(m.ms) || 0;
+    } else {
       const c = current;
       current = null;
-      if (m.type === "done") {
+      if (m.type === "done" && c.to < c.chunks.length && c.from > 0) rest.unshift(c);
+      else if (m.type === "done" && c.to < c.chunks.length) {
+        lastFirst = performance.now();
+        if (c.results[0]) {
+          send(c.port, { type: "result", key: c.key, partial: true, result: summarise([c.results[0]]) });
+          rest.push({ ...c, partAt: performance.now() });
+        } else send(c.port, { type: "error", key: c.key, message: "\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u7ED3\u679C" });
+      } else if (m.type === "done") {
         const entry = { result: summarise(c.results.filter(Boolean)), flagged: flaggedOf(c.chunks, c.results) };
         cache.set(c.cacheKey, entry);
+        keep(c.key, { result: entry.result, used: c.used });
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
         send(c.port, c.detail ? { type: "detail", key: c.key, ...entry } : { type: "result", key: c.key, result: entry.result });
-      } else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
+        try {
+          const done = performance.now(), ms = (x) => Math.max(0, Math.round(x));
+          if (!c.quiet) onTiming?.({
+            at: Date.now(),
+            load: c.load,
+            chars: c.used,
+            chunks: c.chunks.length,
+            tokens: c.results.reduce((n, r) => n + (r?.tokens ?? 0), 0),
+            waitMs: ms(c.startedAt - c.queuedAt),
+            loadMs: ms((c.loadedAt ?? c.startedAt) - c.startedAt),
+            inferMs: ms(c.chunkMs.reduce((a, b) => a + (b || 0), 0)),
+            chunkMs: c.chunkMs.map(ms),
+            totalMs: ms(done - c.queuedAt),
+            ...c.partAt ? { partMs: ms(c.partAt - c.queuedAt) } : {},
+            page: c.timing ?? null
+          });
+        } catch {
+        }
+      } else if (c.from > 0) send(c.port, { type: "partial-final", key: c.key });
+      else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
       next();
     }
     return true;
   }
   function onWorkerReset() {
     if (current) {
-      send(current.port, { type: "error", key: current.key, message: "\u63A8\u7406\u7EBF\u7A0B\u5DF2\u91CD\u7F6E" });
+      if (current.from > 0 && !current.again) rest.unshift({ ...current, to: current.from, again: true });
+      else if (current.from > 0) send(current.port, { type: "partial-final", key: current.key });
+      else send(current.port, { type: "error", key: current.key, message: "\u63A8\u7406\u7EBF\u7A0B\u5DF2\u91CD\u7F6E" });
       current = null;
     }
     next();
   }
   function setEnabled(on = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) {
-    for (const p of ports) send(p, { type: "enabled", enabled: on, tip, reason });
+    const message = { type: "enabled", ...settings(on, tip, reason) };
+    for (const p of ports) send(p, message);
     if (!on) queue.length = 0;
-    else next();
+    next();
   }
   function attachPort(port) {
-    if (port.name !== "zhihu-feed") return;
+    if (port.name !== name) return;
     ports.add(port);
-    send(port, { type: "hello", ...hello() });
+    gate?.attach(port);
+    const load = ++loads, quiet = port.sender?.tab?.incognito === true;
+    send(port, { type: "hello", ...settings(), ...gate?.hello() });
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) {
         onStats?.(port.sender?.tab?.id, m.stats);
+        return;
+      }
+      if (gate?.message(port, m)) return;
+      if (m?.type === "peek" && Array.isArray(m.keys)) {
+        if (!isEnabled()) {
+          for (const key of m.keys) send(port, { type: "hold", key });
+          return;
+        }
+        for (const key of m.keys.map(String)) {
+          const e = recall(key), half = e ? null : halfDone((j) => j.key === key);
+          if (half) {
+            half.port = port;
+            send(port, { type: "result", key, partial: true, result: summarise([half.results[0]]) });
+          } else send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
+        }
+        return;
+      }
+      if (m?.type === "note" && typeof m.key === "string" && typeof m.status === "string") {
+        keep(m.key, { status: m.status.slice(0, 20), ...typeof m.label === "string" ? { label: m.label.slice(0, 20) } : {}, ...typeof m.tip === "string" ? { tip: m.tip.slice(0, 300) } : {} });
         return;
       }
       if (m?.type !== "score" && m?.type !== "detail" || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
@@ -287,7 +379,7 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
         return;
       }
       const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
-      const hit = allowlist2?.()?.match({ key: allowKey(m.key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null });
+      const hit = allowlist2?.()?.match(allowQuery(m.key, meta));
       if (hit) send(port, { type: "allow", key: m.key, mode: hit.mode, text: describeMatch(hit), link: allowLink?.(hit.entry.id) ?? "" });
       if (hit?.mode === "verified") return;
       const paragraphs = m.paragraphs.map(String);
@@ -304,9 +396,8 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
         return;
       }
       if (!bilingual) {
-        const joined = chunks.join(""), han = (joined.match(new RegExp("\\p{Script=Han}", "gu")) ?? []).length, letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
-        if (han / letters < 0.1) {
-          send(port, { type: "skip", key: m.key, label: "\u975E\u4E2D\u6587", tip: "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002" });
+        if (hanShare(chunks.join("")) < minHan) {
+          send(port, { type: "skip", key: m.key, label: "\u975E\u4E2D\u6587", tip: nonChineseTip });
           return;
         }
       }
@@ -314,25 +405,36 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
         send(port, { type: "error", key: m.key, message: "\u6CA1\u6709\u53EF\u68C0\u6D4B\u7684\u6587\u5B57" });
         return;
       }
-      if (detail) queue.unshift({ port, key: m.key, chunks, cacheKey, detail });
-      else queue.push({ port, key: m.key, chunks, cacheKey });
+      const same = detail ? null : [current, ...rest].find((j) => j && j.cacheKey === cacheKey && !j.detail);
+      if (same) {
+        same.port = port;
+        const part = !!same.results?.[0] && (same !== current || same.from > 0);
+        send(port, part ? { type: "result", key: m.key, partial: true, result: summarise([same.results[0]]) } : { type: "running", key: m.key });
+        return;
+      }
+      const num = (x) => Number.isFinite(x) && x >= 0 && x < 36e5 ? Math.round(x) : null;
+      const timing = m.timing && typeof m.timing === "object" ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
+      const job2 = { port, key: m.key, chunks, cacheKey, used: chunks.join("").length, textType: typeof m.textType === "string" ? m.textType : void 0, queuedAt: performance.now(), timing, load, quiet };
+      if (detail) queue.unshift({ ...job2, detail });
+      else queue.push(job2);
       next();
     });
     port.onDisconnect.addListener(() => {
       ports.delete(port);
+      gate?.disconnect(port);
       onStats?.(port.sender?.tab?.id, null);
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].port === port) queue.splice(i, 1);
     });
   }
   const extension = globalThis.chrome;
   extension?.runtime?.onConnect?.addListener(attachPort);
-  extension?.tabs?.query({ url: "https://www.zhihu.com/*" }).then((tabs) => {
-    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: "zhihu-feed-panel-ready" }).catch(() => {
+  extension?.tabs?.query({ url: tabsUrl }).then((tabs) => {
+    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: `${name}-panel-ready` }).catch(() => {
     });
   }).catch(() => {
   });
   return { attachPort, onWorkerMessage: onWorkerMessage2, onWorkerReset, setEnabled, get pending() {
-    return queue.length + (current ? 1 : 0);
+    return queue.length + rest.length + (current ? 1 : 0);
   }, get ports() {
     return ports.size;
   } };
@@ -362,7 +464,8 @@ var feed = initFeed({
   isEnabled: () => Boolean(thresholds),
   disabledTip: () => thresholds ? null : "\u70B9\u300C\u4EBA\u4E4E\u300D\u51C6\u5907\u68C0\u6D4B\u6A21\u578B",
   disabledReason: () => thresholds ? null : "model",
-  bilingual: true,
+  bilingual: ENGLISH,
+  ...ENGLISH ? {} : { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT },
   ensureWorker: async () => {
     if (!thresholds) throw new Error("\u8BF7\u5148\u51C6\u5907\u68C0\u6D4B\u6A21\u578B");
   },
@@ -463,6 +566,10 @@ form.addEventListener("submit", (event) => {
   results.replaceChildren();
   if (count < MIN_TEXT_CHARS) {
     scoreStatus.textContent = shortTextMessage(count);
+    return;
+  }
+  if (!ENGLISH && hanShare(text) < MIN_HAN) {
+    scoreStatus.textContent = ENGLISH_OFF_TEXT;
     return;
   }
   if (!thresholds) {

@@ -1,0 +1,20 @@
+/* Badges on Bilibili video covers and beside a video's title (bilibili_feed.js). */
+.zhb-host { position: relative; }
+.zhb-badge {
+  --zhb-fg: #5b6270; --zhb-bg: rgba(255, 255, 255, .92); --zhb-bd: rgba(0, 0, 0, .12);
+  display: inline-flex; align-items: center; box-sizing: border-box; height: 20px; padding: 0 7px;
+  border: 1px solid var(--zhb-bd); border-radius: 10px; background: var(--zhb-bg); color: var(--zhb-fg);
+  font: 600 11px/1 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; font-variant-numeric: tabular-nums;
+  white-space: nowrap; user-select: none; cursor: default; pointer-events: auto;
+}
+.zhb-host > .zhb-badge { position: absolute; left: 6px; top: 6px; z-index: 5; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.zhb-badge[data-kind="title"] { margin: 4px 0 0; vertical-align: middle; }
+.zhb-badge[data-state="idle"], .zhb-badge[data-state="queued"], .zhb-badge[data-state="hold"], .zhb-badge[data-state="skip"] { opacity: .75; }
+.zhb-badge[data-state="idle"] { opacity: .5; }
+.zhb-badge[data-state="reading"], .zhb-badge[data-state="scoring"], .zhb-badge[data-state="running"] { --zhb-fg: #1d4f9c; }
+.zhb-badge[data-state="paused"], .zhb-badge[data-state="error"] { --zhb-fg: #8a5200; --zhb-bg: #fff6e2; --zhb-bd: #ecc98a; cursor: pointer; }
+.zhb-badge[data-state="partial"] { opacity: .8; border-style: dashed; }
+.zhb-badge[data-level="ai"] { --zhb-fg: #b3261e; --zhb-bg: #fdeceb; --zhb-bd: #e9a59f; }
+.zhb-badge[data-level="some"] { --zhb-fg: #8a5200; --zhb-bg: #fff6e2; --zhb-bd: #ecc98a; }
+.zhb-badge[data-level="clear"] { --zhb-fg: #2f6f3e; }
+.zhb-badge[data-state="verified"] { --zhb-fg: #2f6f3e; --zhb-bg: #ecf7ef; --zhb-bd: #a9d3b4; }

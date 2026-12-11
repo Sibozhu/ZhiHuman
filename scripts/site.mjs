@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildIndex, loadEntries, validateAll } from "./allowlist.mjs";
 import { CONTENT_TYPES, REASON_LABEL, TYPE_LABEL } from "../src/allowlist.js";
+import { CHANGELOG } from "../src/changelog.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
@@ -60,7 +61,7 @@ ${body}
 <footer class="bottom">
   <div class="wrap">
     <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
-    <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}${ext(`${GH}/releases`, "版本记录")}${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
+    <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}<a href="${up}changelog/">更新记录</a>${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
     <p class="fine">项目网站没有访问统计。</p>
   </div>
 </footer>
@@ -180,15 +181,16 @@ function chromeGuide() {
     <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中文字，或把文字粘贴到侧边栏。</li>
   </ol>
 
+  <p><strong>英文检测暂时关闭。</strong>当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。英文的讨论页和论文会提示这一点，中文的照常检测。</p>
   <h2>讨论页</h2>
   <p>在 OpenReview 的论文页点<strong>检测当前页面</strong>，投稿正文、每份 review、每条回复会分开检测并各自汇总。不足 200 字的发言不检测。</p>
 
   <h2>PDF 和论文</h2>
-  <p>在 Chrome 里打开 PDF（比如 arXiv 论文），点工具栏的人乎图标，再点<strong>检测当前页面</strong>。侧边栏读取整个 PDF（最多前 80 页），略过页眉页脚、公式、表格和参考文献后检测，结果只显示在侧边栏。电脑上的 PDF 可以点<strong>打开 PDF</strong>或拖进侧边栏。arXiv 的 HTML 全文按网页检测，可以在网页里高亮。</p>
+  <p>在 Chrome 里打开 PDF（比如 arXiv 论文），点工具栏的人乎图标，再点<strong>检测当前页面</strong>。侧边栏读取整个 PDF（最多前 80 页），略过页眉页脚、公式、表格和参考文献后检测，结果只显示在侧边栏。网页里嵌入的 PDF 预览也能检测。电脑上的 PDF 可以点<strong>打开 PDF</strong>或拖进侧边栏。arXiv 的 HTML 全文按网页检测，可以在网页里高亮。</p>
 
   <h2>在知乎浏览</h2>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>侧边栏关闭时也检测</strong>。</p>
-  <p>点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。已经展开的回答，点它的检测标记来高亮；再点一次标记取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
+  <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
   <p>少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
 
   <h2 id="manual-install">手动安装 ZIP</h2>
@@ -221,7 +223,7 @@ function firefoxGuide() {
   <ol>
     <li>安装后会打开一个引导页，点<strong>打开侧边栏并下载</strong>。也可以点工具栏里的<strong>人乎</strong>图标，在侧边栏里点<strong>下载模型</strong>。首次下载约 653 MB。</li>
     <li>准备好后，点工具栏图标可以检测当前页面、选区或粘贴文字。</li>
-    <li>刷知乎时，回答旁会自动出现检测标记。展开一条回答，或点它的标记，会高亮其中有 AI 信号的句子。</li>
+    <li>刷知乎时，回答旁会自动出现检测标记。在侧栏开启<strong>在网页中高亮</strong>后，展开一条回答或点它的标记即可高亮其中有 AI 信号的句子。</li>
   </ol>
 
   <h2>与 Chrome 版的差别</h2>
@@ -430,6 +432,21 @@ function notFound() {
 }
 
 // The policy text lives in site/privacy.html; the Chrome Web Store listing links to /privacy/.
+function changelogPage() {
+  return page({
+    path: "changelog/", title: "更新记录 · 人乎（ZhiHuman）",
+    description: "人乎（ZhiHuman）每个版本改了什么。",
+    body: `
+<section class="wrap page-head guide-head">
+  <h1>更新记录</h1>
+  <p class="lead">0.12.3 以来每个版本改了什么。更早的版本和安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
+</section>
+<section class="wrap prose guide-body">
+${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>${esc(e.date)}</small></h2>
+  <ul>${e.items.map((i) => `<li>${esc(i.text)}</li>`).join("")}</ul>`).join("\n")}
+</section>`,
+  });
+}
 function privacyPage() {
   return page({
     path: "privacy/", title: "隐私政策 · 人乎（ZhiHuman）",
@@ -451,7 +468,7 @@ export function buildSite(out) {
   const index = buildIndex(items);
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "privacy", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh"]) mkdirSync(join(out, d), { recursive: true });
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
   writeFileSync(join(out, "install/firefox/index.html"), firefoxGuide());
@@ -460,6 +477,7 @@ export function buildSite(out) {
   writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
   writeFileSync(join(out, "submit", "index.html"), submitPage());
   writeFileSync(join(out, "privacy", "index.html"), privacyPage());
+  writeFileSync(join(out, "changelog", "index.html"), changelogPage());
   writeFileSync(join(out, "404.html"), notFound());
   writeFileSync(join(out, "allowlist.json"), JSON.stringify(index));
   copyFileSync(join(ROOT, "allowlist", "schema.json"), join(out, "allowlist", "schema.json"));

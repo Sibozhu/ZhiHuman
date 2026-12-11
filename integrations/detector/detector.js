@@ -1,3 +1,4 @@
+import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "../../src/language.js";
 import { createMatcher } from "../../src/allowlist.js";
 import { makeChunks } from "../../src/chunk.js";
 import { initFeed } from "../../src/feed.js";
@@ -18,7 +19,7 @@ const feed = initFeed({
   isEnabled: () => Boolean(thresholds),
   disabledTip: () => thresholds ? null : "点「人乎」准备检测模型",
   disabledReason: () => thresholds ? null : "model",
-  bilingual: true,
+  bilingual: ENGLISH, ...(ENGLISH ? {} : { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT }),
   ensureWorker: async () => { if (!thresholds) throw new Error("请先准备检测模型"); },
   postToWorker: (message) => worker.postMessage(message),
   chunkStats: (result) => summarizeChunk(result, thresholds.token, thresholds.strong),
@@ -119,6 +120,7 @@ form.addEventListener("submit", (event) => {
   const count = countTextChars(text);
   results.replaceChildren();
   if (count < MIN_TEXT_CHARS) { scoreStatus.textContent = shortTextMessage(count); return; }
+  if (!ENGLISH && hanShare(text) < MIN_HAN) { scoreStatus.textContent = ENGLISH_OFF_TEXT; return; }
   if (!thresholds) { scoreStatus.textContent = "请先准备模型。"; return; }
   const chunks = makeChunks(text.split(/\n+/), 800);
   check.disabled = true;

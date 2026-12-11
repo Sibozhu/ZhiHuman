@@ -28,6 +28,7 @@
 <ul>
 <li><strong>文字。</strong> 用户可以选择检测网页正文、选中文字或粘贴的文本。访问知乎时，内容脚本会在回答卡片接近可视区域时读取页面已经加载的正文，用于检查字数和准备检测。启用知乎卡片检测并准备好模型后，扩展为这些回答逐条推理。自 v0.10.0 起，推理在扩展的后台页面里进行，侧边栏关闭时也会继续；关闭「侧边栏关闭时也检测」后，只在侧边栏打开时推理。</li>
 <li><strong>PDF。</strong> 用户检测 Chrome 中打开的 PDF 时，扩展在该标签页里向 PDF 所在的网站再请求一次这个文件（与浏览器打开它时的请求相同），或在无法读取标签页时从侧边栏直接下载它。用户也可以在侧边栏选择本机的 PDF 文件。文件只在侧边栏内解析成文字后检测，不会发往其他地方。</li>
+<li><strong>B站视频字幕。</strong> 用户检测 B站视频页时，扩展在该标签页里以页面自身的身份向 B站请求这个视频的信息和字幕列表，再下载其中一条中文字幕（与播放器打开字幕时的请求相同）。这些请求带有用户在 B站的登录状态，因为 B站只向登录用户提供字幕。字幕只在侧边栏内检测，不会发往其他地方。用户在侧边栏点击某段结果时，扩展让该页面的视频跳到对应时间。</li>
 <li><strong>页面信息。</strong> 扩展读取检测涉及的网页网址、标题及相应标签页的信息。它们用于关联检测结果、在同一侧边栏会话中复用结果，以及在网页中定位和高亮句子。用户可以开启「切换页面时自动检测」并授权访问网页，扩展随活动页面执行这些功能。</li>
 </ul>
 <h2>保存方式和用户控制</h2>
@@ -52,7 +53,7 @@
 <footer class="bottom">
   <div class="wrap">
     <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
-    <p class="links"><a href="../privacy/">隐私政策</a><a href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">源码</a><a href="https://github.com/Sibozhu/ZhiHuman/releases" target="_blank" rel="noopener">版本记录</a><a href="https://github.com/Sibozhu/ZhiHuman/issues" target="_blank" rel="noopener">问题反馈</a><a href="https://github.com/Sibozhu/ZhiHuman/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可证</a></p>
+    <p class="links"><a href="../privacy/">隐私政策</a><a href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">源码</a><a href="../changelog/">更新记录</a><a href="https://github.com/Sibozhu/ZhiHuman/issues" target="_blank" rel="noopener">问题反馈</a><a href="https://github.com/Sibozhu/ZhiHuman/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可证</a></p>
     <p class="fine">项目网站没有访问统计。</p>
   </div>
 </footer>
