@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { buildIndex, loadEntries, validateAll } from "./allowlist.mjs";
 import { CONTENT_TYPES, REASON_LABEL, TYPE_LABEL } from "../src/allowlist.js";
 import { CHANGELOG } from "../src/changelog.js";
+import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
@@ -36,8 +37,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
 const arrow = '<span class="arrow" aria-hidden="true">→</span>';
 
-const NAV = [["", "首页"], ["#other-installs", "安装"], ["allowlist/", "白名单"], ["submit/", "申请加入白名单"]];
-function page({ path, title, description, body, scripts = "", up = "../".repeat(path.split("/").filter(Boolean).length) || "./" }) {
+const NAV = [["", "首页"], ["#other-installs", "安装"], ["#platforms", "已适配平台"], ["roadmap/", "路线图"], ["allowlist/", "白名单"], ["submit/", "申请加入白名单"]];
+function page({ path, title, description, body, scripts = "", progress = false, up = "../".repeat(path.split("/").filter(Boolean).length) || "./" }) {
   const nav = NAV.map(([p, label]) => `<a href="${up}${p}"${p === path ? ' aria-current="page"' : ""}>${label}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
@@ -51,7 +52,7 @@ function page({ path, title, description, body, scripts = "", up = "../".repeat(
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${up}assets/site.css">
 </head>
-<body>
+<body${progress ? ' class="progress-pages"' : ""}>
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
@@ -78,61 +79,108 @@ function chromeStoreButton() {
   return ext(CHROME_STORE, `从 Chrome 商店安装 ${arrow}`, "btn primary");
 }
 
+const progressScript = (base = "") => `<script src="${base}assets/progress.js" defer></script>`;
+
+function platformCards() {
+  return roadmap.platforms.map(({ image, width, height, zh }) => `
+    <article class="platform-card">
+      <a class="platform-shot" href="assets/${esc(image)}" aria-label="放大${esc(zh.name)}示例图" data-shot>
+        <img src="assets/${esc(image)}" width="${width}" height="${height}" alt="${esc(zh.alt)}" loading="lazy">
+        <span aria-hidden="true">放大</span>
+      </a>
+      <div class="platform-copy">
+        <h3>${esc(zh.name)}</h3>
+        <p>${esc(zh.scope)}</p>
+        ${ext(`${GH}/blob/main/README.md#${encodeURIComponent(zh.guide)}`, "使用说明 ↗")}
+      </div>
+    </article>`).join("");
+}
+
+function progressRow({ type, status, track = "platform", title, detail, link }) {
+  return `<li class="progress-row" data-track="${track}">
+    <span class="progress-status" data-status="${type}">${status}</span>
+    <div><h3>${esc(title)}</h3><p>${esc(detail)}</p></div>
+    <div class="progress-link">${link}</div>
+  </li>`;
+}
+
+function progressBoard(full = false) {
+  const updates = roadmap.updates.map((update) => {
+    const link = updateLink(update, GH);
+    return progressRow({
+      type: update.kind,
+      status: update.kind === "release" ? "已发布" : "已提 PR",
+      ...update.zh,
+      link: ext(link.href, esc(link.label) + " ↗"),
+    });
+  });
+  const tasks = full ? roadmap.tasks.map((task) => progressRow({
+    type: "task", status: "待认领", title: task.name, detail: task.scope,
+    link: ext(`${GH}/issues/${task.issue}`, `Issue #${task.issue} ↗`),
+  })) : [progressRow({
+    type: "task", status: "待认领", title: roadmap.tasks.map((task) => task.name).join("、"),
+    detail: "从公开单篇开始，欢迎认领或提供页面样本。",
+    link: '<a href="roadmap/#recent-tasks">查看任务 →</a>',
+  })];
+  const languages = progressRow({
+    type: "study", track: "language", status: "待评测", title: "英文误报评测",
+    detail: "英文检测暂时关闭，欢迎提供有公开出处的样本。",
+    link: `<a href="${full ? "" : "roadmap/"}#languages">语种计划 →</a>`,
+  });
+  return `<div class="progress-board" data-progress-board>
+    <div class="progress-board-head">
+      <span>平台与语种</span>
+      <div role="group" aria-label="筛选进展" data-filters hidden>
+        <button type="button" data-filter="all" aria-pressed="true">全部</button>
+        <button type="button" data-filter="platform" aria-pressed="false">平台</button>
+        <button type="button" data-filter="language" aria-pressed="false">语种</button>
+      </div>
+    </div>
+    <ul class="progress-rows">${[...updates, ...tasks, languages].join("\n")}</ul>
+  </div>`;
+}
+
 function home() {
   return page({
     path: "", title: "人乎（ZhiHuman） · 在本机查看 AI 写作信号",
-    description: "人乎在本机查看 AI 写作信号。可使用 Chrome 扩展、Firefox 版、油猴脚本、DeepSeek Harness Web 插件或 macOS 桌面版。",
+    description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣电影。",
+    progress: true, scripts: progressScript(),
     body: `
-<section class="wrap install-overview" id="other-installs" aria-label="安装方式">
+<section class="wrap home-hero" id="other-installs" aria-label="安装方式">
   <h1>在本机查看 AI 写作信号</h1>
   <p class="lead">模型在你的电脑上运行，文字留在本机。</p>
-  <div class="install-grid">
-    <article class="install-card">
-      <h2>Chrome 扩展 <span class="channel-version">v${esc(version)}</span></h2>
-      <p>检测网页、选区、知乎回答和豆瓣电影评论。</p>
-      <div class="install-actions">${chromeStoreButton()}</div>
-      <a class="install-secondary" href="install/chrome/">Chrome 安装与使用指南</a>
-    </article>
-    <article class="install-card">
-      <h2>Firefox <span class="channel-version">v${esc(version)}</span></h2>
-      <p>检测网页、选区、知乎回答和豆瓣电影评论。需临时载入。</p>
-      <div class="install-actions"><a class="btn" href="install/firefox/">查看 Firefox 安装步骤 ${arrow}</a></div>
-      <a class="install-secondary" href="${esc(FIREFOX_ZIP)}">下载 Firefox 安装包</a>
-    </article>
-    <article class="install-card">
-      <h2>油猴 <span class="channel-name">Tampermonkey</span></h2>
-      <p>已有油猴，刷知乎时逐条标记回答。</p>
-      <div class="install-actions"><a class="btn" href="install/tampermonkey/">查看脚本导入步骤 ${arrow}</a></div>
-      <a class="install-secondary" href="${SCRIPT_FILE}" download>下载脚本文件</a>
-    </article>
-    <article class="install-card">
-      <h2>DSH Web</h2>
-      <p>在 DSH 面板检测粘贴文字。</p>
-      <div class="install-actions"><a class="btn" href="install/dsh/">查看 DSH 安装命令 ${arrow}</a></div>
-      <a class="install-secondary" href="${DSH_FILE}" download>下载 DSH 安装包</a>
-    </article>
-    <article class="install-card wide">
-      <h2>macOS 桌面版 <span class="channel-version">v${esc(desktopVersion)}</span></h2>
-      <p>菜单栏里的小组件，不限于浏览器。在任何应用里检测选中的文字，或框选屏幕上的文字。安装后需要按步骤放行和授权。</p>
-      <div class="install-actions"><a class="btn" href="install/macos/">查看 macOS 安装与授权步骤 ${arrow}</a></div>
-      <a class="install-secondary" href="install/macos/#download">下载安装包（Apple 芯片 / Intel）</a>
-    </article>
+  <div class="home-actions">
+    ${chromeStoreButton()}
+    ${ext(`${GH}/releases/tag/v${version}`, `v${esc(version)}`, "channel-version")}
+    <a href="install/chrome/">Chrome 使用指南</a>
+    <a href="install/chrome/#manual-install">手动安装 ZIP</a>
   </div>
-  <p class="fine install-note">首次准备模型需下载约 653 MB。</p>
+  <nav class="channel-strip" aria-label="其他安装方式">
+    <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
+    <a href="install/tampermonkey/"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
+    <a href="install/dsh/"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
+    <a href="install/macos/"><strong>macOS 桌面版 ${arrow}</strong><span>检测选区和屏幕文字</span></a>
+  </nav>
+  <p class="home-note">首次使用需下载约 653 MB 的模型。</p>
 </section>
 
-<section class="wrap section">
-  <div class="section-head">
-    <h2>在知乎逐条查看回答标记</h2>
-    <p class="lead">列表页的标记在标题右侧，问题页的标记在回答的作者信息下方。滚动时会检测新加载的回答。</p>
+<section class="wrap progress-section" id="platforms">
+  <div class="progress-heading">
+    <h2>已适配的平台</h2>
+    <p class="home-note">演示页面与示例分数 · 点击可放大</p>
   </div>
-  <figure class="frame">
-    <img class="demo" src="assets/zhihu-hero.jpg" width="1600" height="1000" alt="注意力很贵，不如留给人写的文字。人乎在知乎列表的每个标题旁显示 AI 写作信号的标记，并在回答正文里逐句高亮" loading="lazy">
-    <figcaption>图中的界面和回答是演示样例。<a href="assets/zhihu-question.png">查看 Chrome 扩展的实测截图</a></figcaption>
-  </figure>
+  <div class="platform-grid">${platformCards()}</div>
 </section>
 
-<section class="wrap section split">
+<section class="wrap progress-section" id="progress">
+  <div class="progress-heading">
+    <h2>适配进展</h2>
+    <a href="roadmap/">查看完整路线图 →</a>
+  </div>
+  ${progressBoard()}
+</section>
+
+<section class="wrap progress-section split">
   <div>
     <h2>怎么读检测结果</h2>
     <p>卡片上的百分比表示有 AI 写作信号的句子占已检测文字的比例。少于 200 字会显示「字数不足」。检测可能误报或漏报，结果仅供阅读参考。</p>
@@ -142,6 +190,60 @@ function home() {
     <p>有写作记录等可核对的证据时，可以<a href="submit/">申请加入白名单</a>。审核通过的内容会标为「已核验」。</p>
     <a href="allowlist/">查看白名单</a>
   </div>
+</section>
+<dialog class="shot-dialog" aria-label="扩展演示截图">
+  <form method="dialog"><button>关闭</button></form>
+  <img alt="">
+</dialog>`,
+  });
+}
+
+function roadmapPage() {
+  return page({
+    path: "roadmap/", title: "适配路线图 · 人乎（ZhiHuman）",
+    description: "查看人乎的平台与语种适配进展，认领掘金、CSDN、聚宽的适配任务。",
+    progress: true, scripts: progressScript("../"),
+    body: `
+<section class="wrap page-head roadmap-head">
+  <h1>适配路线图</h1>
+  <p class="lead">查看平台与语种进展。欢迎提供公开样本、认领任务或提交 PR。</p>
+  <nav class="roadmap-links" aria-label="路线图目录">
+    <a href="#recent-tasks">近期可认领</a>
+    <a href="#candidates">候选平台</a>
+    <a href="#languages">语种计划</a>
+    <a href="../#platforms">已适配平台</a>
+  </nav>
+</section>
+<section class="wrap progress-section roadmap-board">
+  <div class="progress-heading"><h2>公开进度</h2></div>
+  ${progressBoard(true)}
+</section>
+<section class="wrap progress-section" id="recent-tasks">
+  <div class="progress-heading"><h2>近期可认领</h2></div>
+  <div class="platform-grid">${roadmap.tasks.map((task) => `
+    <article class="platform-card platform-copy">
+      <h3>${esc(task.name)}</h3>
+      <p>${esc(task.scope)}</p>
+      ${ext(`${GH}/issues/${task.issue}`, `查看任务 #${task.issue} ↗`)}
+    </article>`).join("")}
+  </div>
+</section>
+<section class="wrap progress-section" id="candidates">
+  <div class="progress-heading">
+    <h2>候选平台</h2>
+    ${ext(recommendLink(GH), "推荐或认领候选平台 ↗")}
+  </div>
+  <dl class="candidate-list">${roadmap.candidates.map(({ name, scope }) => `
+    <div><dt>${esc(name)}</dt><dd>${esc(scope)}</dd></div>`).join("")}
+  </dl>
+</section>
+<section class="wrap progress-section" id="languages">
+  <div class="progress-heading"><h2>语种计划</h2></div>
+  <p>当前提供中文检测。英文检测暂时关闭，欢迎提供有公开来源的英文文章，帮助评估误报。也可以提交其他语种的公开样本，标明语种和文体。</p>
+  <nav class="roadmap-links" aria-label="提供语种样本">
+    ${ext(`${GH}/issues/${roadmap.englishIssue}`, "提供英文评测样本 ↗")}
+    ${ext(sampleLink(GH), "提供其他语种样本 ↗")}
+  </nav>
 </section>`,
   });
 }
@@ -628,8 +730,9 @@ export function buildSite(out) {
   const index = buildIndex(items);
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "roadmap", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
   writeFileSync(join(out, "index.html"), home());
+  writeFileSync(join(out, "roadmap/index.html"), roadmapPage());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
   writeFileSync(join(out, "install/firefox/index.html"), firefoxGuide());
   writeFileSync(join(out, "install/tampermonkey/index.html"), tampermonkeyGuide());
@@ -645,10 +748,12 @@ export function buildSite(out) {
   copyFileSync(join(ROOT, "site", "site.css"), join(out, "assets", "site.css"));
   copyFileSync(join(ROOT, "site", "allowlist.js"), join(out, "assets", "allowlist.js"));
   copyFileSync(join(ROOT, "site", "install.js"), join(out, "assets", "install.js"));
+  copyFileSync(join(ROOT, "site", "progress.js"), join(out, "assets", "progress.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));
   copyFileSync(join(DOCS, "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
   copyFileSync(join(DOCS, "zhihu-hero.jpg"), join(out, "assets", "zhihu-hero.jpg"));
   if (!publishingDocs) {
+    for (const { image } of roadmap.platforms) copyFileSync(join(DOCS, "assets", image), join(out, "assets", image));
     for (const path of ["detector", "downloads"]) {
       if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
     }
@@ -659,5 +764,6 @@ export function buildSite(out) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = resolve(process.argv[2] ?? join(ROOT, "_site"));
   const index = buildSite(out);
+  if (out === DOCS) syncRoadmapDocs(ROOT, GH, SITE.href);
   console.log(`site written to ${out} (${index.count} allowlist entries)`);
 }

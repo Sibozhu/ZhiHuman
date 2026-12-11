@@ -12,28 +12,49 @@
 <p align="center">
   <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Current version in the Chrome Web Store"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><strong>Install from the Chrome Web Store</strong></a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install">Manual ZIP install</a>
+  <br>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Current Chrome Web Store version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT"></a>
 </p>
 
-<div align="center">
+<p align="center">
+  <a href="#firefox">Firefox setup</a> ·
+  <a href="#tampermonkey">Tampermonkey setup</a> ·
+  <a href="#dsh-web">DSH Web setup</a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS setup</a>
+</p>
 
-| Channel | Use it for | Get started |
+<!-- roadmap:begin -->
+## Supported platforms
+
+<table><tr>
+<td width="33%"><a href="docs/assets/zhihu-preview.webp"><img src="docs/assets/zhihu-preview.webp" width="280" alt="An example question page with a badge beside an answer"></a><br><strong>Zhihu</strong><br>See badges on individual answers in feeds and question pages. Turn on highlighting to see flagged sentences in expanded answers.<br><a href="#browse-zhihu-answers">Usage guide</a></td>
+<td width="33%"><a href="docs/assets/bilibili-preview.webp"><img src="docs/assets/bilibili-preview.webp" width="280" alt="Example subtitle scores shown on video covers in a test page"></a><br><strong>Bilibili</strong><br>Check Chinese video subtitles. In Chrome, you can also turn on cover badges.<br><a href="#bilibili-videos">Usage guide</a></td>
+<td width="33%"><a href="docs/assets/douban-preview.webp"><img src="docs/assets/douban-preview.webp" width="280" alt="A film review test page shows an example score and a too-short label"></a><br><strong>Douban Film</strong><br>See badges on comments and reviews in film pages and lists, or beside a review title when you open it.<br><a href="#browse-douban-film-reviews">Usage guide</a></td>
+</tr></table>
+
+Screenshots show the extension on demo pages with example scores. Select a screenshot to enlarge it.
+
+## Platform and language progress
+
+| Status | Work | Progress |
 | --- | --- | --- |
-| **Chrome extension** | Check web pages, selections, Zhihu, and Douban film reviews | [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
-| **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
-| **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
-| **Firefox** | Check web pages, selections, Zhihu, and Douban film reviews | [**See Firefox install steps**](#firefox) |
-| **macOS desktop** | Check selected text in any app, or text framed on screen | [**Install and permission steps**](https://sibozhu.github.io/ZhiHuman/install/macos/) · [Download](https://sibozhu.github.io/ZhiHuman/install/macos/#download) |
+| Released | Douban Film support shipped | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
+| Pull request | Pick Bilibili subtitles by language | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
+| Help wanted | Support public article pages | [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [JoinQuant](https://github.com/Sibozhu/ZhiHuman/issues/65) |
+| Evaluation | English false-positive testing | [Share samples](https://github.com/Sibozhu/ZhiHuman/issues/66) |
 
-</div>
+Detection currently supports Chinese. English detection is paused while we evaluate false positives. Public samples in English and other languages are welcome.
 
-<p align="center"><img src="docs/zhihu-hero-en.jpg" width="900" alt="Your attention is expensive. Better spent on human writing. ZhiHuman shows a badge beside each Zhihu title and highlights sentences in an article"></p>
-
-*The pages and text in this image are illustrations.* [View a real screenshot from the Chrome extension](https://sibozhu.github.io/ZhiHuman/assets/zhihu-question.png)
+[Full roadmap in Chinese](ROADMAP.md) · [Progress on the project website](https://sibozhu.github.io/ZhiHuman/roadmap/)
+<!-- roadmap:end -->
 
 ## Install and get started
 

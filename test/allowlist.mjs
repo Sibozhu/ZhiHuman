@@ -190,9 +190,21 @@ await test("the website builds with the allowlist and the privacy policy", async
     assert.ok(home.includes('id="other-installs"'));
     assert.ok(home.includes(storeLink));
     assert.ok(!home.includes("zhihuman-chrome.zip"));
-    assert.ok(home.includes('src="assets/zhihu-hero.jpg"'));
-    assert.ok(home.includes('href="assets/zhihu-question.png"'));
-    assert.deepEqual(readFileSync(join(out, "assets", "zhihu-hero.jpg")), readFileSync(join(ROOT, "docs", "zhihu-hero.jpg")));
+    assert.ok(home.includes('id="platforms"'));
+    assert.ok(home.includes('href="roadmap/"'));
+    assert.ok(home.includes('src="assets/progress.js"'));
+    assert.deepEqual(readFileSync(join(out, "assets", "progress.js")), readFileSync(join(ROOT, "site", "progress.js")));
+    const progress = JSON.parse(readFileSync(join(ROOT, "site", "roadmap.json"), "utf8"));
+    for (const { image } of progress.platforms) {
+      assert.ok(home.includes('src="assets/' + image + '"'), image);
+      assert.deepEqual(readFileSync(join(out, "assets", image)), readFileSync(join(ROOT, "docs", "assets", image)));
+    }
+    const roadmap = readFileSync(join(out, "roadmap", "index.html"), "utf8");
+    assert.ok(roadmap.includes('id="recent-tasks"'));
+    assert.ok(roadmap.includes('id="languages"'));
+    for (const issue of [...progress.tasks.map((task) => task.issue), progress.englishIssue]) {
+      assert.ok(roadmap.includes('/issues/' + issue + '"'), String(issue));
+    }
     for (const channel of ["chrome", "firefox", "tampermonkey", "dsh", "macos"]) {
       assert.ok(home.includes(`href="install/${channel}/"`));
       const guide = readFileSync(join(out, "install", channel, "index.html"), "utf8");
