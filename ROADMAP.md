@@ -16,10 +16,11 @@
 | --- | --- | --- |
 | 掘金 | 提取公开技术文章正文，在单篇标题旁显示检测标签。 | [#63](https://github.com/Sibozhu/ZhiHuman/issues/63) |
 | CSDN | 支持公开博客单篇，跳过目录、推荐区和代码块。 | [#64](https://github.com/Sibozhu/ZhiHuman/issues/64) |
-| 聚宽 | 确认公开策略帖的页面结构，提取文字说明并在标题旁显示标签。 | [#65](https://github.com/Sibozhu/ZhiHuman/issues/65) |
+| 小红书 | 检测已打开的图文笔记正文，在标题附近标出结果。 | [#68](https://github.com/Sibozhu/ZhiHuman/issues/68) |
 
 ## 候选平台
 
+- **聚宽** · 公开策略帖。先补充中国大陆环境的页面样本，再验证正文提取与标记位置。 [Issue #65](https://github.com/Sibozhu/ZhiHuman/issues/65)
 - **博客园** · 公开技术博客。参考掘金和 CSDN 的正文提取与标签体验。
 - **微信公众号** · 已有侧栏正文检测，候选任务是增强单篇文章的检测体验。
 - **豆瓣书评、乐评和公开小组长帖** · 已有侧栏正文检测，调研在各自的列表上逐条标记。

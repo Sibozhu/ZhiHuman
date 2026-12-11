@@ -77,7 +77,10 @@ function fullRoadmap(github, site) {
   });
   const tasks = roadmap.tasks.map((task) =>
     "| " + task.name + " | " + task.scope + " | [#" + task.issue + "](" + github + "/issues/" + task.issue + ") |");
-  const candidates = roadmap.candidates.map((item) => "- **" + item.name + "** · " + item.scope);
+  const candidates = roadmap.candidates.map(({ name, scope, issue }) => {
+    const link = issue ? " [Issue #" + issue + "](" + github + "/issues/" + issue + ")" : "";
+    return "- **" + name + "** · " + scope + link;
+  });
   return [
     "<!-- 此文件由 site/roadmap.json 生成。更新后运行 npm run site:docs。 -->",
     "# 适配路线图",

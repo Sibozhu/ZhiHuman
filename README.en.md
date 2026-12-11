@@ -48,7 +48,7 @@ Screenshots show the extension on demo pages with example scores. Select a scree
 | --- | --- | --- |
 | Released | Douban Film support shipped | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
 | Pull request | Pick Bilibili subtitles by language | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
-| Help wanted | Support public article pages | [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [JoinQuant](https://github.com/Sibozhu/ZhiHuman/issues/65) |
+| Help wanted | Support public article pages | [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [Xiaohongshu](https://github.com/Sibozhu/ZhiHuman/issues/68) |
 | Evaluation | English false-positive testing | [Share samples](https://github.com/Sibozhu/ZhiHuman/issues/66) |
 
 Detection currently supports Chinese. English detection is paused while we evaluate false positives. Public samples in English and other languages are welcome.
