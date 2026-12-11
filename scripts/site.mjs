@@ -28,6 +28,9 @@ const DSH_FILE = "downloads/zhihuman-dsh.tgz";
 const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
 const DSH_URL = new URL(DSH_FILE, SITE).href;
 const dshVersion = JSON.parse(readFileSync(join(ROOT, "integrations/dsh/package.json"), "utf8")).engines.dsh;
+// The desktop app has its own version and its own release tag (desktop-v<version>); file names follow artifactName in desktop/package.json.
+const desktopVersion = JSON.parse(readFileSync(join(ROOT, "desktop/package.json"), "utf8")).version;
+const desktopDmg = (arch) => `${GH}/releases/download/desktop-v${desktopVersion}/zhihuman-desktop-${desktopVersion}-${arch}.dmg`;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
@@ -77,12 +80,12 @@ function chromeStoreButton() {
 
 function home() {
   return page({
-    path: "", title: "人乎（ZhiHuman） · 在浏览器本地查看 AI 写作信号",
-    description: "人乎在浏览器本地查看 AI 写作信号。可使用 Chrome 扩展、Firefox 版、油猴脚本或 DeepSeek Harness Web 插件。",
+    path: "", title: "人乎（ZhiHuman） · 在本机查看 AI 写作信号",
+    description: "人乎在本机查看 AI 写作信号。可使用 Chrome 扩展、Firefox 版、油猴脚本、DeepSeek Harness Web 插件或 macOS 桌面版。",
     body: `
 <section class="wrap install-overview" id="other-installs" aria-label="安装方式">
   <h1>在本机查看 AI 写作信号</h1>
-  <p class="lead">模型在浏览器里运行，文字留在本机。</p>
+  <p class="lead">模型在你的电脑上运行，文字留在本机。</p>
   <div class="install-grid">
     <article class="install-card">
       <h2>Chrome 扩展 <span class="channel-version">v${esc(version)}</span></h2>
@@ -107,6 +110,12 @@ function home() {
       <p>在 DSH 面板检测粘贴文字。</p>
       <div class="install-actions"><a class="btn" href="install/dsh/">查看 DSH 安装命令 ${arrow}</a></div>
       <a class="install-secondary" href="${DSH_FILE}" download>下载 DSH 安装包</a>
+    </article>
+    <article class="install-card wide">
+      <h2>macOS 桌面版 <span class="channel-version">v${esc(desktopVersion)}</span></h2>
+      <p>菜单栏里的小组件，不限于浏览器。在任何应用里检测选中的文字，或框选屏幕上的文字。安装后需要按步骤放行和授权。</p>
+      <div class="install-actions"><a class="btn" href="install/macos/">查看 macOS 安装与授权步骤 ${arrow}</a></div>
+      <a class="install-secondary" href="install/macos/#download">下载安装包（Apple 芯片 / Intel）</a>
     </article>
   </div>
   <p class="fine install-note">首次准备模型需下载约 653 MB。</p>
@@ -283,6 +292,154 @@ dsh --profile zhihuman-web`;
     <li>粘贴至少 200 字，点<strong>检测文字</strong>。面板会标出检测到 AI 写作信号的句子。</li>
   </ol>
   <p>检测在浏览器内完成。粘贴的文字和结果留在推理面板。</p>`,
+  });
+}
+
+const kbd = (keys) => [...keys].map((k) => `<kbd>${k}</kbd>`).join("");
+
+function macosGuide() {
+  const keyD = kbd("⌃⌥⌘D"), keyS = kbd("⌃⌥⌘S");
+  return installGuide({
+    channel: "macos", title: "安装 macOS 桌面版",
+    intro: "菜单栏里的小组件，在任何应用里检测文字。Apple 芯片和 Intel 的 Mac 都可以用。安装后要在系统设置里放行一次，再按需要打开两项权限，下面一步一步说明。",
+    actions: `<a class="btn primary" href="${esc(desktopDmg("arm64"))}">下载 Apple 芯片版 v${esc(desktopVersion)} ${arrow}</a><a class="btn" href="${esc(desktopDmg("x64"))}">下载 Intel 版 ${arrow}</a><a href="#download">我的 Mac 是哪一种？</a>`,
+    copy: true,
+    body: `
+  <h2>它是什么，什么时候选它</h2>
+  <p>桌面版是一个停在屏幕顶部菜单栏里的小组件，没有程序坞图标。它和浏览器扩展用同一个模型，检测全部在这台 Mac 上完成。</p>
+  <ul>
+    <li>想检测浏览器以外的文字，比如微信、备忘录、Word、PDF 阅读器里的内容，选桌面版。</li>
+    <li>想检测图片、扫描件或不能复制的页面，选桌面版：它可以框选屏幕上的一块区域，识别出文字再检测。</li>
+    <li>只在浏览器里看文章、刷知乎，用<a href="../chrome/">浏览器扩展</a>更省事：商店安装，不需要下面这些授权步骤，还能在网页里逐条标记和高亮。</li>
+  </ul>
+  <p>两个可以同时装。装过扩展并下载过模型的话，桌面版会直接用那一份，不再下载。</p>
+
+  <h2>需要什么</h2>
+  <ul>
+    <li>一台 Mac，Apple 芯片或 Intel 都可以。需要 macOS 13 或更新版本。</li>
+    <li>约 1.3 GB 可用空间，用来准备模型。准备好以后模型占约 650 MB。</li>
+    <li>需要下载模型时要联网（约 653 MB）。之后检测不需要联网。</li>
+  </ul>
+
+  <h2 id="download">下载</h2>
+  <p>先看这台 Mac 是哪一种：点屏幕左上角的<strong>苹果菜单 → 关于本机</strong>。</p>
+  <ul>
+    <li>写着<strong>芯片</strong>：Apple M1、M2、M3……，下载 <a href="${esc(desktopDmg("arm64"))}">Apple 芯片版（zhihuman-desktop-${esc(desktopVersion)}-arm64.dmg）</a>。</li>
+    <li>写着<strong>处理器</strong>：Intel……，下载 <a href="${esc(desktopDmg("x64"))}">Intel 版（zhihuman-desktop-${esc(desktopVersion)}-x64.dmg）</a>。</li>
+  </ul>
+  <p>所有版本都在 ${ext(`${GH}/releases`, "GitHub 的发布页")}，桌面版的标签以 <code>desktop-v</code> 开头。</p>
+
+  <h2>安装</h2>
+  <ol>
+    <li>双击下载的 <code>.dmg</code> 文件，会打开一个窗口。</li>
+    <li>把窗口里的<strong>人乎</strong>图标拖到旁边的<strong>应用程序</strong>文件夹。</li>
+    <li>关掉这个窗口。在访达侧边栏里点「人乎 ${esc(desktopVersion)}」旁边的推出按钮，之后下载的 <code>.dmg</code> 就可以删了。</li>
+  </ol>
+
+  <h2 id="first-open">第一次打开：macOS 会拦一次</h2>
+  <p>第一次打开时，macOS 会提示无法打开，或者说无法验证开发者。这是因为人乎桌面版没有购买 Apple 的开发者签名，也没有经过 Apple 公证，系统对这类从网上下载的应用一律先拦下。应用的${ext(`${GH}/tree/main/desktop`, "源码是公开的")}，安装包由源码打包而成。放行只需要做一次。</p>
+  <p>不同版本的 macOS 提示文字略有不同，按系统版本选一种做法：</p>
+  <h3>macOS 15 及更新版本</h3>
+  <ol>
+    <li>在<strong>应用程序</strong>里双击<strong>人乎</strong>。系统弹出无法打开的提示，关掉这个提示（不要选「移到废纸篓」）。</li>
+    <li>打开<strong>系统设置 → 隐私与安全性</strong>，往下滚到<strong>安全性</strong>这一部分。</li>
+    <li>那里会有一行说明「人乎」已被阻止，点旁边的<strong>仍要打开</strong>。</li>
+    <li>按提示确认，可能要输入开机密码。</li>
+  </ol>
+  <h3>macOS 13 和 14</h3>
+  <ol>
+    <li>在<strong>应用程序</strong>里按住 <kbd>Control</kbd> 点<strong>人乎</strong>（或右键点它），选<strong>打开</strong>。</li>
+    <li>在弹出的窗口里确认打开。</li>
+  </ol>
+  <h3 id="damaged">提示「已损坏，无法打开」</h3>
+  <p>文件并没有损坏，这是系统对没有公证的应用的另一种说法。不要点「移到废纸篓」。打开<strong>终端</strong>（在启动台里搜「终端」），粘贴下面这一行，按回车，然后再打开人乎。</p>
+  ${copyBox("xattr-command", "xattr -cr /Applications/人乎.app", "复制这行命令")}
+  <p>这行命令的作用是去掉系统给下载文件加的「来自互联网」标记，不改动应用本身。</p>
+
+  <h2 id="first-run">打开以后：跟着「开始使用」做三件事</h2>
+  <p>打开后程序坞里不会出现图标。人乎在屏幕顶部的菜单栏里，第一次打开会弹出小组件，里面是「开始使用」指引，带着你做三件事：「检测模型」「选中文字检测」「框选屏幕文字」。后两件是权限，都可以跳过，以后随时再开。</p>
+  <p>点指引底部的<strong>开始使用</strong>之前，每次打开人乎都会显示它。之后想再看：点菜单栏里的人乎图标打开小组件，再点小组件右上角的 <strong>⋯</strong> 菜单 →<strong>使用指引</strong>。</p>
+  <h3>第一步：检测模型</h3>
+  <ul>
+    <li>人乎先在这台 Mac 上找已经下载过的模型，比如浏览器扩展里的那一份。这时 macOS 可能会问是否允许人乎访问其他应用的数据：允许，才能找到并直接使用那一份；不允许也没关系，改为下载。</li>
+    <li>没有找到时点<strong>下载模型</strong>。下载约 653 MB，可以暂停，下次接着下。网络慢时可以在旁边换一个下载源。</li>
+    <li>下载完会在本机转换一次，测试用的 M1 Mac 上大约 2 分钟。显示准备好就可以用了。</li>
+  </ul>
+  <h3 id="accessibility">第二步：选中文字检测（辅助功能，可选）</h3>
+  <p>打开辅助功能，人乎才能直接读到你在其他应用里选中的文字。不打开也能用：快捷键会改为检测你刚复制的文字。</p>
+  <ol>
+    <li>在指引里点<strong>打开辅助功能设置</strong>，或者自己打开<strong>系统设置 → 隐私与安全性 → 辅助功能</strong>。</li>
+    <li>在列表里找到<strong>人乎</strong>，打开它右边的开关。按提示确认，可能要输入开机密码。</li>
+    <li>列表里没有人乎时，点列表下方的 <strong>+</strong>，在<strong>应用程序</strong>里选中人乎，把它加进来。</li>
+  </ol>
+  <h3 id="screen-recording">第三步：框选屏幕文字（屏幕录制，可选）</h3>
+  <p>打开屏幕录制，人乎才能框选屏幕上的一块区域并识别里面的文字。人乎只在你框选时截取框住的那一块，识别完就删除，不会录屏。用不到框选的话可以不开。</p>
+  <ol>
+    <li>在指引里点<strong>打开屏幕录制设置</strong>，或者自己打开<strong>系统设置 → 隐私与安全性 → 录屏与系统录音</strong>（较早的系统里叫<strong>屏幕录制</strong>）。</li>
+    <li>打开<strong>人乎</strong>右边的开关。</li>
+    <li>系统通常会提示退出并重新打开人乎，照做即可。没有提示而框选仍然不能用时，在指引里点<strong>重新打开人乎</strong>。</li>
+  </ol>
+  <p>粘贴文字、把 .txt 或 .md 文件拖进小组件，这两种用法不需要任何权限。</p>
+
+  <h2 id="use">日常使用</h2>
+  <ul>
+    <li><strong>检测选中的文字：</strong>在任何应用里选中文字，按 ${keyD}（Control、Option、Command 和 D 一起按）。结果弹在鼠标旁边。没有选中文字或没开辅助功能时，检测的是剪贴板里的文字。</li>
+    <li><strong>框选屏幕：</strong>按 ${keyS}，拖动鼠标框住要检测的区域。一台 Mac 上第一次识别可能要等半分钟左右，之后不到一秒。</li>
+    <li><strong>菜单栏图标：</strong>点一下打开小组件，可以粘贴文字或拖入文件。在别处点一下或按 <kbd>Esc</kbd> 收起。</li>
+    <li><strong>图钉：</strong>点小组件右上角的图钉，把它固定成浮动窗口，一直留在最前面，可以拖到任何位置。</li>
+    <li><strong>复制后自动检测：</strong>在 ⋯ 菜单里打开。之后每次复制 200 字以上的文字，菜单栏图标旁会直接显示有 AI 信号的比例。密码管理器里复制的内容会跳过。</li>
+    <li><strong>换快捷键、登录时启动：</strong>都在 ⋯ 菜单里。</li>
+  </ul>
+  <p>结果先给一句结论和有 AI 信号的文字占比，再标出具体的句子。少于 200 字不检测。检测可能误报或漏报，结果仅供阅读参考。</p>
+
+  <h2 id="update">更新</h2>
+  <ol>
+    <li>从 ⋯ 菜单点<strong>退出人乎</strong>。</li>
+    <li>下载新版的 <code>.dmg</code>，把里面的人乎拖到<strong>应用程序</strong>，系统询问时选择替换原来的那一个。</li>
+    <li>打开新版。系统再次拦下时，按<a href="#first-open">第一次打开</a>的步骤放行。</li>
+    <li>先试一次快捷键。两项权限都还能用的话，到这里就更新完了。</li>
+    <li>如果按 ${keyD} 检测的是剪贴板而不是选中的文字，或者框选不能用，通常是因为 macOS 把新版当成了另一个应用，以前的授权不再算数。这时在<strong>系统设置 → 隐私与安全性</strong>的<strong>辅助功能</strong>和<strong>录屏与系统录音</strong>里，选中列表里原来的<strong>人乎</strong>，点列表下方的 <strong>−</strong> 把它移除，再按<a href="#accessibility">上面的步骤</a>重新添加。</li>
+  </ol>
+  <p>会这样是因为人乎没有 Apple 的开发者签名，系统可能认不出新版和旧版是同一个应用。列表里原来的那一条可能看起来还开着，但对新版不起作用，所以要先移除。已经准备好的模型会保留，不用重新下载。</p>
+  <p>桌面版目前不会自动检查更新，新版本在 ${ext(`${GH}/releases`, "GitHub 的发布页")}发布。</p>
+
+  <h2 id="uninstall">卸载</h2>
+  <ol>
+    <li>打开过「登录时启动」的话，先在 ⋯ 菜单里把它关掉。然后点<strong>退出人乎</strong>。</li>
+    <li>在<strong>应用程序</strong>里把<strong>人乎</strong>拖进废纸篓。</li>
+    <li>删除模型和设置（约 650 MB）：在访达的菜单栏点<strong>前往 → 前往文件夹</strong>，粘贴下面的路径，按回车，把打开的<strong>人乎</strong>文件夹拖进废纸篓。</li>
+  </ol>
+  ${copyBox("data-folder", "~/Library/Application Support/人乎", "复制路径")}
+  <p>浏览器扩展里的模型是另外一份，不受影响。想把权限列表也清干净，可以在系统设置的辅助功能和录屏与系统录音里选中人乎，点 <strong>−</strong>。</p>
+
+  <h2 id="troubleshooting">遇到问题</h2>
+  <h3>菜单栏里找不到图标</h3>
+  <p>菜单栏放不下时，系统会把图标藏起来，带刘海的 MacBook 上常见。在启动台或<strong>应用程序</strong>里再打开一次人乎，小组件就会出现；快捷键不受影响。想让图标露出来，可以退出几个不常用的菜单栏程序。</p>
+  <h3>按快捷键没有反应</h3>
+  <ul>
+    <li>先确认人乎在运行：在启动台里再打开一次，小组件会弹出来。</li>
+    <li>快捷键可能被别的程序占用了。这时小组件里会有提示，在 ⋯ 菜单的<strong>快捷键</strong>里换一组。</li>
+    <li>按了以后检测的是剪贴板而不是选中的文字：<a href="#accessibility">辅助功能</a>还没有打开，或者更新后需要<a href="#update">重新授权</a>。</li>
+    <li>框选的快捷键没有反应：<a href="#screen-recording">屏幕录制</a>权限打开以后，可能要退出并重新打开人乎。</li>
+  </ul>
+  <h3>提示「已损坏，无法打开」</h3>
+  <p>见<a href="#damaged">上面的说明</a>，在终端里运行一行命令即可。</p>
+  <h3>英文没有检测</h3>
+  <p>英文检测暂时关闭，和浏览器扩展一样。当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。</p>
+  <h3>第一次框选识别很慢</h3>
+  <p>文字识别用的是 macOS 自带的功能。一台 Mac 上第一次用它时可能要等半分钟左右，之后每次不到一秒，不用重装或重启。</p>
+  <h3>模型下载很慢或失败</h3>
+  <p>下载可以暂停和继续，已下载的部分会保留。可以换一个下载源再试。手头已经有模型文件时，点<strong>从文件夹导入</strong>。</p>
+  <p>其他问题可以到 ${ext(`${GH}/issues`, "GitHub 反馈")}。</p>
+
+  <h2 id="privacy">隐私</h2>
+  <p>检测和屏幕文字识别都在这台 Mac 上完成，你检测的文字、截取的屏幕区域和结果都不会上传。人乎只在下载模型时联网（Hugging Face 或魔搭），没有账号，也没有使用统计。</p>
+  <ul>
+    <li><strong>辅助功能</strong>只用来在你按快捷键时读取当前选中的文字。</li>
+    <li><strong>屏幕录制</strong>只用来在你框选时截取框住的那一块，识别完文字就删除这张图片。</li>
+    <li><strong>剪贴板</strong>只在你要求时读取（按快捷键、点「粘贴并检测」），或者在你打开了「复制后自动检测」以后读取。</li>
+  </ul>
+  <p>完整说明见<a href="../../privacy/#macos">隐私政策</a>。</p>`,
   });
 }
 
@@ -468,12 +625,13 @@ export function buildSite(out) {
   const index = buildIndex(items);
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
   writeFileSync(join(out, "install/firefox/index.html"), firefoxGuide());
   writeFileSync(join(out, "install/tampermonkey/index.html"), tampermonkeyGuide());
   writeFileSync(join(out, "install/dsh/index.html"), dshGuide());
+  writeFileSync(join(out, "install/macos/index.html"), macosGuide());
   writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
   writeFileSync(join(out, "submit", "index.html"), submitPage());
   writeFileSync(join(out, "privacy", "index.html"), privacyPage());

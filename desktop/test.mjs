@@ -1,7 +1,9 @@
 // Runs the widget in Electron and drives its window over the DevTools protocol.
 //  - With no model anywhere: the page setup, the download prompt, the short-text and no-model messages, the
 //    clipboard button, the pin switch, the selected-text shortcut without the Accessibility permission, and text
-//    recognised in a framed part of the screen (an image stands in for the interactive capture).
+//    recognised in a framed part of the screen (an image stands in for the interactive capture). Then the first
+//    launch as a new reader gets it: the 开始使用 guide, its steps, a check that only puts it away until the next
+//    launch, closing it for good with its button, and opening it from the menu.
 //  - With ZHIHUMAN_TEST_MODEL_DIR set to a folder holding what the model hubs publish (model.safetensors,
 //    tokenizer/tokenizer.json, tokenizer/tokenizer_config.json) and the two files made from the checkpoint
 //    (token_embeddings_fp16.bin, weights_fp16.bin; the extension makes them, see src/assemble.js):
@@ -34,10 +36,16 @@ const ZH = "我住的那条街上有一家开了二十年的修鞋铺。老板�
   + "后来街道改造，修鞋铺搬到了菜市场的角落。新的位置更窄，光线也暗，但老顾客还是一个个找了过去。有人拎着皮鞋，有人抱着孩子的书包，排在小板凳前面，像是在等一个不会改变的约定。"
   + "这些年我搬过好几次家，每到一个新的地方，第一件事就是去找附近的早点摊和修鞋铺。它们不起眼，却让一条街有了温度，也让一个外来的人慢慢觉得，这里也可以算作自己的地方。";
 
-// Starts the app with its own data folder and returns its window.
-async function launch(env) {
+// Starts the app with its own data folder and returns its window. A new data folder is marked as having seen the
+// 开始使用 guide (the same settings.json entry the app writes when the guide is closed), so the tests below start
+// at the widget itself, as on every launch but the first; `guide: true` leaves the folder as a new reader has it.
+// `userData`: start again on a folder from an earlier launch.
+async function launch(env, { guide = false, userData = null } = {}) {
   const port = 9300 + Math.floor(Math.random() * 600);
-  const userData = mkdtempSync(join(scratch, "user-"));
+  if (!userData) {
+    userData = mkdtempSync(join(scratch, "user-"));
+    if (!guide) writeFileSync(join(userData, "settings.json"), JSON.stringify({ guideSeen: true }));
+  }
   const child = spawn(electron, [`--remote-debugging-port=${port}`, here], { env: { ...process.env, ZHIHUMAN_USER_DATA: userData, ZHIHUMAN_MODEL_SEARCH_ONLY: "1", ...env }, stdio: ["ignore", "ignore", "inherit"] });
   let browser;
   for (let i = 0; i < 150 && !browser; i++) {
@@ -179,6 +187,82 @@ try {
       ok("with the icon hidden, the widget opens at the top right of the screen, not over the app menus");
     }
   }
+  await app.close(); app = null;
+
+  // ---- the first launch: the 开始使用 guide ------------------------------------------------------------------
+  app = await launch({}, { guide: true });
+  ({ page } = app);
+  await settled(page);
+  const guide = () => page.evaluate(() => {
+    const step = (id) => { const li = document.getElementById(id); return li.hidden ? null : { status: li.dataset.status, badge: li.querySelector(".badge").textContent, text: li.textContent }; };
+    const shown = (id) => getComputedStyle(document.getElementById(id)).display !== "none";
+    return { open: !document.getElementById("guide").hidden, model: step("g-model"), selection: step("g-sel"), screen: step("g-scr"),
+      setupInStep: document.getElementById("g-model").contains(document.getElementById("setup")), setupShown: shown("setup"), compose: shown("compose"), where: document.getElementById("g-where").textContent };
+  });
+  await page.waitForFunction(() => !document.getElementById("guide").hidden, { timeout: 5000 });
+  let g = await guide();
+  assert.equal(g.model.status, "todo");
+  assert.match(g.model.badge, /^需要下载约 \d+ MB$/);
+  assert.match(g.model.text, /1\.3 GB/);
+  assert.deepEqual([g.setupInStep, g.setupShown, g.compose], [true, true, false]);
+  assert.match(await text(page, "model-msg"), /^这台电脑上还没有人乎的模型/);
+  ok(`a new data folder opens with the guide; its first step says the model needs a download (${g.model.badge}) and holds the download card`);
+  if (process.platform === "darwin") {
+    // The same question the app asks, put by the test: both run under the same terminal, so they get the same answer.
+    const trust = JSON.parse(execFileSync(helperBin, ["trust"], { encoding: "utf8" }));
+    await page.waitForFunction(() => !document.getElementById("g-sel").hidden && !document.getElementById("g-scr").hidden, { timeout: 10000, polling: 200 });
+    g = await guide();
+    assert.deepEqual(await page.evaluate(() => window.zhihumanDesktop.permissions()), { accessibility: trust.accessibility, screen: trust.screen });
+    assert.deepEqual([g.selection.status, g.screen.status], [trust.accessibility ? "ok" : "todo", trust.screen ? "ok" : "todo"]);
+    assert.deepEqual([g.selection.badge, g.screen.badge], [trust.accessibility ? "已允许" : "未允许", trust.screen ? "已允许" : "未允许"]);
+    assert.ok(g.selection.text.includes("⌃⌥⌘D") && g.selection.text.includes("辅助功能") && g.screen.text.includes("⌃⌥⌘S") && g.screen.text.includes("屏幕录制"));
+    assert.deepEqual(await page.evaluate(() => ["g-sel-todo", "g-scr-todo", "g-scr-re"].map((id) => document.getElementById(id).hidden)), [trust.accessibility, trust.screen, trust.screen]);
+    // Which of the two lines about finding the widget again is shown depends on how full this Mac's menu bar is.
+    await new Promise((r) => setTimeout(r, 4000));
+    const { iconFound } = await page.evaluate(() => window.zhihumanDesktop.geometry());
+    assert.match((await guide()).where, iconFound ? /菜单栏里：点图标打开/ : /菜单栏放不下.*再点一次人乎/);
+    assert.equal(await prop(page, "notice", "hidden"), true);
+    ok(`the two permission steps show what macOS reports (辅助功能 ${g.selection.badge}, 屏幕录制 ${g.screen.badge}) with the shortcuts in use, and the guide says where the widget is found again (icon ${iconFound ? "in place" : "hidden"})`);
+  } else {
+    assert.equal(await page.evaluate(() => window.zhihumanDesktop.permissions()), null);
+    assert.deepEqual([g.selection, g.screen], [null, null]);
+    ok("where there is no permission to grant, the guide leaves the two permission steps out");
+  }
+  // A check started while the guide is open puts the guide away, but only 开始使用 records it as seen.
+  await page.evaluate(() => window.__zhDesktop.detect("太短了。", { kind: "box" }));
+  g = await guide();
+  assert.deepEqual([g.open, g.compose, g.setupInStep], [false, true, false]);
+  assert.equal((await page.evaluate(() => window.zhihumanDesktop.state())).guide, true);
+  const firstRunData = app.userData;
+  await app.close();
+  let seen = false; try { seen = JSON.parse(readFileSync(join(firstRunData, "settings.json"), "utf8")).guideSeen === true; } catch { /* no settings written yet */ }
+  assert.equal(seen, false);
+  app = await launch({}, { userData: firstRunData });
+  ({ page } = app);
+  await settled(page);
+  await page.waitForFunction(() => !document.getElementById("guide").hidden, { timeout: 5000 });
+  ok("a check started while the guide is open puts it away without recording it as seen; the next launch opens with the guide again");
+  await click(page, "g-start");
+  g = await guide();
+  assert.deepEqual([g.open, g.compose, g.setupInStep, g.setupShown], [false, true, false, true]);
+  assert.equal(await page.evaluate(() => document.getElementById("setup").parentElement.tagName + ":" + document.getElementById("setup").nextElementSibling.id), "MAIN:compose");
+  await page.waitForFunction(async () => !(await window.zhihumanDesktop.state()).guide, { timeout: 5000 });
+  assert.equal(JSON.parse(readFileSync(join(app.userData, "settings.json"), "utf8")).guideSeen, true);
+  ok("开始使用 closes the guide without anything having been granted or downloaded, and the widget is as before");
+  await app.close();
+  app = await launch({}, { userData: firstRunData });
+  ({ page } = app);
+  await settled(page);
+  assert.equal((await page.evaluate(() => window.zhihumanDesktop.state())).guide, false);
+  assert.equal((await guide()).open, false);
+  ok("the next launch on the same data folder starts at the widget, not the guide");
+  assert.equal(await page.evaluate(() => window.zhihumanDesktop.menuClick("使用指引")), true);
+  await page.waitForFunction(() => !document.getElementById("guide").hidden, { timeout: 5000 });
+  g = await guide();
+  assert.deepEqual([g.model.status, g.setupInStep, g.compose], ["todo", true, false]);
+  await click(page, "g-start");
+  assert.equal((await guide()).open, false);
+  ok("「使用指引」 in the ⋯ menu opens the guide again");
   await app.close(); app = null;
 
   if (modelDir) {

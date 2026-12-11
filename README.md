@@ -1,7 +1,7 @@
 <div align="center">
   <img src="static/icons/icon128.png" width="76" height="76" alt="人乎图标">
   <h1>人乎</h1>
-  <p><strong>在浏览器本地查看文字的 AI 写作信号。</strong></p>
+  <p><strong>在本机查看文字的 AI 写作信号。</strong></p>
 </div>
 
 <p align="center">
@@ -29,7 +29,7 @@
 | **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
 | **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
 | **Firefox** | 检测网页、选区和知乎 | [**查看 Firefox 安装步骤**](#firefox) |
-| **macOS 桌面版** | 在任何应用里检测选中的文字，或框选屏幕识别文字 | [**查看桌面版说明**](#macos-桌面版) |
+| **macOS 桌面版** | 在任何应用里检测选中的文字，或框选屏幕识别文字 | [**安装与授权步骤**](https://sibozhu.github.io/ZhiHuman/install/macos/) · [下载](https://sibozhu.github.io/ZhiHuman/install/macos/#download) |
 
 </div>
 
@@ -39,7 +39,7 @@
 
 ## 安装与首次使用
 
-以上渠道都在浏览器里进行检测。首次准备模型需下载约 653 MB，少于 200 字会显示「字数不足」。
+除 macOS 桌面版外，以上渠道都在浏览器里进行检测。首次准备模型需下载约 653 MB，少于 200 字会显示「字数不足」。
 
 ### Chrome 扩展
 
@@ -84,7 +84,21 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 
 ### macOS 桌面版
 
-菜单栏里的小组件，不限于浏览器：在任何应用里选中文字按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>，或按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> 框选屏幕上的文字（本机识别），结果弹在鼠标旁边。用的是同一个模型，英文检测同样暂时关闭。装过浏览器扩展（Chrome 及其 Beta、Canary、for Testing 版本，Edge、Brave、Arc、Vivaldi、Chromium、Firefox）并下载过模型的话会直接使用那一份，不再下载；查找时 macOS 可能会询问是否允许访问其他应用的数据，不允许就改为下载。下载约 653 MB，下载后在本机转换，转换期间需要约 1.3 GB 可用空间。目前从源码运行或自行打包，见 [desktop/README.md](desktop/README.md)。
+菜单栏里的小组件，用来检测浏览器以外的文字：微信、备忘录、Word、PDF 阅读器里选中的内容，或者屏幕上不能复制的文字。用的是同一个模型，检测全部在这台 Mac 上完成，文字不会上传；英文检测同样暂时关闭。
+
+[下载安装包（Apple 芯片 / Intel）](https://sibozhu.github.io/ZhiHuman/install/macos/#download)。打开 `.dmg`，把**人乎**拖进**应用程序**。
+
+| 需要什么 | 说明 |
+| --- | --- |
+| 系统 | 需要 macOS 13 或更新版本，Apple 芯片和 Intel 的 Mac 都可以 |
+| 下载与空间 | 模型约 653 MB，下载后在本机转换，期间需要约 1.3 GB 可用空间。装过浏览器扩展并下载过模型的话直接用那一份，不再下载 |
+| 两项权限，都可以不开 | **辅助功能**：直接读取其他应用里选中的文字，不开时快捷键改为检测剪贴板。**屏幕录制**（新版系统里叫「录屏与系统录音」）：框选屏幕上的文字。粘贴文字或拖入 .txt / .md 文件不需要权限 |
+| 第一次打开要放行一次 | 桌面版没有付费的 Apple 开发者签名，也没有经过 Apple 公证，macOS 第一次会拦下。在**系统设置 → 隐私与安全性**里点**仍要打开**即可，步骤见下面的指南。源码是公开的 |
+
+- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>：检测选中的文字，结果弹在鼠标旁边。
+- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd>：框选屏幕上的一块区域，在本机识别出文字再检测。
+
+[macOS 完整指南（安装、放行、授权、更新和卸载）](https://sibozhu.github.io/ZhiHuman/install/macos/) · [desktop/README.md](desktop/README.md)
 
 ## 在讨论页使用
 
