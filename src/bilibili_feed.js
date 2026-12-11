@@ -21,6 +21,7 @@ const TURNED_AWAY = new Set([-412, -352, -509, -799, -401, 412, 429]);
 const GONE = new Set([-404, -403, 62002, 62004, 62012]); // the video was deleted or is not public
 const BV = /\/video\/(BV[0-9A-Za-z]{10})/;
 const BADGE = "zhb-badge";
+const NO_BADGES = "[data-server-rendered], #biliMainHeader, #bili-header-container, #internationalHeader, .bili-header, .bili-header__bar";
 const NOTHING = { none: ["无字幕", "这个视频没有字幕(既没有上传的字幕,也没有 B站 AI 字幕),无法检测。"],
   translated: ["译文", "这个视频说的不是中文,中文字幕是 B站机器翻译的,不检测。"],
   foreign: ["外语", "这个视频只有外语字幕。人乎目前只检测中文。"],
@@ -317,6 +318,8 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
 
   const mine = (b) => videos.get(b.dataset.bvid)?.badges.has(b) === true;
   function attach(host, bvid, kind) {
+    // Adding a child before Vue adopts the server HTML can make Bilibili replace the whole player page.
+    if (host.closest(NO_BADGES)) return;
     const b = doc.createElement("span");
     b.className = BADGE; b.dataset.bvid = bvid; b.dataset.kind = kind; b.dataset.seen = "0";
     b.setAttribute("role", "status");
@@ -351,7 +354,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (stopped) return;
     // Badges that are no longer right: left by an earlier copy of this script, or on a link that now leads elsewhere.
     for (const b of doc.querySelectorAll(`.${BADGE}`)) {
-      if (!mine(b)) { b.remove(); continue; }
+      if (!mine(b) || b.closest(NO_BADGES)) { detach(b); continue; }
       if (b.dataset.kind === "cover" && bvidOf(b.parentElement?.getAttribute("href")) !== b.dataset.bvid) detach(b);
     }
     // Covers: links to a video that hold its picture.
@@ -380,7 +383,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   const ours = (n) => (n?.nodeType === 1 ? n.classList.contains(BADGE) : n?.parentElement?.classList.contains(BADGE) === true);
   const news = (m) => !ours(m.target) && (m.type === "attributes" || ![...m.addedNodes, ...m.removedNodes].every(ours));
   const mutations = new MutationObserver((list) => { if (list.some(news)) soon(); });
-  mutations.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
+  mutations.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "data-server-rendered"] });
   const interval = setInterval(scan, 3000); // the address can change without the page changing (the next part of a video)
   // A tab in the background reads nothing: what was queued goes back, and is looked at again when the tab returns.
   const onVisibility = () => { if (!visible()) backToIdle(queue.splice(0)); else { scan(); pump(); } };

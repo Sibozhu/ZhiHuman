@@ -97,7 +97,8 @@
 <section id="feed-row">
   <label class="sw"><span>知乎回答旁的检测标记<small id="feed-stats" hidden></small></span><input type="checkbox" class="tog" id="opt-feed" checked></label>
   <label class="sw" id="bili-row"><span>B站视频封面上的检测标记（试验）<small id="bili-note">逐个读取你看到的视频的字幕来检测，每几秒最多一个，需要登录 B站。打开时会请求访问 bilibili.com。</small></span><input type="checkbox" class="tog" id="opt-bili"></label>
-  <label class="sw"><span>关掉侧边栏也继续检测<small>知乎和 B站的检测标记在后台照常工作;十分钟没有检测就释放模型占用的内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
+  <label class="sw"><span>豆瓣电影评论旁的检测标记<small>列表逐条读取公开长评，影评详情页在标题旁显示检测结果。</small></span><input type="checkbox" class="tog" id="opt-douban" checked></label>
+  <label class="sw"><span>关掉侧边栏也继续检测<small>知乎、B站和豆瓣电影的检测标记在后台照常工作。十分钟没有检测就释放模型占用的内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
 </section>
 <p class="foot-links"><button id="btn-how" class="link">怎么读这个结果</button><a id="feedback" class="link" target="_blank" rel="noopener" title="在新标签页打开反馈表单,会自动填好版本、浏览器和运行方式">反馈问题或建议</a></p>
 </div>
@@ -119,7 +120,7 @@
 <p id="engine-full" class="muted">模型未加载</p>
 <button id="btn-model-del" hidden>删除已下载的模型</button>
 <h3 id="speed-h">检测速度</h3>
-<p id="speed-none" class="muted">还没有记录。打开知乎或 B站,等检测标记出来后再回来看。</p>
+<p id="speed-none" class="muted">还没有记录。打开知乎、B 站或豆瓣，等检测标记出现后再来看。</p>
 <div id="speed" hidden>
   <div id="speed-sites"></div>
   <details class="more">
@@ -128,7 +129,7 @@
   </details>
   <p class="foot-links"><button id="speed-copy" class="link">复制这些数字</button><button id="speed-clear" class="link">清空</button></p>
 </div>
-<p class="muted speed-note">只记录是知乎还是 B站、检测的时刻、每一步用了多久和字数,不记录看的是哪一条;无痕窗口里的检测不记录。只存在这台电脑上,最多 80 条,人乎不会把它发到任何地方。</p>
+<p class="muted speed-note">记录站点、时刻、耗时、字数和豆瓣读取次数。检测速度在本机最多保存 80 条。内容、链接和无痕窗口里的检测均不记录。</p>
 <h3 id="how">怎么读这个结果</h3>
 <ul>
       <li>全部计算在本机浏览器完成,页面文本不会上传。</li>

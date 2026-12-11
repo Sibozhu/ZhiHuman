@@ -4,16 +4,18 @@ export const strip = (t) => t.replace(/\s+/g, "");
 const SKIP_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE"]);
 
 // All text under the root with whitespace removed, plus where each text node starts in that string.
-export function textIndex(root) {
+export function textIndex(root, filter = null) {
   const nodes = [], starts = [], shown = new Map();
   let text = "";
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const mask = filter ? NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT : NodeFilter.SHOW_TEXT;
+  const w = document.createTreeWalker(root, mask, filter);
   for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.nodeType !== Node.TEXT_NODE) continue;
     const par = n.parentElement;
     if (!par || SKIP_TEXT.has(par.tagName)) continue;
     // Skip text that is not rendered, to match the innerText-based extraction.
     let vis = shown.get(par);
-    if (vis === undefined) { vis = par.checkVisibility ? par.checkVisibility() : true; shown.set(par, vis); }
+    if (vis === undefined) { vis = !!filter || !par.checkVisibility || par.checkVisibility(); shown.set(par, vis); }
     if (!vis) continue;
     const t = strip(n.nodeValue);
     if (!t) continue;

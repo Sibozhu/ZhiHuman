@@ -23,10 +23,10 @@
 
 | Channel | Use it for | Get started |
 | --- | --- | --- |
-| **Chrome extension** | Check web pages, selections, and Zhihu | [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
+| **Chrome extension** | Check web pages, selections, Zhihu, and Douban film reviews | [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
-| **Firefox** | Check web pages, selections, and Zhihu | [**See Firefox install steps**](#firefox) |
+| **Firefox** | Check web pages, selections, Zhihu, and Douban film reviews | [**See Firefox install steps**](#firefox) |
 | **macOS desktop** | Check selected text in any app, or text framed on screen | [**Install and permission steps**](https://sibozhu.github.io/ZhiHuman/install/macos/) · [Download](https://sibozhu.github.io/ZhiHuman/install/macos/#download) |
 
 </div>
@@ -123,6 +123,14 @@ Checking requires at least **200 letters or digits**, including Han characters. 
 
 The percentage is the share of checked text covered by flagged sentences. Use the result as a reading aid. The model can miss AI writing and flag human writing. In the Chrome extension, select an answer's text and check the page to see sentence-level details.
 
+## Browse Douban film reviews
+
+After preparing the model, open a Douban film, short-comment, or review list page. Comments on screen are checked first. Open a review to see its badge beside the title. If the review text matches, the detail page reuses the list result.
+
+Reviews longer than 6,000 characters get a preliminary score that updates once the full review has been checked. Text under 200 letters or digits is marked **字数不足** (Too short). Use **检测当前页面** (Check current page) in the sidebar for book reviews, music reviews, and public group posts.
+
+The sidebar settings let you turn off **豆瓣电影评论旁的检测标记** (Douban film review badges) and see how long detection took under **检测速度** (Detection speed). When updating to v0.18.0, Chrome may prompt you to allow access to `movie.douban.com`.
+
 ## Allowlist and false positives
 
 If you have evidence of a false positive, [submit an allowlist request](https://sibozhu.github.io/ZhiHuman/submit/). Approved content is marked **已核验** (Verified) in the Chrome extension. Tampermonkey also uses the [allowlist](https://sibozhu.github.io/ZhiHuman/allowlist/) on Zhihu. The side panel offers **仍然检测** (Check anyway).
@@ -138,7 +146,7 @@ If you have evidence of a false positive, [submit an allowlist request](https://
 - The extension includes the allowlist and downloads updates at most once a day. Matching happens locally. Opening the prefilled review form sends the detected page URL and title to GitHub.
 - To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
 - To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). The subtitles are checked in the side panel and not sent anywhere else.
-- The toolbar action grants access to the current page. Zhihu badges use permission for `www.zhihu.com`. The extension requests access to other sites when you enable automatic checking on tab switches.
+- The toolbar action grants access to the current page. Badges use site access for `www.zhihu.com` and `movie.douban.com`. Requests for public film reviews go directly to Douban at a limited rate, with credentials and the referring URL omitted.
 
 [Privacy policy (Chinese)](https://sibozhu.github.io/ZhiHuman/privacy/)
 

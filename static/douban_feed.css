@@ -1,0 +1,20 @@
+.zh-douban-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  box-sizing: border-box;
+  margin-inline: 0.55em 0.15em;
+  padding: 0.08em 0.55em;
+  border: 1px solid #d3d9d5;
+  border-radius: 999px;
+  background: #f7f9f7;
+  color: #53615a;
+  font: 500 11px/1.45 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.zh-douban-badge[data-level="clear"] { color: #28613c; }
+.zh-douban-badge[data-level="some"] { color: #805312; border-color: #e2c48a; background: #fff7e7; }
+.zh-douban-badge[data-level="ai"] { color: #ac2923; border-color: #edaaa5; background: #fff0ee; }
+.zh-douban-badge[data-state="partial"],
+.zh-douban-badge[data-scope="excerpt"][data-state="done"] { border-style: dashed; }

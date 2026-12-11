@@ -1,0 +1,18 @@
+import { doubanFilmReviewUrl, isDoubanFilmWork } from "./douban.js";
+import { startDoubanFeed } from "./douban_feed.js";
+import { ext } from "./ext.js";
+
+if ((isDoubanFilmWork(location.href) || doubanFilmReviewUrl(location.href)) && !globalThis.__zhDoubanFeed) {
+  const alive = () => Boolean(ext.runtime?.id);
+  const feed = globalThis.__zhDoubanFeed = startDoubanFeed(() => {
+    if (!alive()) { queueMicrotask(() => feed.stop()); return null; }
+    const port = ext.runtime.connect({ name: "douban-feed" });
+    port.onDisconnect.addListener(() => { void ext.runtime.lastError; });
+    return port;
+  }, { wake: () => {
+    if (alive()) return ext.runtime.sendMessage({ type: "wake" });
+    queueMicrotask(() => feed.stop());
+    return false;
+  } });
+  ext.runtime.onMessage.addListener((m) => { if (m?.type === "douban-feed-panel-ready") feed.reconnect(); });
+}

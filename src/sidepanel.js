@@ -9,6 +9,7 @@ import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
+import { doubanFilmReviewUrl, isDoubanFilmWork, isDoubanPage } from "./douban.js";
 import { bilibiliVideo, subtitleProblem } from "./bilibili.js";
 import { compareVersions, getSeen, news, setSeen } from "./changelog.js";
 import { clock, paragraphsFromCues, timeAt } from "./subtitles.js";
@@ -43,7 +44,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
   set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
-    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。除此之外,扩展不发其他网络请求。");
+    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。豆瓣电影的评论标记会逐条读取浏览到的公开影评全文，请求不带登录凭证。上述检测均在本机进行。");
   const foot = document.getElementById("foot-allow");
   if (foot) {
     const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
@@ -403,6 +404,13 @@ function finish(text, isError = false) {
 
 const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本",
   paper: "论文正文", pdf: "PDF 正文", "pdf-embed": "网页里嵌入的 PDF", "pdf-file": "本地 PDF 文件", subtitles: "B站视频字幕" };
+const DOUBAN_STATUS = {
+  feed: "这个页面的检测标记显示在豆瓣电影的每条短评和影评旁。你也可以选中文字后单独检测。",
+  select: "请打开一篇豆瓣长评或小组主帖，也可以选中文字后再检测。",
+  "group-access": "当前无法确认主帖公开。你可以选中要检测的文字，或在退出豆瓣登录后打开这个主帖。",
+  expand: "请先在豆瓣展开全文，再点「检测当前页面」。",
+  missing: "没有找到单篇正文。你可以选中文字后再检测。",
+};
 
 // A discussion page comes as sections, one per post. Each is chunked on its own so that no chunk mixes two
 // people's writing; posts under the minimum length are left out, as a whole page would be.
@@ -418,7 +426,7 @@ function chunkSections(sections, target) {
   return { chunks, groups, skipped };
 }
 
-async function analyse({ paragraphs, sections = null, title, source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [], video = null }, run) {
+async function analyse({ paragraphs, sections = null, title, source, sourceLabel = SOURCE_LABEL[source] ?? source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [], video = null }, run) {
   if (hit) showAllow(hit, { tabId }); // a reviewed author or site, but this page is newer or undated: say so, then score it
   const chars = countTextChars(paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
@@ -452,7 +460,7 @@ async function analyse({ paragraphs, sections = null, title, source, tabId, key,
   }
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
   job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
-    sourceLabel: SOURCE_LABEL[source] ?? source, locatable, tabId, key: source === "selection" ? null : key, lowHan: !SCORES_EN && (BILINGUAL ? hanShare(joined) : han / letters) < 0.5, otherLatin, notes,
+    sourceLabel, locatable, tabId, key: source === "selection" ? null : key, lowHan: !SCORES_EN && (BILINGUAL ? hanShare(joined) : han / letters) < 0.5, otherLatin, notes,
     groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0, video };
   document.body.dataset.state = "running";
   els.summary.hidden = true; els.sumHl.hidden = true;
@@ -502,6 +510,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       tabId = tab.id;
     }
     const tab = await ext.tabs.get(tabId);
+    if (run !== runSeq) return;
     const key = tab.url ? `${tabId}|${tab.url}` : null;
     // Switching back to a PDF that was already read shows the earlier result instead of reading the file again.
     const done = auto ? finished.get(key) : null;
@@ -519,6 +528,11 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     await inPage(tabId, "resetHighlights", [highlightsOn()]);
     const result = await inPage(tabId, "extract");
     if (run !== runSeq) return;
+    if (result?.doubanStatus) {
+      setBadge(tabId, "");
+      finish(result.doubanStatus === "feed" ? doubanFeedNotice() : DOUBAN_STATUS[result.doubanStatus]);
+      return;
+    }
     if (result?.pdf) { await analysePdf({ tabId, url: result.url ?? tab.url, title: result.title || tab.title, key, auto, force, inPage: true }, run); return; }
     if (result?.list !== undefined) {
       const s = feedStats.get(tabId);
@@ -532,7 +546,9 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     // A video page is read from its subtitles, not its text; a selection on it is still scored as selected.
     if (result?.source !== "selection" && bilibiliVideo(tab.url)) { await analyseVideo({ tabId, tab, key, auto, force }, run); return; }
     // A selection is scored as asked: on a page with several answers the URL may name a different one.
-    const hit = force || result?.source === "selection" ? null : allow.match({ url: result?.url ?? tab.url, author: result?.author, published: result?.published });
+    const douban = result?.source === "douban";
+    const url = douban ? result.url : result?.url ?? tab.url;
+    const hit = force || result?.source === "selection" || (douban && !url) ? null : allow.match({ url, author: result?.author, published: result?.published });
     if (hit?.mode === "verified") {
       showAllow(hit, { tabId, anyway: true });
       setBadge(tabId, "✓", "#2f6f3e");
@@ -540,7 +556,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       return;
     }
     // Too little text of its own, but the page shows a PDF in a frame (a paper's preview page): read the PDF.
-    if (result?.source !== "selection" && countTextChars((result?.paragraphs ?? []).join("\n")) < MIN_TEXT_CHARS) {
+    if (!douban && result?.source !== "selection" && countTextChars((result?.paragraphs ?? []).join("\n")) < MIN_TEXT_CHARS) {
       // The tab itself may be a PDF that another viewer (Adobe Acrobat's extension) has taken over: the document
       // then does not say so, but its address still serves the file.
       let own = false;
@@ -556,8 +572,8 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     }
     // A PDF address that could not be read as one (another viewer shows it, and the site refused a second request).
     if (!result?.paragraphs?.length && looksLikePdf(result?.url ?? tab.url)) throw pdfRefused();
-    if (!result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文");
-    const notes = result.references ? ["参考文献没有检测。"] : [];
+    if (!douban && !result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文");
+    const notes = douban ? ["检测范围仅限本篇已显示的正文，已略去可识别的引文和回复。"] : result.references ? ["参考文献没有检测。"] : [];
     if (result.embeddedPdf && result.source !== "selection") notes.push("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。");
     if (isArxivAbstract(result.url ?? tab.url)) notes.push("这是 arXiv 的摘要页,只检测了摘要。打开 PDF 或 HTML 全文可以检测整篇论文。");
     await analyse({ ...result, tabId, key, auto, allow: hit, notes }, run);
@@ -767,6 +783,14 @@ async function autoAnalyse(tabId, reloaded) {
     beginRun(); finish("这个页面无法检测(浏览器内置页面或本地页面)。");
     return;
   }
+  if (isDoubanPage(tab.url)) {
+    if (!els.page.disabled) {
+      const detail = Boolean(doubanFilmReviewUrl(tab.url));
+      beginRun();
+      finish(detail || isDoubanFilmWork(tab.url) ? doubanFeedNotice(detail) : "点「检测当前页面」开始检测豆瓣正文，也可以先选中文字。");
+    }
+    return;
+  }
   analysePage(tabId, { auto: true });
 }
 
@@ -960,13 +984,24 @@ function renderFeedStats() {
 }
 // The badges are scored in the background page; this panel only holds the switches and shows the counts.
 let feedBg = true; try { feedBg = localStorage.getItem("feed-bg") !== "0"; } catch { /* storage unavailable */ }
+const doubanFeedEl = $("opt-douban");
+try { doubanFeedEl.checked = localStorage.getItem("douban-feed") !== "0"; } catch { /* storage unavailable */ }
+function doubanFeedNotice(detail = false) {
+  if (!doubanFeedEl.checked) return "「豆瓣电影评论旁的检测标记」已在设置中关闭。";
+  return detail ? "自动检测结果显示在影评标题旁。点「检测当前页面」查看逐句结果。" : DOUBAN_STATUS.feed;
+}
 // The background switch serves every kind of badge: it is live while any of them is on.
-const syncBg = () => { if (els.feedBg) els.feedBg.disabled = !feedOn && !$("opt-bili")?.checked; };
+const syncBg = () => { if (els.feedBg) els.feedBg.disabled = !feedOn && !$("opt-bili")?.checked && !doubanFeedEl.checked; };
 if (els.feedBg) { els.feedBg.checked = feedBg; syncBg(); }
 els.feed?.addEventListener("change", () => {
   feedOn = els.feed.checked;
   syncBg();
   try { localStorage.setItem("feed", feedOn ? "1" : "0"); } catch { /* storage unavailable */ }
+  toEngine({ t: "settings" });
+});
+doubanFeedEl.addEventListener("change", () => {
+  try { localStorage.setItem("douban-feed", doubanFeedEl.checked ? "1" : "0"); } catch { /* storage unavailable */ }
+  syncBg();
   toEngine({ t: "settings" });
 });
 // ---- Bilibili cover badges ----
@@ -1105,49 +1140,63 @@ const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stat
 // The model may already be in memory for the badges, or get loaded by another window: show that here too.
 const attachIfLoaded = ({ phase }) => { if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {}); };
 // ---- speed: how long the badges took, from the host's records ----
-let speedLog = [];
+let speedLog = [], doubanReads = {};
+const speedSites = [["bili", "B站", "个视频"], ["zhihu", "知乎", "条"], ["douban", "豆瓣", "条评论"]];
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 function renderSpeed() {
   const box = $("speed"), sites = $("speed-sites"), rows = $("speed-rows"); if (!box) return;
-  box.hidden = !speedLog.length; $("speed-none").hidden = !!speedLog.length;
+  box.hidden = !speedLog.length && !doubanReads.total; $("speed-none").hidden = !box.hidden;
   sites.replaceChildren(); rows.replaceChildren();
-  for (const [site, name, unit] of [["bili", "B站视频", "个视频"], ["zhihu", "知乎", "条"]]) {
-    const all = batches(speedLog, site); if (!all.length) continue;
-    const s = summarise(all[all.length - 1]), div = el("div", null, "speed-site");
+  for (const [site, name, unit] of speedSites) {
+    const all = batches(speedLog, site), s = summarise(all.at(-1) ?? []);
+    const douban = site === "douban";
+    if (!s && !(douban && doubanReads.total)) continue;
+    const div = el("div", null, "speed-site");
+    sites.append(div);
+    if (douban && doubanReads.total) div.append(el("p", `豆瓣本次会话读取 ${doubanReads.total} 次，遭拒或限流 ${doubanReads.refused} 次。`));
+    if (!s) continue;
     div.append(el("b", `${name} · 最近一批`), document.createElement("br"),
-      el("span", `${s.count} ${unit},共 ${secs(s.wallMs)}`, "big"), el("span", ` · 第一个标记 ${secs(s.firstMs)} · 平均每${unit.replace("个", "")} ${secs(s.perItemMs)}`));
+      el("span", `${s.count} ${unit}，共 ${secs(s.wallMs)}`, "big"), el("span", ` · 第一个标记 ${secs(s.firstMs)} · 平均每${unit.replace("个", "")} ${secs(s.perItemMs)}`));
     const dl = el("dl");
     const row = (k, v) => dl.append(el("dt", k), el("dd", v));
-    if (s.staged) row("全部出现初步标记", secs(s.allFirstMs));
-    if (s.slotMs != null) { row("在页面里排队(平均)", secs(s.lineMs)); row("等待轮到读取(平均)", secs(s.slotMs)); row("读取字幕(平均)", secs(s.readMs)); }
+    if (douban) row("首个进队起 5 秒内完成", `${s.completedIn5s} 条`);
+    if (s.staged) row("全部出现首个标记", secs(s.allFirstMs));
+    if (s.lineMs != null) row("在页面里排队(平均)", secs(s.lineMs));
+    if (s.slotMs != null) row("等待读取(平均)", secs(s.slotMs));
+    if (s.readMs != null) row(douban ? "读取影评(平均)" : "读取字幕(平均)", secs(s.readMs));
     row("排队等模型(平均)", secs(s.queueMs));
-    row("模型检测(平均 / 中位)", `${secs(s.inferMs)} / ${secs(s.inferMedianMs)}`);
-    row("检测速度", `每秒 ${Math.round(s.charsPerSec)} 字 · ${engineName(s)}`);
-    row("模型在算的时间占比", `${Math.round(s.modelBusy * 100)}%`);
-    if (s.loadMs >= 500) row("其中加载模型", secs(s.loadMs));
-    div.append(dl, el("p", verdict(s)));
-    sites.append(div);
+    if (s.reused) row("复用检测结果", `${s.reused} 条`);
+    if (s.reused < s.count) {
+      row("模型检测(平均 / 中位)", `${secs(s.inferMs)} / ${secs(s.inferMedianMs)}`);
+      row("检测速度", `每秒 ${Math.round(s.charsPerSec)} 字 · ${engineName(s)}`);
+      row("模型在算的时间占比", `${Math.round(s.modelBusy * 100)}%`);
+      if (s.loadMs >= (douban ? 1 : 500)) row("其中加载模型", secs(s.loadMs));
+    }
+    div.append(dl, el("p", verdict(s, site)));
   }
   const head = el("tr"); for (const h of ["", "字数", "排队", "等读取", "读取", "等模型", "检测", "合计"]) head.append(el("th", h)); rows.append(head);
   let prev = null;
   for (const r of [...speedLog].reverse().slice(0, 40)) {
     const tr = el("tr", null, prev && (prev.load !== r.load || began(prev) - r.at >= BATCH_GAP_MS) ? "gap" : ""), ms = (x) => (x == null ? "" : (x / 1000).toFixed(1));
     const st = steps(r);
-    for (const c of [r.site === "bili" ? "B站" : "知乎", r.chars ?? "", ms(r.page?.lineMs), ms(r.page?.slotMs), ms(r.page?.readMs), ms(st.queueMs + st.loadMs), ms(st.inferMs), ms(whole(r))]) tr.append(el("td", String(c)));
+    const name = speedSites.find(([site]) => site === r.site)?.[1], inference = r.reuse ? "复用" : ms(st.inferMs);
+    for (const c of [name, r.chars ?? "", ms(r.page?.lineMs), ms(r.page?.slotMs), ms(r.page?.readMs), ms(st.queueMs + st.loadMs), inference, ms(whole(r))]) tr.append(el("td", String(c)));
     rows.append(tr); prev = r;
   }
 }
 $("speed-copy")?.addEventListener("click", async (e) => {
   const b = e.currentTarget;
-  try { await navigator.clipboard.writeText(exportText(speedLog, __VERSION__)); b.textContent = "已复制"; } catch { b.textContent = "复制失败"; }
+  try { await navigator.clipboard.writeText(exportText(speedLog, __VERSION__, doubanReads)); b.textContent = "已复制"; } catch { b.textContent = "复制失败"; }
   setTimeout(() => { b.textContent = "复制这些数字"; }, 2000);
 });
-$("speed-clear")?.addEventListener("click", () => { speedLog = []; renderSpeed(); toEngine({ t: "speed-clear" }); });
+const clearSpeed = () => { speedLog = []; doubanReads = {}; renderSpeed(); };
+$("speed-clear")?.addEventListener("click", () => { clearSpeed(); toEngine({ t: "speed-clear" }); });
 openEngine({
-  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); speedLog = Array.isArray(m.speed) ? m.speed.filter(valid) : []; renderSpeed(); },
+  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); speedLog = Array.isArray(m.speed) ? m.speed.filter(valid) : []; doubanReads = m.doubanReads ?? {}; renderSpeed(); },
   stats: onFeedStats, phase: attachIfLoaded,
   speed: (m) => { if (valid(m.entry)) { speedLog.push(m.entry); if (speedLog.length > 80) speedLog.shift(); renderSpeed(); } },
-  "speed-reset": () => { speedLog = []; renderSpeed(); },
+  "douban-reads": (m) => { doubanReads = m.reads; renderSpeed(); },
+  "speed-reset": clearSpeed,
 });
 // The welcome page's button: start the first download without a second click.
 ext.runtime?.onMessage?.addListener((m, _sender, respond) => {
