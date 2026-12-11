@@ -4,7 +4,7 @@ import * as ort from "./ort/ort.webgpu.min.mjs";
 import { Tokenizer } from "@huggingface/tokenizers";
 import { scoreSentences, scoreSentencesAt } from "./sentences.js";
 import { WordPiece } from "./wordpiece.js";
-import { loadModel } from "./modelstore.js";
+import { loadModel, loadModelFrom } from "./modelstore.js";
 import { encodeText } from "./encode.js";
 import { textTypeOf } from "./language.js";
 
@@ -200,7 +200,7 @@ async function passesSelfCheck(sess) {
   return { ok: dBin <= tol && dGen <= tol && dSeg <= tol, dBin, dGen, dSeg };
 }
 
-async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }) {
+async function init({ forceBackend, noHalf, allowDownload, prefer, testSources, modelBase }) {
   const t0 = performance.now();
   ort.env.wasm.wasmPaths = BASE + "ort/";
   const cores = navigator.hardwareConcurrency || 4;
@@ -219,9 +219,12 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }
     // A source inside the package is given relative to it.
     manifest.sources = manifest.sources.map((src) => ({ ...src, base: new URL(src.base, BASE).href }));
     stopLoading = false;
-    const load = () => loadModel(manifest, { allowDownload, prefer, sources: testSources, status: (s) => post({ type: "status", ...s }), isCancelled: () => stopLoading });
-    // A hosted detector can be open in multiple tabs that share the same model cache.
-    const files = navigator.locks ? await navigator.locks.request("zhihuman-model", load) : await load();
+    const status = (s) => post({ type: "status", ...s });
+    const load = () => loadModel(manifest, { allowDownload, prefer, sources: testSources, status, isCancelled: () => stopLoading });
+    // The desktop app keeps the files itself and passes their folder; elsewhere they are in the browser's storage,
+    // which a hosted detector open in several tabs shares.
+    const files = modelBase ? await loadModelFrom(modelBase, manifest, { status })
+      : navigator.locks ? await navigator.locks.request("zhihuman-model", load) : await load();
     tokenizer = new Tokenizer(files.tokenizerJson, files.tokenizerConfig); mapping = null;
     const pre = tokenizer.encode("").ids;
     if (pre.length !== 2) throw new Error("分词器对空文本的编码与预期不符");

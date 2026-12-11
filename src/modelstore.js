@@ -279,3 +279,21 @@ export async function loadModel(manifest, { allowDownload, prefer, sources, stat
   const text = async (name) => new TextDecoder().decode(await readAll(d, name));
   return { emb, weights, tokenizerJson: JSON.parse(await text(RUNTIME.tok)), tokenizerConfig: JSON.parse(await text(RUNTIME.tokCfg)) };
 }
+
+// The same files kept outside the browser, as plain files the page can fetch (the desktop app checks them
+// against the manifest before it serves them). `base` is the URL of their folder.
+export async function loadModelFrom(base, manifest, { status }) {
+  const get = async (name, what) => {
+    const file = manifest.files.find((f) => local(f) === name);
+    status(what);
+    const res = await fetch(new URL(name, base));
+    if (!res.ok) throw Object.assign(new Error(`检测模型还没有准备好(${name}:HTTP ${res.status})`), { code: "need-model" });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (file && bytes.byteLength !== file.size) throw Object.assign(new Error(`模型文件 ${name} 大小不对`), { code: "need-model" });
+    return bytes;
+  };
+  const emb = await get(RUNTIME.emb, { stage: "embeddings", text: "读取词表向量…" });
+  const weights = await get(RUNTIME.weights, { stage: "model", text: "读取模型权重…" });
+  const text = async (name) => JSON.parse(new TextDecoder().decode(await get(name, { stage: "tokenizer", text: "加载分词器…" })));
+  return { emb, weights, tokenizerJson: await text(RUNTIME.tok), tokenizerConfig: await text(RUNTIME.tokCfg) };
+}

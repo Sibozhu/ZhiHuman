@@ -1,0 +1,92 @@
+{
+  "name": "zhihuman-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "人乎 desktop widget: checks text for AI writing signals on this computer",
+  "main": "main.js",
+  "type": "commonjs",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "electron:install": "node -e \"try { require('electron') } catch { require('node:child_process').execFileSync(process.execPath, ['node_modules/electron/install.js'], { stdio: 'inherit' }) }\"",
+    "start": "npm run build && npm run electron:install && electron .",
+    "icons": "node icons.mjs",
+    "dist": "npm run build && electron-builder --mac --publish never",
+    "test": "node test-model.mjs && npm run build && node test.mjs",
+    "test:model": "node test-model.mjs"
+  },
+  "productName": "人乎",
+  "author": "ZhiHuman",
+  "build": {
+    "appId": "io.github.sibozhu.zhihuman.desktop",
+    "productName": "人乎",
+    "artifactName": "zhihuman-desktop-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "model.js",
+      "app/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin",
+        "filter": [
+          "zhihuman-helper"
+        ]
+      }
+    ],
+    "asarUnpack": [],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSHumanReadableCopyright": "MIT License"
+      },
+      "icon": "resources/icon.icns",
+      "hardenedRuntime": true,
+      "entitlements": "resources/entitlements.mac.plist",
+      "entitlementsInherit": "resources/entitlements.mac.plist"
+    },
+    "dmg": {
+      "title": "人乎 ${version}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
+  }
+}

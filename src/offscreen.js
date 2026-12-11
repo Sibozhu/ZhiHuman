@@ -61,7 +61,10 @@ function start(params) {
   w.addEventListener("message", (ev) => { if (w === worker) onWorker(ev.data); });
   w.addEventListener("error", (e) => { if (w === worker) reset(e?.message || "推理线程异常退出"); });
   setPhase("init");
-  w.postMessage({ type: "init", ...params, forceBackend: fallback ?? params.forceBackend ?? null, noHalf: noHalf || params.noHalf === true || halfRefused() });
+  // Only these reach the worker. The parameters arrive over a port that any of the extension's own scripts can
+  // open, and the worker has options (a folder to load unverified model files from) that are not for them.
+  const { allowDownload, prefer, testSources } = params;
+  w.postMessage({ type: "init", allowDownload, prefer, testSources, forceBackend: fallback ?? params.forceBackend ?? null, noHalf: noHalf || params.noHalf === true || halfRefused() });
 }
 
 function onWorker(m) {
