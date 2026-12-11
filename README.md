@@ -12,30 +12,49 @@
 <p align="center">
   <a href="https://sibozhu.github.io/ZhiHuman/">项目网站</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本记录</a> ·
+  <a href="ROADMAP.md">路线图</a> ·
   <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Chrome 应用商店里的当前版本"></a>
-  <img src="https://img.shields.io/badge/Chrome-121%2B-4285F4" alt="Chrome 121 或更新版本">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><strong>从 Chrome 商店安装</strong></a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install">手动安装 ZIP</a>
+  <br>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Chrome 应用商店当前版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT"></a>
 </p>
 
-<div align="center">
+<p align="center">
+  <a href="#firefox">Firefox 安装</a> ·
+  <a href="#油猴">油猴安装</a> ·
+  <a href="#dsh-web">DSH Web 安装</a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS 安装</a>
+</p>
 
-| 渠道 | 适合 | 安装入口 |
+<!-- roadmap:begin -->
+## 已适配的平台
+
+<table><tr>
+<td width="33%"><a href="docs/assets/zhihu-preview.webp"><img src="docs/assets/zhihu-preview.webp" width="280" alt="示例问题页的回答旁显示检测标签"></a><br><strong>知乎</strong><br>推荐列表和问题页逐条标记回答，展开后可按需高亮。<br><a href="#在知乎使用">使用说明</a></td>
+<td width="33%"><a href="docs/assets/bilibili-preview.webp"><img src="docs/assets/bilibili-preview.webp" width="280" alt="B 站测试页面的视频封面上显示示例字幕分数"></a><br><strong>B 站</strong><br>检测视频的中文字幕。Chrome 可开启视频封面标记。<br><a href="#在-b站视频上使用">使用说明</a></td>
+<td width="33%"><a href="docs/assets/douban-preview.webp"><img src="docs/assets/douban-preview.webp" width="280" alt="豆瓣电影测试页面的长评旁显示示例分数，短评显示字数不足"></a><br><strong>豆瓣电影</strong><br>作品页、短评页和影评列表逐条标记，单篇影评的标题旁也有标签。<br><a href="#在豆瓣使用">使用说明</a></td>
+</tr></table>
+
+截图来自扩展的演示页面，分数为示例。点击图片可查看原图。
+
+## 平台与语种进展
+
+| 状态 | 条目 | 进展 |
 | --- | --- | --- |
-| **Chrome 扩展** | 检测网页、选区、知乎和豆瓣电影评论 | [**从 Chrome 商店安装**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
-| **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
-| **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
-| **Firefox** | 检测网页、选区、知乎和豆瓣电影评论 | [**查看 Firefox 安装步骤**](#firefox) |
-| **macOS 桌面版** | 在任何应用里检测选中的文字，或框选屏幕识别文字 | [**安装与授权步骤**](https://sibozhu.github.io/ZhiHuman/install/macos/) · [下载](https://sibozhu.github.io/ZhiHuman/install/macos/#download) |
+| 已发布 | 豆瓣电影已适配 | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
+| 已提 PR | B 站按语言选字幕 | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
+| 待认领 | 公开单篇适配 | [掘金](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [聚宽](https://github.com/Sibozhu/ZhiHuman/issues/65) |
+| 待评测 | 英文误报评测 | [提供样本](https://github.com/Sibozhu/ZhiHuman/issues/66) |
 
-</div>
+当前提供中文检测。英文检测暂时关闭，欢迎提供可公开复测的英文及其他语种样本。
 
-<p align="center"><img src="docs/zhihu-hero.jpg" width="900" alt="注意力很贵，不如留给人写的文字。人乎在知乎列表的每个标题旁显示 AI 写作信号的标记，并在回答正文里逐句高亮"></p>
-
-*图中的界面和回答是演示样例。* [查看 Chrome 扩展的实测截图](https://sibozhu.github.io/ZhiHuman/assets/zhihu-question.png)
+[完整路线图](ROADMAP.md) · [查看官网进度](https://sibozhu.github.io/ZhiHuman/roadmap/)
+<!-- roadmap:end -->
 
 ## 安装与首次使用
 

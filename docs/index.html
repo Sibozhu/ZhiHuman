@@ -4,71 +4,118 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>人乎（ZhiHuman） · 在本机查看 AI 写作信号</title>
-<meta name="description" content="人乎在本机查看 AI 写作信号。可使用 Chrome 扩展、Firefox 版、油猴脚本、DeepSeek Harness Web 插件或 macOS 桌面版。">
+<meta name="description" content="人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣电影。">
 <meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./assets/site.css">
 </head>
-<body>
+<body class="progress-pages">
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="./"><img src="./assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航"><a href="./" aria-current="page">首页</a><a href="./#other-installs">安装</a><a href="./allowlist/">白名单</a><a href="./submit/">申请加入白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
+    <nav aria-label="网站导航"><a href="./" aria-current="page">首页</a><a href="./#other-installs">安装</a><a href="./#platforms">已适配平台</a><a href="./roadmap/">路线图</a><a href="./allowlist/">白名单</a><a href="./submit/">申请加入白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
   </div>
 </header>
 <main>
 
-<section class="wrap install-overview" id="other-installs" aria-label="安装方式">
+<section class="wrap home-hero" id="other-installs" aria-label="安装方式">
   <h1>在本机查看 AI 写作信号</h1>
   <p class="lead">模型在你的电脑上运行，文字留在本机。</p>
-  <div class="install-grid">
-    <article class="install-card">
-      <h2>Chrome 扩展 <span class="channel-version">v0.18.0</span></h2>
-      <p>检测网页、选区、知乎回答和豆瓣电影评论。</p>
-      <div class="install-actions"><a class="btn primary" href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio" target="_blank" rel="noopener">从 Chrome 商店安装 <span class="arrow" aria-hidden="true">→</span></a></div>
-      <a class="install-secondary" href="install/chrome/">Chrome 安装与使用指南</a>
-    </article>
-    <article class="install-card">
-      <h2>Firefox <span class="channel-version">v0.18.0</span></h2>
-      <p>检测网页、选区、知乎回答和豆瓣电影评论。需临时载入。</p>
-      <div class="install-actions"><a class="btn" href="install/firefox/">查看 Firefox 安装步骤 <span class="arrow" aria-hidden="true">→</span></a></div>
-      <a class="install-secondary" href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.18.0/zhihuman-firefox.zip">下载 Firefox 安装包</a>
-    </article>
-    <article class="install-card">
-      <h2>油猴 <span class="channel-name">Tampermonkey</span></h2>
-      <p>已有油猴，刷知乎时逐条标记回答。</p>
-      <div class="install-actions"><a class="btn" href="install/tampermonkey/">查看脚本导入步骤 <span class="arrow" aria-hidden="true">→</span></a></div>
-      <a class="install-secondary" href="downloads/zhihuman-zhihu.user.js" download>下载脚本文件</a>
-    </article>
-    <article class="install-card">
-      <h2>DSH Web</h2>
-      <p>在 DSH 面板检测粘贴文字。</p>
-      <div class="install-actions"><a class="btn" href="install/dsh/">查看 DSH 安装命令 <span class="arrow" aria-hidden="true">→</span></a></div>
-      <a class="install-secondary" href="downloads/zhihuman-dsh.tgz" download>下载 DSH 安装包</a>
-    </article>
-    <article class="install-card wide">
-      <h2>macOS 桌面版 <span class="channel-version">v0.1.0</span></h2>
-      <p>菜单栏里的小组件，不限于浏览器。在任何应用里检测选中的文字，或框选屏幕上的文字。安装后需要按步骤放行和授权。</p>
-      <div class="install-actions"><a class="btn" href="install/macos/">查看 macOS 安装与授权步骤 <span class="arrow" aria-hidden="true">→</span></a></div>
-      <a class="install-secondary" href="install/macos/#download">下载安装包（Apple 芯片 / Intel）</a>
-    </article>
+  <div class="home-actions">
+    <a class="btn primary" href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio" target="_blank" rel="noopener">从 Chrome 商店安装 <span class="arrow" aria-hidden="true">→</span></a>
+    <a class="channel-version" href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0" target="_blank" rel="noopener">v0.18.0</a>
+    <a href="install/chrome/">Chrome 使用指南</a>
+    <a href="install/chrome/#manual-install">手动安装 ZIP</a>
   </div>
-  <p class="fine install-note">首次准备模型需下载约 653 MB。</p>
+  <nav class="channel-strip" aria-label="其他安装方式">
+    <a href="install/firefox/"><strong>Firefox <span class="arrow" aria-hidden="true">→</span></strong><span>临时载入扩展</span></a>
+    <a href="install/tampermonkey/"><strong>油猴 <span class="arrow" aria-hidden="true">→</span></strong><span>在知乎逐条标记</span></a>
+    <a href="install/dsh/"><strong>DSH Web <span class="arrow" aria-hidden="true">→</span></strong><span>在面板检测粘贴文字</span></a>
+    <a href="install/macos/"><strong>macOS 桌面版 <span class="arrow" aria-hidden="true">→</span></strong><span>检测选区和屏幕文字</span></a>
+  </nav>
+  <p class="home-note">首次使用需下载约 653 MB 的模型。</p>
 </section>
 
-<section class="wrap section">
-  <div class="section-head">
-    <h2>在知乎逐条查看回答标记</h2>
-    <p class="lead">列表页的标记在标题右侧，问题页的标记在回答的作者信息下方。滚动时会检测新加载的回答。</p>
+<section class="wrap progress-section" id="platforms">
+  <div class="progress-heading">
+    <h2>已适配的平台</h2>
+    <p class="home-note">演示页面与示例分数 · 点击可放大</p>
   </div>
-  <figure class="frame">
-    <img class="demo" src="assets/zhihu-hero.jpg" width="1600" height="1000" alt="注意力很贵，不如留给人写的文字。人乎在知乎列表的每个标题旁显示 AI 写作信号的标记，并在回答正文里逐句高亮" loading="lazy">
-    <figcaption>图中的界面和回答是演示样例。<a href="assets/zhihu-question.png">查看 Chrome 扩展的实测截图</a></figcaption>
-  </figure>
+  <div class="platform-grid">
+    <article class="platform-card">
+      <a class="platform-shot" href="assets/zhihu-preview.webp" aria-label="放大知乎示例图" data-shot>
+        <img src="assets/zhihu-preview.webp" width="1330" height="485" alt="示例问题页的回答旁显示检测标签" loading="lazy">
+        <span aria-hidden="true">放大</span>
+      </a>
+      <div class="platform-copy">
+        <h3>知乎</h3>
+        <p>推荐列表和问题页逐条标记回答，展开后可按需高亮。</p>
+        <a href="https://github.com/Sibozhu/ZhiHuman/blob/main/README.md#%E5%9C%A8%E7%9F%A5%E4%B9%8E%E4%BD%BF%E7%94%A8" target="_blank" rel="noopener">使用说明 ↗</a>
+      </div>
+    </article>
+    <article class="platform-card">
+      <a class="platform-shot" href="assets/bilibili-preview.webp" aria-label="放大B 站示例图" data-shot>
+        <img src="assets/bilibili-preview.webp" width="1320" height="548" alt="B 站测试页面的视频封面上显示示例字幕分数" loading="lazy">
+        <span aria-hidden="true">放大</span>
+      </a>
+      <div class="platform-copy">
+        <h3>B 站</h3>
+        <p>检测视频的中文字幕。Chrome 可开启视频封面标记。</p>
+        <a href="https://github.com/Sibozhu/ZhiHuman/blob/main/README.md#%E5%9C%A8-b%E7%AB%99%E8%A7%86%E9%A2%91%E4%B8%8A%E4%BD%BF%E7%94%A8" target="_blank" rel="noopener">使用说明 ↗</a>
+      </div>
+    </article>
+    <article class="platform-card">
+      <a class="platform-shot" href="assets/douban-preview.webp" aria-label="放大豆瓣电影示例图" data-shot>
+        <img src="assets/douban-preview.webp" width="1320" height="600" alt="豆瓣电影测试页面的长评旁显示示例分数，短评显示字数不足" loading="lazy">
+        <span aria-hidden="true">放大</span>
+      </a>
+      <div class="platform-copy">
+        <h3>豆瓣电影</h3>
+        <p>作品页、短评页和影评列表逐条标记，单篇影评的标题旁也有标签。</p>
+        <a href="https://github.com/Sibozhu/ZhiHuman/blob/main/README.md#%E5%9C%A8%E8%B1%86%E7%93%A3%E4%BD%BF%E7%94%A8" target="_blank" rel="noopener">使用说明 ↗</a>
+      </div>
+    </article></div>
 </section>
 
-<section class="wrap section split">
+<section class="wrap progress-section" id="progress">
+  <div class="progress-heading">
+    <h2>适配进展</h2>
+    <a href="roadmap/">查看完整路线图 →</a>
+  </div>
+  <div class="progress-board" data-progress-board>
+    <div class="progress-board-head">
+      <span>平台与语种</span>
+      <div role="group" aria-label="筛选进展" data-filters hidden>
+        <button type="button" data-filter="all" aria-pressed="true">全部</button>
+        <button type="button" data-filter="platform" aria-pressed="false">平台</button>
+        <button type="button" data-filter="language" aria-pressed="false">语种</button>
+      </div>
+    </div>
+    <ul class="progress-rows"><li class="progress-row" data-track="platform">
+    <span class="progress-status" data-status="release">已发布</span>
+    <div><h3>豆瓣电影已适配</h3><p>作品页和列表逐条标记，单篇影评标签上线。</p></div>
+    <div class="progress-link"><a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0" target="_blank" rel="noopener">v0.18.0 ↗</a></div>
+  </li>
+<li class="progress-row" data-track="platform">
+    <span class="progress-status" data-status="pull">已提 PR</span>
+    <div><h3>B 站按语言选字幕</h3><p>将字幕列表和单条字幕的读取拆成两步。</p></div>
+    <div class="progress-link"><a href="https://github.com/Sibozhu/ZhiHuman/pull/55" target="_blank" rel="noopener">PR #55 ↗</a></div>
+  </li>
+<li class="progress-row" data-track="platform">
+    <span class="progress-status" data-status="task">待认领</span>
+    <div><h3>掘金、CSDN、聚宽</h3><p>从公开单篇开始，欢迎认领或提供页面样本。</p></div>
+    <div class="progress-link"><a href="roadmap/#recent-tasks">查看任务 →</a></div>
+  </li>
+<li class="progress-row" data-track="language">
+    <span class="progress-status" data-status="study">待评测</span>
+    <div><h3>英文误报评测</h3><p>英文检测暂时关闭，欢迎提供有公开出处的样本。</p></div>
+    <div class="progress-link"><a href="roadmap/#languages">语种计划 →</a></div>
+  </li></ul>
+  </div>
+</section>
+
+<section class="wrap progress-section split">
   <div>
     <h2>怎么读检测结果</h2>
     <p>卡片上的百分比表示有 AI 写作信号的句子占已检测文字的比例。少于 200 字会显示「字数不足」。检测可能误报或漏报，结果仅供阅读参考。</p>
@@ -79,6 +126,10 @@
     <a href="allowlist/">查看白名单</a>
   </div>
 </section>
+<dialog class="shot-dialog" aria-label="扩展演示截图">
+  <form method="dialog"><button>关闭</button></form>
+  <img alt="">
+</dialog>
 </main>
 <footer class="bottom">
   <div class="wrap">
@@ -87,6 +138,6 @@
     <p class="fine">项目网站没有访问统计。</p>
   </div>
 </footer>
-
+<script src="assets/progress.js" defer></script>
 </body>
 </html>

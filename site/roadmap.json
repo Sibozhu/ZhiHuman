@@ -1,0 +1,109 @@
+{
+  "platforms": [
+    {
+      "image": "zhihu-preview.webp",
+      "width": 1330,
+      "height": 485,
+      "zh": {
+        "name": "知乎",
+        "scope": "推荐列表和问题页逐条标记回答，展开后可按需高亮。",
+        "guide": "在知乎使用",
+        "alt": "示例问题页的回答旁显示检测标签"
+      },
+      "en": {
+        "name": "Zhihu",
+        "scope": "See badges on individual answers in feeds and question pages. Turn on highlighting to see flagged sentences in expanded answers.",
+        "guide": "browse-zhihu-answers",
+        "alt": "An example question page with a badge beside an answer"
+      }
+    },
+    {
+      "image": "bilibili-preview.webp",
+      "width": 1320,
+      "height": 548,
+      "zh": {
+        "name": "B 站",
+        "scope": "检测视频的中文字幕。Chrome 可开启视频封面标记。",
+        "guide": "在-b站视频上使用",
+        "alt": "B 站测试页面的视频封面上显示示例字幕分数"
+      },
+      "en": {
+        "name": "Bilibili",
+        "scope": "Check Chinese video subtitles. In Chrome, you can also turn on cover badges.",
+        "guide": "bilibili-videos",
+        "alt": "Example subtitle scores shown on video covers in a test page"
+      }
+    },
+    {
+      "image": "douban-preview.webp",
+      "width": 1320,
+      "height": 600,
+      "zh": {
+        "name": "豆瓣电影",
+        "scope": "作品页、短评页和影评列表逐条标记，单篇影评的标题旁也有标签。",
+        "guide": "在豆瓣使用",
+        "alt": "豆瓣电影测试页面的长评旁显示示例分数，短评显示字数不足"
+      },
+      "en": {
+        "name": "Douban Film",
+        "scope": "See badges on comments and reviews in film pages and lists, or beside a review title when you open it.",
+        "guide": "browse-douban-film-reviews",
+        "alt": "A film review test page shows an example score and a too-short label"
+      }
+    }
+  ],
+  "updates": [
+    {
+      "kind": "release",
+      "ref": "v0.18.0",
+      "zh": {
+        "title": "豆瓣电影已适配",
+        "detail": "作品页和列表逐条标记，单篇影评标签上线。"
+      },
+      "en": {
+        "title": "Douban Film support shipped",
+        "detail": "Per-review badges are available on film pages, in lists, and on individual reviews."
+      }
+    },
+    {
+      "kind": "pull",
+      "ref": 55,
+      "zh": {
+        "title": "B 站按语言选字幕",
+        "detail": "将字幕列表和单条字幕的读取拆成两步。"
+      },
+      "en": {
+        "title": "Pick Bilibili subtitles by language",
+        "detail": "Fetch the list of subtitle tracks separately from the selected track."
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "name": "掘金",
+      "englishName": "Juejin",
+      "issue": 63,
+      "scope": "提取公开技术文章正文，在单篇标题旁显示检测标签。"
+    },
+    {
+      "name": "CSDN",
+      "englishName": "CSDN",
+      "issue": 64,
+      "scope": "支持公开博客单篇，跳过目录、推荐区和代码块。"
+    },
+    {
+      "name": "聚宽",
+      "englishName": "JoinQuant",
+      "issue": 65,
+      "scope": "确认公开策略帖的页面结构，提取文字说明并在标题旁显示标签。"
+    }
+  ],
+  "englishIssue": 66,
+  "candidates": [
+    { "name": "博客园", "scope": "公开技术博客。参考掘金和 CSDN 的正文提取与标签体验。" },
+    { "name": "微信公众号", "scope": "已有侧栏正文检测，候选任务是增强单篇文章的检测体验。" },
+    { "name": "豆瓣书评、乐评和公开小组长帖", "scope": "已有侧栏正文检测，调研在各自的列表上逐条标记。" },
+    { "name": "雪球", "scope": "评估公开长帖的正文提取与投资分析文体上的误报。" },
+    { "name": "什么值得买", "scope": "调研公开长评测和折叠正文的读取方式。" }
+  ]
+}
