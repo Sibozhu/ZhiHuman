@@ -202,7 +202,8 @@ await test("the website builds with the allowlist and the privacy policy", async
     const roadmap = readFileSync(join(out, "roadmap", "index.html"), "utf8");
     assert.ok(roadmap.includes('id="recent-tasks"'));
     assert.ok(roadmap.includes('id="languages"'));
-    for (const issue of [...progress.tasks.map((task) => task.issue), progress.englishIssue]) {
+    const linkedIssues = [...progress.tasks, ...progress.candidates].map(({ issue }) => issue).filter(Boolean);
+    for (const issue of [...linkedIssues, progress.englishIssue]) {
       assert.ok(roadmap.includes('/issues/' + issue + '"'), String(issue));
     }
     for (const channel of ["chrome", "firefox", "tampermonkey", "dsh", "macos"]) {

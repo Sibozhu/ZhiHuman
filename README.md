@@ -48,7 +48,7 @@
 | --- | --- | --- |
 | 已发布 | 豆瓣电影已适配 | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
 | 已提 PR | B 站按语言选字幕 | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
-| 待认领 | 公开单篇适配 | [掘金](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [聚宽](https://github.com/Sibozhu/ZhiHuman/issues/65) |
+| 待认领 | 公开单篇适配 | [掘金](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [小红书](https://github.com/Sibozhu/ZhiHuman/issues/68) |
 | 待评测 | 英文误报评测 | [提供样本](https://github.com/Sibozhu/ZhiHuman/issues/66) |
 
 当前提供中文检测。英文检测暂时关闭，欢迎提供可公开复测的英文及其他语种样本。

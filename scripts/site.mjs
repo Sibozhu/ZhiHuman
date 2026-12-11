@@ -201,7 +201,7 @@ function home() {
 function roadmapPage() {
   return page({
     path: "roadmap/", title: "适配路线图 · 人乎（ZhiHuman）",
-    description: "查看人乎的平台与语种适配进展，认领掘金、CSDN、聚宽的适配任务。",
+    description: "查看人乎的平台与语种适配进展，提供页面样本或认领任务。",
     progress: true, scripts: progressScript("../"),
     body: `
 <section class="wrap page-head roadmap-head">
@@ -233,8 +233,11 @@ function roadmapPage() {
     <h2>候选平台</h2>
     ${ext(recommendLink(GH), "推荐或认领候选平台 ↗")}
   </div>
-  <dl class="candidate-list">${roadmap.candidates.map(({ name, scope }) => `
-    <div><dt>${esc(name)}</dt><dd>${esc(scope)}</dd></div>`).join("")}
+  <dl class="candidate-list">${roadmap.candidates.map(({ name, scope, issue }) => {
+    const link = issue ? " " + ext(`${GH}/issues/${issue}`, `Issue #${issue} ↗`) : "";
+    return `
+    <div><dt>${esc(name)}</dt><dd>${esc(scope)}${link}</dd></div>`;
+  }).join("")}
   </dl>
 </section>
 <section class="wrap progress-section" id="languages">
