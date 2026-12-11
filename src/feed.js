@@ -9,7 +9,7 @@ import { hanShare } from "./language.js";
 
 const CHUNK = 800;
 const CACHE_MAX = 500;
-const SOME_PCT = 10; // share of flagged text at which a card not judged AI is still marked amber (this extension's own cut-off)
+export const SOME_PCT = 10; // share of flagged text at which a card not judged AI is still marked amber (this extension's own cut-off)
 // A card key ("answer:123", "article:456") as the allowlist files the same content.
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 

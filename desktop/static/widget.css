@@ -94,8 +94,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 2px
 .verdict { display: flex; align-items: center; gap: 12px; }
 .verdict h2 { margin: 0 0 2px; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
 #summary[data-level="clear"] h2 { color: var(--clear); }
-#summary[data-level="high"] h2 { color: var(--strong); }
-#summary[data-level="mid"] h2 { color: var(--weak); }
+#summary[data-level="ai"] h2 { color: var(--strong); }
+#summary[data-level="some"] h2 { color: var(--weak); }
 #gauge { flex: none; }
 #gauge circle { fill: none; stroke-width: 6; stroke-linecap: round; transition: stroke-dasharray .4s ease; }
 #gauge .g-track { stroke: var(--fill-strong); }
@@ -120,6 +120,7 @@ details p { margin: 4px 0 0 10px; line-height: 1.6; }
 #result { margin-top: 12px; font-size: 13.5px; line-height: 1.75; }
 #result p { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #result .pending { color: var(--tertiary); }
+#result .note { display: block; margin-top: 4px; color: var(--tertiary); font-size: 11px; line-height: 1.5; white-space: normal; }
 #result mark { color: inherit; background: var(--weak-bg); border-radius: 3px; padding: 1px 0; }
 #result mark.strong { background: var(--strong-bg); }
 #result.only .plain { display: none; }

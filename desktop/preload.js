@@ -1,6 +1,8 @@
 // What the widget page can ask of the app: the clipboard text, the selected text or screen text (through the native
 // helper), whether the window floats, the menu, and the model files. Everything else stays in the page.
 const { contextBridge, ipcRenderer } = require("electron");
+// Set by the app only when it runs from source (main.js); the packaged app has no test hooks.
+const DEV = process.argv.includes("--zhihuman-dev");
 
 contextBridge.exposeInMainWorld("zhihumanDesktop", {
   readClipboard: () => ipcRenderer.invoke("clipboard-text"),
@@ -14,8 +16,7 @@ contextBridge.exposeInMainWorld("zhihumanDesktop", {
   checkScreen: () => ipcRenderer.invoke("check-screen"),
   askPermission: (which) => ipcRenderer.invoke("ask-permission", which === "screen" ? "screen" : "accessibility"),
   reportResult: (r) => ipcRenderer.invoke("result", r),
-  lastResult: () => ipcRenderer.invoke("last-result"),
-  geometry: () => ipcRenderer.invoke("geometry"),
+  ...(DEV ? { dev: true, lastResult: () => ipcRenderer.invoke("last-result"), geometry: () => ipcRenderer.invoke("geometry") } : {}),
   setWatch: (on) => ipcRenderer.invoke("set-watch", !!on),
   onState: (fn) => ipcRenderer.on("state", (_e, s) => fn(s)),
   onCommand: (fn) => ipcRenderer.on("command", (_e, c) => fn(String(c))),

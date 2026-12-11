@@ -16,7 +16,8 @@
     "start": "npm run build && npm run electron:install && electron .",
     "icons": "node icons.mjs",
     "dist": "npm run build && electron-builder --mac --publish never",
-    "test": "npm run build && node test.mjs"
+    "test": "node test-model.mjs && npm run build && node test.mjs",
+    "test:model": "node test-model.mjs"
   },
   "productName": "人乎",
   "author": "ZhiHuman",
@@ -45,6 +46,14 @@
       }
     ],
     "asarUnpack": [],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
     "mac": {
       "category": "public.app-category.productivity",
       "target": [
@@ -62,7 +71,9 @@
         "NSHumanReadableCopyright": "MIT License"
       },
       "icon": "resources/icon.icns",
-      "hardenedRuntime": false
+      "hardenedRuntime": true,
+      "entitlements": "resources/entitlements.mac.plist",
+      "entitlementsInherit": "resources/entitlements.mac.plist"
     },
     "dmg": {
       "title": "人乎 ${version}"

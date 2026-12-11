@@ -1,7 +1,8 @@
-// 人乎 desktop widget: a small window that floats over other apps, a menu bar (tray) icon, and a global
-// shortcut that checks the text on the clipboard. The detection itself runs in the window, with the same
-// worker and model as the browser extension; nothing is sent anywhere. The main process only serves the
-// pages, keeps the window, and hands over clipboard text.
+// 人乎 desktop widget: a menu bar (tray) icon with a small window under it, and two global shortcuts: one checks the
+// text selected in any app, the other the text recognised in a framed part of the screen (both through the native
+// helper on macOS; the clipboard is the fallback). The detection itself runs in the window, with the same worker and
+// model as the browser extension; nothing is sent anywhere. The main process serves the pages and the model files,
+// keeps the window, finds or downloads the model, and hands the text over.
 const { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, net, protocol, screen, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -35,8 +36,13 @@ const os = require("node:os");
 // kept in (OPFS), and cross-origin isolation for multi-threaded WASM.
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } }]);
 
+// What tests use (the ZHIHUMAN_* variables, a debugging port, two extra messages from the page) exists only when the
+// app runs from source. The packaged app ignores all of it.
+const DEV = !app.isPackaged;
+const env = DEV ? process.env : {};
+if (!DEV) for (const sw of ["remote-debugging-port", "remote-debugging-pipe"]) app.commandLine.removeSwitch(sw);
 // ZHIHUMAN_USER_DATA keeps a test run's settings and model apart from the installed app's.
-if (process.env.ZHIHUMAN_USER_DATA) app.setPath("userData", process.env.ZHIHUMAN_USER_DATA);
+if (env.ZHIHUMAN_USER_DATA) app.setPath("userData", env.ZHIHUMAN_USER_DATA);
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 // ---- settings ----------------------------------------------------------------
@@ -52,7 +58,9 @@ function save() {
 // ---- serving the pages ---------------------------------------------------------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml", ".onnx": "application/octet-stream", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8" };
-const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https:; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+// connect-src: the page fetches only from this origin (the graph, the ORT wasm, the model files under /model/). The
+// model download runs in this process (net.fetch below), not in the page.
+const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function serve() {
   protocol.handle(SCHEME, async (req) => {
     const url = new URL(req.url), rel = decodeURIComponent(url.pathname);
@@ -70,14 +78,14 @@ function serve() {
 }
 
 // ---- the model -----------------------------------------------------------------------
-// Test runs can point the download elsewhere (ZHIHUMAN_MODEL_SOURCES, JSON as in the manifest) and add folders to
+// Test runs (from source only) can point the download elsewhere (ZHIHUMAN_MODEL_SOURCES, JSON as in the manifest) and add folders to
 // search for an existing copy (ZHIHUMAN_MODEL_SEARCH; with ZHIHUMAN_MODEL_SEARCH_ONLY=1 nothing else is searched).
 let model = null;
 function createModelStore() {
   const manifest = JSON.parse(fs.readFileSync(path.join(APP_DIR, "models/model_manifest.json"), "utf8"));
   model = new ModelStore({ dir: path.join(app.getPath("userData"), "model"), manifest,
-    sources: process.env.ZHIHUMAN_MODEL_SOURCES ? JSON.parse(process.env.ZHIHUMAN_MODEL_SOURCES) : undefined,
-    extraSearch: (process.env.ZHIHUMAN_MODEL_SEARCH ?? "").split(path.delimiter).filter(Boolean), searchOnly: process.env.ZHIHUMAN_MODEL_SEARCH_ONLY === "1" });
+    sources: env.ZHIHUMAN_MODEL_SOURCES ? JSON.parse(env.ZHIHUMAN_MODEL_SOURCES) : undefined,
+    extraSearch: (env.ZHIHUMAN_MODEL_SEARCH ?? "").split(path.delimiter).filter(Boolean), searchOnly: env.ZHIHUMAN_MODEL_SEARCH_ONLY === "1" });
 }
 let modelBusy = null; // one model operation at a time
 const progress = (p) => win?.webContents.send("model-progress", p);
@@ -97,7 +105,7 @@ async function importFound(copies) {
 ipcMain.handle("model-status", async () => ({ ...(await model.status()), missing: undefined }));
 ipcMain.handle("model-prepare", () => modelOp(async () => {
   const st = await model.status();
-  if (st.ready) return { ready: true };
+  if (st.ready) { await model.tidy(); return { ready: true }; } // also removes a checkpoint left by a quit right after converting
   progress({ text: "在这台电脑上查找已经下载过的模型…" });
   return importFound(await model.find());
 }));
@@ -121,26 +129,56 @@ const clipText = async () => String((await clipboard.readText()) ?? "");
 // ---- the native helper (macOS): selected text, screen text ------------------------------
 const HELPER = app.isPackaged ? path.join(process.resourcesPath, "bin", "zhihuman-helper") : path.join(__dirname, "bin", "zhihuman-helper");
 const hasHelper = () => MAC && fs.existsSync(HELPER);
+// After `timeout` the helper is asked to stop (SIGTERM). It may take that as "finish up": while it puts the clipboard
+// back it ignores the signal, and while the screen is being framed it closes the crosshair first. Only a helper
+// that is still there 10 s later is killed outright. (Not execFile's own timeout: that also throws away what the
+// helper prints afterwards.)
 function helper(args, timeout = 10000) {
-  return new Promise((resolve) => execFile(HELPER, args, { timeout, maxBuffer: 32 << 20 }, (err, out) => {
-    try { resolve(JSON.parse(out)); } catch { resolve({ error: err?.message ?? "helper failed" }); }
-  }));
+  // The answer is the first line it prints. After a ⌘C that brought nothing the helper stays a few seconds longer to
+  // put the clipboard back should the copy still arrive; `exited` settles when it has really gone.
+  let gone;
+  const exited = new Promise((r) => { gone = r; });
+  const answer = new Promise((resolve) => {
+    let buf = "";
+    const child = execFile(HELPER, args, { maxBuffer: 32 << 20 }, (err, out) => {
+      clearTimeout(soft); clearTimeout(hard); gone();
+      try { resolve(JSON.parse(String(out).split("\n")[0])); } catch { resolve({ error: err?.message ?? "helper failed" }); }
+    });
+    child.stdout.on("data", (d) => {
+      buf += d; const end = buf.indexOf("\n");
+      if (end >= 0) try { resolve(JSON.parse(buf.slice(0, end))); } catch {}
+    });
+    const soft = setTimeout(() => child.kill("SIGTERM"), timeout), hard = setTimeout(() => child.kill("SIGKILL"), timeout + 10000);
+  });
+  return Object.assign(answer, { exited });
 }
+let selectionRun = 0;
+// One shortcut at a time: a second press while the first is still reading (or the screen is being framed) does nothing.
+let checking = false;
+const oneAtATime = (fn) => async () => { if (checking) return; checking = true; try { await fn(); } finally { checking = false; } };
 const countText = (t) => (t.replace(/(?:https?:\/\/|www\.)\S+/gi, "").match(/[\p{L}\p{N}]/gu) ?? []).length;
 
 // What to check, and where it came from: the selection in the frontmost app, else the clipboard.
-async function checkSelection() {
+const checkSelection = oneAtATime(async () => {
   const at = screen.getCursorScreenPoint();
-  ignoreClipboardUntil = Date.now() + 1500; // the helper may copy and restore; that is not the reader copying
-  const r = hasHelper() ? await helper(["selection"], 5000) : null; // read before our window takes the focus
+  // The helper may copy and put the clipboard back; that is not the reader copying. Ignored for as long as it runs,
+  // and until the watch below has seen the clipboard once more.
+  ignoreClipboardUntil = Infinity;
+  let r = null;
+  // Read before our window takes the focus. The helper's own worst case is about 6 s (two Accessibility calls of
+  // 1 s, 0.8 s for the keys to be let go, 2 s for the copy, the restore); the timeout is well past it.
+  const mine = ++selectionRun, run = hasHelper() ? helper(["selection"], 15000) : null;
+  const release = () => { if (mine === selectionRun) ignoreClipboardUntil = Date.now() + 2000; };
+  try { r = await run; } finally { if (run) run.exited.then(release); else release(); }
   if (r?.text) { send("detect", { text: r.text, from: { kind: "selection", app: r.app, via: r.via } }, at); return; }
+  // r.unsafe: the clipboard could not be saved in full, so the helper did not press ⌘C; the page gets the clipboard as it is.
   const reason = !hasHelper() ? null : r?.trusted === false ? "no-permission" : "no-selection";
-  send("detect", { text: await clipText(), from: { kind: "clipboard", app: r?.app, reason } }, at);
-}
-async function checkScreen() {
+  send("detect", { text: await clipText(), from: { kind: "clipboard", app: r?.app, reason, unsafe: r?.unsafe === true } }, at);
+});
+const checkScreen = oneAtATime(async () => {
   if (!hasHelper()) return;
   // ZHIHUMAN_TEST_CAPTURE: an image to use instead of framing the screen, for tests.
-  const testImage = process.env.ZHIHUMAN_TEST_CAPTURE;
+  const testImage = env.ZHIHUMAN_TEST_CAPTURE;
   const trust = testImage ? { screen: true } : await helper(["trust"]);
   if (!trust.screen) {
     await helper(["trust", "--prompt", "--screen"]);
@@ -150,13 +188,16 @@ async function checkScreen() {
   const wasVisible = win?.isVisible();
   win?.hide();
   const file = path.join(os.tmpdir(), `zhihuman-${process.pid}-${Date.now()}.png`);
-  const cap = testImage ? (await fs.promises.copyFile(testImage, file), { captured: true }) : await helper(["capture", file], 120000);
-  const at = screen.getCursorScreenPoint();
-  if (!cap.captured) { if (wasVisible) showWindow(); return; }
-  const r = await helper(["ocr", file], 30000);
-  fs.promises.rm(file, { force: true }).catch(() => {});
-  send("detect", { text: r.text ?? "", from: { kind: "screen", lines: r.lines ?? 0, error: r.error } }, at);
-}
+  // The picture of the screen never outlives the check, whatever happens on the way.
+  try {
+    // Two minutes to frame something; after that the helper closes the crosshair (see helper()).
+    const cap = testImage ? (await fs.promises.copyFile(testImage, file), { captured: true }) : await helper(["capture", file], 120000);
+    const at = screen.getCursorScreenPoint();
+    if (!cap.captured) { if (wasVisible) showWindow(); return; }
+    const r = await helper(["ocr", file], 30000);
+    send("detect", { text: r.text ?? "", from: { kind: "screen", lines: r.lines ?? 0, error: r.error } }, at);
+  } finally { await fs.promises.rm(file, { force: true }).catch(() => {}); }
+});
 // Shows the window (near `at` for a shortcut) and hands the page a message once it is loaded.
 function send(channel, payload, at = null) {
   showWindow(at);
@@ -166,6 +207,14 @@ function send(channel, payload, at = null) {
 
 // ---- 复制后自动检测: optional; copied text of 200+ characters is checked quietly, the menu bar shows the result ----
 let watchTimer = null, lastClip = "", ignoreClipboardUntil = 0, lastResult = null;
+// What password managers and other tools mark as not meant to be read or kept (nspasteboard.org); our helper marks
+// the clipboard it puts back the same way. clipboard.has takes the pasteboard's own type names on macOS.
+const PRIVATE_TYPES = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "org.nspasteboard.AutoGeneratedType"];
+async function clipIsPrivate() {
+  if (!MAC) return false;
+  for (const t of PRIVATE_TYPES) { try { if (await clipboard.has(t)) return true; } catch { /* not answered: treated as an ordinary copy */ } }
+  return false;
+}
 function applyWatch() {
   clearInterval(watchTimer); watchTimer = null;
   if (!settings.watch) { tray?.setTitle(""); return; }
@@ -174,7 +223,7 @@ function applyWatch() {
     const text = await clipText();
     if (text === lastClip) return;
     lastClip = text;
-    if (Date.now() < ignoreClipboardUntil || countText(text) < 200 || win?.isFocused()) return;
+    if (Date.now() < ignoreClipboardUntil || countText(text) < 200 || win?.isFocused() || await clipIsPrivate()) return;
     tray?.setTitle(MAC ? " …" : ""); tray?.setToolTip("人乎 · 正在检测刚复制的文字");
     const go = () => win.webContents.send("detect", { text, from: { kind: "clipboard", auto: true }, quiet: true });
     if (win.webContents.isLoading()) win.webContents.once("did-finish-load", go); else go();
@@ -184,7 +233,8 @@ ipcMain.handle("result", (_e, r) => {
   if (!settings.watch || !r) return;
   tray?.setTitle(MAC && r.pct != null ? ` ${r.pct}%` : "");
   lastResult = r;
-  tray?.setToolTip(r.pct != null ? `人乎 · 刚复制的文字：${r.verdict}(${r.pct}%）。点一下查看` : "人乎");
+  tray?.setToolTip(r.pct != null ? `人乎 · 刚复制的文字：${r.verdict}。点一下查看`
+    : typeof r.verdict === "string" && r.verdict ? `人乎 · 没有自动检测：${r.verdict.slice(0, 80)}` : "人乎");
 });
 
 // ---- the widget window -----------------------------------------------------------
@@ -233,12 +283,10 @@ function createWindow() {
     fullscreenable: false, maximizable: false, minimizable: false, skipTaskbar: true,
     ...(MAC ? { vibrancy: "popover", visualEffectState: "active", backgroundColor: "#00000000", roundedCorners: true }
       : { backgroundColor: "#f5f5f7", icon: path.join(APP_DIR, "icon128.png") }),
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), additionalArguments: DEV ? ["--zhihuman-dev"] : [], contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
   });
   applyPinned();
-  // ZHIHUMAN_MODEL_SOURCES (JSON, as in model_manifest.json) points the model download elsewhere, for tests.
-  const sources = process.env.ZHIHUMAN_MODEL_SOURCES;
-  win.loadURL(`${ORIGIN}/index.html` + (sources ? `?sources=${encodeURIComponent(sources)}` : ""));
+  win.loadURL(`${ORIGIN}/index.html`);
   win.once("ready-to-show", () => firstShow());
   const remember = () => { if (settings.pinned && !win.isDestroyed()) { settings.bounds = win.getBounds(); save(); } };
   win.on("moved", remember); win.on("resized", remember);
@@ -344,11 +392,13 @@ ipcMain.handle("state", () => state());
 ipcMain.handle("set-pinned", (_e, on) => { setPinned(on); return state(); });
 ipcMain.handle("menu", () => holding(() => new Promise((resolve) => appMenu().popup({ window: win, callback: resolve }))));
 ipcMain.handle("hide", () => win?.hide());
-ipcMain.handle("last-result", () => lastResult); // for tests: what the menu bar shows
-// For tests and bug reports: where the menu bar icon, the window and the displays are; iconFound: whether the icon's
-// reported place is taken as real (else the widget opens at the top right of the screen).
-ipcMain.handle("geometry", () => ({ tray: tray?.getBounds() ?? null, iconFound: !!trayBounds(), window: win?.getBounds() ?? null, cursor: screen.getCursorScreenPoint(), shown,
-  displays: screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea, scale: d.scaleFactor, primary: d.id === screen.getPrimaryDisplay().id })) }));
+if (DEV) {
+  ipcMain.handle("last-result", () => lastResult); // for tests: what the menu bar shows
+  // For tests: where the menu bar icon, the window and the displays are; iconFound: whether the icon's reported
+  // place is taken as real (else the widget opens at the top right of the screen).
+  ipcMain.handle("geometry", () => ({ tray: tray?.getBounds() ?? null, iconFound: !!trayBounds(), window: win?.getBounds() ?? null, cursor: screen.getCursorScreenPoint(), shown,
+    displays: screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea, scale: d.scaleFactor, primary: d.id === screen.getPrimaryDisplay().id })) }));
+}
 ipcMain.handle("set-watch", (_e, on) => { settings.watch = !!on; save(); applyWatch(); return state(); });
 ipcMain.handle("check-selection", () => checkSelection());
 ipcMain.handle("check-screen", () => checkScreen());

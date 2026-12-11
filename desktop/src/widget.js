@@ -4,6 +4,8 @@
 // text file. Nothing leaves this computer; the model is downloaded once, and not at all when a copy is already
 // on this computer.
 import { makeChunks } from "../../src/chunk.js";
+import { SOME_PCT } from "../../src/feed.js";
+import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "../../src/language.js";
 import { sentenceLevel, summarizeChunk } from "../../src/score_summary.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "../../src/text_length.js";
 
@@ -102,10 +104,13 @@ function modelNowReady(from) {
   modelReady = true; downloading = false; mEls.box.hidden = true; showEngine();
   setStatus(from ? `已直接使用${from}下载过的模型，没有重新下载。` : "");
 }
-function offer(r, text) {
+// A text the app sends with its answer (r.text) is shown as it is: the app knows what state the model is in.
+function offer(r, text = r?.text) {
   downloading = false; modelReady = false; showEngine();
-  showSetup("offer", { ...OFFER, ...(text ? { text } : {}),
-    ...(r?.update ? { title: "更新检测模型", text: `这个版本换了新模型，需要再下载约 ${Math.max(1, Math.round(r.bytes / 1e6))} MB。` } : {}),
+  if (r?.update) mEls.go.textContent = "更新模型";
+  showSetup("offer", { ...OFFER,
+    ...(r?.update ? { title: "更新检测模型", text: `这个版本更新了检测模型，需要再下载约 ${Math.max(1, Math.round(r.bytes / 1e6))} MB（只下载有变化的文件）。下载完成前不能检测。` } : {}),
+    ...(text ? { text } : {}),
     ...(r?.failed?.length ? { note: `找到的模型不能用：${r.failed.join(";")}` } : {}) });
 }
 // At start: use the model if it is here, else find a copy on this computer and take it in, else offer a download.
@@ -190,12 +195,15 @@ async function detect(raw, from = { kind: "box" }, { quiet = false } = {}) {
   if (from.reason === "no-selection") setStatus("没有读到选中的文字，检测的是剪贴板里的内容。");
   const chars = countTextChars(text);
   if (chars < MIN_TEXT_CHARS) { finish(shortTextMessage(chars)); return; }
-  const han = (text.match(/\p{Script=Han}/gu) ?? []).length, latin = (text.match(/\p{Script=Latin}/gu) ?? []).length;
-  const letters = (text.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
-  if ((han + latin) / letters < 0.5) { finish("这段文字基本不是中文或英文，模型只适用于中文和英文。", true); return; }
+  // Which text is scored at all: the side panel's rule (src/sidepanel.js analyse), on the same joined chunks.
+  const chunks = makeChunks(text.split(/\n+/), CHUNK), joined = chunks.join("");
+  if (ENGLISH) {
+    const han = (joined.match(/\p{Script=Han}/gu) ?? []).length, latin = (joined.match(/\p{Script=Latin}/gu) ?? []).length;
+    const letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
+    if ((han + latin) / letters < 0.5) { finish("这段文字基本不是中文或英文，已取消检测。", true); return; }
+  } else if (hanShare(joined) < MIN_HAN) { finish(ENGLISH_OFF_TEXT, true); return; }
   if (!modelReady) { finish(downloading ? "模型还在下载，完成后再检测。" : "模型还没有准备好（见上方）。", true); return; }
-  const chunks = makeChunks(text.split(/\n+/), CHUNK);
-  const mine = job = { id: `w${++seq}`, chunks, results: new Array(chunks.length), ms: 0, ...job0 };
+  const mine = job = { id: `w${++seq}`, chunks, results: new Array(chunks.length), ms: 0, lowHan: !ENGLISH && hanShare(joined) < 0.5, ...job0 };
   document.body.dataset.state = "running";
   setBusy(true); setView("result"); els.text.blur(); els.text.scrollTop = 0;
   renderText(mine);
@@ -223,7 +231,7 @@ function onJob(m) {
     if (m.index + 1 < job.chunks.length) setStatus(`正在检测 ${m.index + 2}/${job.chunks.length}…`);
   } else if (m.type === "done") {
     const j = job; job = null; renderSummary(j, true); finish(j.from.reason === "no-selection" ? "没有读到选中的文字，检测的是剪贴板里的内容。" : "");
-    if (j.quiet) app.reportResult({ pct: j.summary.pct, verdict: els.verdict.textContent });
+    if (j.quiet) app.reportResult({ pct: j.summary.pct, verdict: j.summary.verdict, level: j.summary.level });
   } else if (m.type === "cancelled") {
     const j = job; job = null; renderSummary(j, true); finish("已停止，上面是已完成部分的结果。");
   } else if (m.type === "error") {
@@ -233,13 +241,9 @@ function onJob(m) {
   }
 }
 
-// The verdict is about the share of text that carries a signal, never about who wrote it.
-function verdictOf(tot, pct) {
-  if (!tot.flagged) return ["clear", "未见 AI 信号"];
-  if (pct >= 50) return ["high", "大部分文字有 AI 信号"];
-  if (pct >= 20) return ["mid", "部分句子有 AI 信号"];
-  return ["low", "少量句子有 AI 信号"];
-}
+// The same words and the same three levels as the extension's mark on a Zhihu or Bilibili card (src/feed.js
+// summarise): "N% AI", N being the share of text in flagged sentences; "ai" when the whole-text score reaches the
+// model's threshold, else "some" from SOME_PCT up, else "clear". The side panel has no levels of its own to follow.
 function renderSummary(j, final = false) {
   const done = j.results.filter(Boolean);
   if (!done.length) return;
@@ -251,20 +255,24 @@ function renderSummary(j, final = false) {
     tokens += r.bodyTokens; pAi += r.pAi * r.bodyTokens;
   }
   const chars = Math.max(1, tot.chars), flagged = tot.weakChars + tot.strongChars, pct = Math.round((100 * flagged) / chars);
-  const [level, verdict] = verdictOf(tot, pct);
+  pAi /= Math.max(1, tokens);
+  const level = pAi >= thr.ai ? "ai" : pct >= SOME_PCT ? "some" : "clear", verdict = `${pct}% AI`;
+  const truncated = done.filter((r) => r.truncated).length;
   const partial = done.length < j.chunks.length ? (final ? `，只检测了 ${done.length}/${j.chunks.length} 段` : `，已完成 ${done.length}/${j.chunks.length} 段`) : "";
   els.summary.hidden = false; els.caveat.hidden = false;
   els.source.textContent = sourceLabel(j.from); els.source.hidden = !els.source.textContent;
   els.summary.dataset.level = level;
   els.verdict.textContent = verdict;
   els.line.textContent = (tot.flagged ? `${tot.sents} 句中 ${tot.flagged} 句有信号${tot.strong ? `，其中 ${tot.strong} 句较强` : ""}` : `检测了 ${tot.sents} 句`) + partial;
-  pAi /= Math.max(1, tokens);
   els.meta.textContent = `圆环是有 AI 信号的文字占已检测文字的比例，不是「AI 写的概率」。共 ${tot.chars} 字，用时 ${(j.ms / 1000).toFixed(1)} 秒`
-    + (info ? `，${info.backend === "webgpu" ? "显卡" : "CPU"}推理` : "") + `。模型另给出的全文分类分数是 ${pAi.toFixed(2)}（阈值 ${thr.ai}，${pAi >= thr.ai ? "偏向 AI" : "偏向人写"}），和句子标记各算各的。`;
+    + (info ? `，${info.backend === "webgpu" ? "显卡" : "CPU"}推理` : "") + (truncated ? `，${truncated} 块过长，末尾未检测` : "") + `。全文分类分数 ${pAi.toFixed(2)}（阈值 ${thr.ai}，${pAi >= thr.ai ? "判为 AI" : "判为人类"}），标题的颜色跟着它走；不到阈值时，有信号的文字占 ${SOME_PCT}% 以上标为黄色。`;
   els.gWeak.setAttribute("stroke-dasharray", `${(100 * flagged) / chars} 100`);
   els.gStrong.setAttribute("stroke-dasharray", `${(100 * tot.strongChars) / chars} 100`);
   els.gNum.textContent = `${pct}%`;
-  j.summary = { ...tot, pct, pAi, level };
+  // The cautions the side panel puts under a result for this model, in its order.
+  els.caveat.textContent = "当前模型在人写的中文散文和报道上误报明显，结果请谨慎看待。"
+    + (j.lowHan ? "这段文字里中文比例偏低。英文检测暂时关闭，其中英文句子的结果不可靠。" : "") + "有 AI 信号不等于确定是 AI 写的。";
+  j.summary = { ...tot, pct, pAi, level, verdict, truncated };
 }
 
 // The text as it was checked, one block per chunk; a chunk's flagged sentences are marked once it is scored.
@@ -287,6 +295,7 @@ function renderChunk(j, i) {
     p.append(mark); end = s.e;
   }
   plain(text.slice(end));
+  if (r.truncated) { const note = document.createElement("small"); note.className = "note"; note.textContent = "这一块超过模型长度上限，末尾部分没有被检测。"; p.append(note); }
 }
 function showOnly(only) {
   els.result.classList.toggle("only", only);
@@ -358,4 +367,4 @@ showEngine();
 prepare();
 
 // Test hook: read the state without scraping the page.
-window.__zhDesktop = { get preparing() { return preparing; }, get modelReady() { return modelReady; }, get info() { return info; }, get job() { return job; }, get thresholds() { return thr; }, detect };
+if (app.dev) window.__zhDesktop = { get preparing() { return preparing; }, get modelReady() { return modelReady; }, get info() { return info; }, get job() { return job; }, get thresholds() { return thr; }, detect };

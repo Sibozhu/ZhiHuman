@@ -82,7 +82,7 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 ### macOS desktop app
 
-A menu bar widget that works outside the browser: select text in any app and press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>, or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> to frame text on screen (recognised on the Mac). The result opens next to the pointer. It uses the same model; if the browser extension has already downloaded it, the app uses that copy instead of downloading again. For now, run it from source or package it yourself: see [desktop/README.md](desktop/README.md).
+A menu bar widget that works outside the browser: select text in any app and press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>, or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> to frame text on screen (recognised on the Mac). The result opens next to the pointer. It uses the same model, and English checking is off as in the extension. If the browser extension (in Chrome including Beta, Canary and Chrome for Testing, Edge, Brave, Arc, Vivaldi, Chromium or Firefox) has already downloaded the model, the app uses that copy instead of downloading again; macOS may ask whether the app may access data from other apps while it looks, and if that is refused the app downloads the model instead. The download is about 653 MB; the model is then converted on the Mac, which needs about 1.3 GB of free space while it runs. For now, run it from source or package it yourself: see [desktop/README.md](desktop/README.md).
 
 ## PDFs and papers
 

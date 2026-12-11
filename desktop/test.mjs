@@ -2,13 +2,17 @@
 //  - With no model anywhere: the page setup, the download prompt, the short-text and no-model messages, the
 //    clipboard button, the pin switch, the selected-text shortcut without the Accessibility permission, and text
 //    recognised in a framed part of the screen (an image stands in for the interactive capture).
-//  - With ZHIHUMAN_TEST_MODEL_DIR set to a folder holding the model files (as listed in model_manifest.json):
+//  - With ZHIHUMAN_TEST_MODEL_DIR set to a folder holding what the model hubs publish (model.safetensors,
+//    tokenizer/tokenizer.json, tokenizer/tokenizer_config.json) and the two files made from the checkpoint
+//    (token_embeddings_fp16.bin, weights_fp16.bin; the extension makes them, see src/assemble.js):
 //    a copy stored the way the browser extension stores it (numbered files in a profile folder) is found and
-//    taken in without any download, and a text is checked end to end; then the download path is run against
-//    a local server.
+//    taken in without any download, and a text is checked end to end; a folder with only the checkpoint and
+//    the tokenizer gives the same model without any download; then the download path (checkpoint, tokenizer,
+//    making the two files here) is run against a local server.
+// The model files themselves (downloads, checks, discovery) are tested without Electron in test-model.mjs.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, constants, createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, constants, createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -178,13 +182,15 @@ try {
     const profile = join(scratch, "Profile 3", "File System", "017", "t", "00");
     mkdirSync(profile, { recursive: true });
     manifest.files.forEach((f, i) => copyFileSync(join(modelDir, f.path), join(profile, `0000000${i + 1}`), constants.COPYFILE_FICLONE));
+    // Another file of the same size as the smallest one, listed before it: files are told apart by hash, not by size.
+    writeFileSync(join(profile, "00000000"), Buffer.alloc(Math.min(...manifest.files.map((f) => f.size)), 32));
     app = await launch({ ZHIHUMAN_MODEL_SEARCH: join(scratch, "Profile 3") });
     ({ page } = app);
     await settled(page);
     assert.equal(await prop(page, "setup", "hidden"), true);
     assert.match(await text(page, "status"), /下载过的模型，没有重新下载/);
     for (const f of manifest.files) assert.equal(statSync(join(app.userData, "model", f.path.split("/").pop())).size, f.size);
-    ok("a model stored by the browser extension (numbered files) is found by size, checked and used without downloading");
+    ok("a model stored by the browser extension (numbered files) is found by size, checked by hash and used without downloading");
     await fill(page, ZH);
     assert.equal(await run(page, () => click(page, "btn-check")), ""); // a finished check leaves no status line
     assert.equal(await page.evaluate(() => document.body.dataset.state), "done");
@@ -203,10 +209,25 @@ try {
     }
     await app.close(); app = null;
 
+    // What the hubs publish: the checkpoint and the tokenizer, not the two files made from the checkpoint.
+    const published = [manifest.assemble.source, ...manifest.files.filter((f) => !manifest.assemble.outputs[f.path])];
+    const hashes = () => manifest.files.map((f) => execFileSync("shasum", ["-a", "256", join(app.userData, "model", f.path.split("/").pop())], { encoding: "utf8" }).split(" ")[0]);
+
+    // ---- a checkpoint already on this computer (as in a model hub's cache): the two files are made from it ------
+    const cache = join(scratch, "cache");
+    for (const f of published) { mkdirSync(join(cache, f.path, ".."), { recursive: true }); copyFileSync(join(modelDir, f.path), join(cache, f.path), constants.COPYFILE_FICLONE); }
+    app = await launch({ ZHIHUMAN_MODEL_SEARCH: cache });
+    ({ page } = app);
+    await settled(page);
+    assert.equal(await prop(page, "setup", "hidden"), true);
+    assert.deepEqual(hashes(), manifest.files.map((f) => f.sha256));
+    ok("with model.safetensors and the tokenizer in a folder, the two model files are made from the checkpoint and verified, without downloading");
+    await app.close(); app = null;
+
     // ---- nothing on this computer: download (from a local server standing in for Hugging Face) -----------------
     server = createServer((req, res) => {
-      const file = join(modelDir, decodeURIComponent(new URL(req.url, "http://x").pathname));
-      let st; try { st = statSync(file); } catch { res.writeHead(404); res.end(); return; }
+      const rel = decodeURIComponent(new URL(req.url, "http://x").pathname).slice(1), file = join(modelDir, rel);
+      let st; try { if (!published.some((f) => f.path === rel)) throw new Error("not published"); st = statSync(file); } catch { res.writeHead(404); res.end(); return; }
       const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "");
       if (m) { const a = Number(m[1]), b = m[2] ? Number(m[2]) : st.size - 1; res.writeHead(206, { "content-length": b - a + 1, "content-range": `bytes ${a}-${b}/${st.size}` }); createReadStream(file, { start: a, end: b }).pipe(res); }
       else { res.writeHead(200, { "content-length": st.size }); createReadStream(file).pipe(res); }
@@ -218,7 +239,8 @@ try {
     await click(page, "btn-model");
     await page.waitForFunction(() => document.getElementById("setup").hidden, { timeout: 600000, polling: 500 });
     assert.equal(await text(page, "status"), "");
-    ok("with nothing to reuse, the model downloads, resumes from the fastest source and is checked");
+    assert.deepEqual(hashes(), manifest.files.map((f) => f.sha256));
+    ok("with nothing to reuse, the checkpoint and the tokenizer download, the two model files are made from the checkpoint, and every file is checked");
   }
 } finally {
   await app?.close();
