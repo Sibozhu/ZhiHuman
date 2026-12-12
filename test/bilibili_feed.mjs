@@ -69,10 +69,15 @@ try {
     const p = await open(url, page(cover(1) + cover(2)), {}, { SETTLE_MS: 300, GAP_MS: 400, SCORE_MS: 220 });
     await p.evaluate(() => {
       window.stages = new Map();
+      const waves = new WeakMap();
       const record = b => {
         if (!["idle", "asked", "queued", "reading", "scoring", "running"].includes(b.dataset.state)) return;
         const css = getComputedStyle(b);
-        stages.set(b.dataset.state, [b.textContent, b.offsetWidth, css.opacity, css.color, b.querySelectorAll("[data-zh-dots] circle").length, b.getAnimations({ subtree: true }).length]);
+        const wave = b.getAnimations({ subtree: true });
+        if (!waves.has(b)) waves.set(b, wave);
+        const continuous = wave.every((anim, i) => anim === waves.get(b)[i]);
+        stages.set(b.dataset.state, [b.textContent, b.offsetWidth, css.opacity, css.color,
+          b.querySelectorAll("[data-zh-dots] circle").length, wave.length, continuous]);
       };
       for (const b of document.querySelectorAll(".zhb-badge")) {
         record(b);
@@ -83,11 +88,8 @@ try {
     const stages = await p.evaluate(() => Object.fromEntries(window.stages));
     assert.ok(stages.queued && stages.reading && stages.running);
     assert.equal(stages.queued[0], "");
-    assert.deepEqual(stages.queued.slice(-2), [3, 0]);
-    for (const [stage, value] of Object.entries(stages)) {
-      assert.deepEqual(value.slice(0, -1), stages.queued.slice(0, -1));
-      assert.equal(value.at(-1), ["reading", "running"].includes(stage) ? 3 : 0);
-    }
+    assert.deepEqual(stages.queued.slice(-3), [3, 3, true]);
+    for (const value of Object.values(stages)) assert.deepEqual(value, stages.queued);
     // A hover preview replaces the image and can wipe the badge along with it.
     const stable = await p.evaluate(async () => {
       const a = document.querySelector(".bili-cover-card"), badge = a.querySelector(".zhb-badge");
