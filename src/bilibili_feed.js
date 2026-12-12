@@ -1,3 +1,4 @@
+import { badgeOwner, previewLabel, PROCESSING } from "./badges.js";
 // Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
 // home page, rankings, the recommendations next to a video) and beside the title of a video page.
 //
@@ -70,6 +71,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       b.dataset.state = v.state; b.dataset.level = v.level ?? "";
       if (b.textContent !== v.label) b.textContent = v.label;
       b.title = v.tip ?? "";
+      b.setAttribute("aria-label", v.label === PROCESSING ? b.title : v.label);
     }
   }
   function set(bvid, state, label, tip, extra = {}) {
@@ -87,14 +89,14 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   // The first stretch of the subtitles has been scored and the rest is on its way: the number may still move.
   function showPartial(bvid, r, used) {
     const v = videos.get(bvid); if (v) { v.used = used; v.part = r; }
-    set(bvid, "partial", `${r.pct}% AI…`, `初步结果:只检测了字幕最开头的一段,其中 ${r.pct}% 的文字出现 AI 信号。剩下的部分检测完后,这个数字会更新。\n${SCOPE}`, { level: r.level });
+    set(bvid, "partial", previewLabel(r.pct), `初步结果:只检测了字幕最开头的一段,其中 ${r.pct}% 的文字出现 AI 信号。剩下的部分检测完后,这个数字会更新。\n${SCOPE}`, { level: r.level });
   }
   // The rest will not come (the model stopped, or the connection to it went): the first stretch is what there is.
   function settlePartial(bvid) {
     const v = videos.get(bvid); if (v?.state !== "partial" || !v.part) return;
-    set(bvid, "done", `${v.part.pct}% AI`, `只检测了字幕最开头的一段,其中 ${v.part.pct}% 的文字出现 AI 信号;剩下的部分没有检测完。\n${SCOPE}`, { level: v.part.level });
+    set(bvid, "incomplete", previewLabel(v.part.pct, true), `只检测了字幕最开头的一段,其中 ${v.part.pct}% 的文字出现 AI 信号;剩下的部分没有检测完。\n${SCOPE}`, { level: v.part.level });
   }
-  const idle = (bvid) => set(bvid, "idle", "…", "还没有检测。停留在视野里的视频会依次读取字幕并检测。");
+  const idle = (bvid) => set(bvid, "idle", PROCESSING, "还没有检测。停留在视野里的视频会依次读取字幕并检测。");
   const hold = (bvid) => set(bvid, "hold", "未开启", disabledTip ?? "检测没有开启。");
   const backToIdle = (list) => { for (const bvid of list) if (["queued", "asked"].includes(videos.get(bvid)?.state)) idle(bvid); };
 
@@ -130,6 +132,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
 
   // ---- host ----
   function dropped() {
+    owner.ready(false);
     for (const [, done] of waiting) done({ type: "error", message: "与模型的连接断开了" });
     for (const [, done] of slots) done({});
     waiting.clear(); slots.clear();
@@ -152,6 +155,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   function onHost(m) {
     if (m?.type === "hello" || m?.type === "enabled") {
       enabled = m.enabled !== false; disabledTip = m.tip ?? null;
+      owner.ready(enabled);
       if (m.type === "hello") setGate(m.pause ?? null);
       if (enabled) { halted = false; for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } pump(); }
       else {
@@ -176,7 +180,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       else enqueue(bvid);
     } else if (m.type === "unknown") enqueue(bvid);
     else if (m.type === "hold") { hold(bvid); finish(); }
-    else if (m.type === "running") { if (videos.get(bvid)?.state === "scoring") set(bvid, "running", "…", "正在检测字幕…"); }
+    else if (m.type === "running") { if (videos.get(bvid)?.state === "scoring") set(bvid, "running", PROCESSING, "正在检测字幕…"); }
     else if (m.type === "allow" && m.mode === "verified") finish();
     else if (m.type === "partial-final") settlePartial(bvid);
     // Asked what is known about a video whose first stretch has been scored (its card was redrawn meanwhile).
@@ -194,7 +198,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (paused()) { showPause(); return; }
     // A cache miss is not permission to fetch a cover we are still scrolling past.
     if (!inView(v) || !visible()) { v.state = "idle"; return; }
-    set(bvid, "queued", "…", "排队读取字幕。为了不打扰 B站,每几秒只读取一个视频。");
+    set(bvid, "queued", PROCESSING, "排队读取字幕。为了不打扰 B站,每几秒只读取一个视频。");
     v.queuedAt = performance.now();
     queue.push(bvid); pump();
   }
@@ -228,7 +232,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   const keep = (bvid, clip, url) => { kept.delete(bvid); kept.set(bvid, { clip, url }); if (kept.size > 8) kept.delete(kept.keys().next().value); };
   // Hands a video that has been read to the model's queue. False: the pump stops here.
   async function hand(bvid, v, clip, url, timing = null) {
-    set(bvid, "scoring", "…", "字幕已读取,等待模型检测…");
+    set(bvid, "scoring", PROCESSING, "字幕已读取,等待模型检测…");
     while (pending.length >= Math.max(1, L.AHEAD) && !stopped) await pending[0];
     if (stopped) return false;
     if (halted) { halted = false; keep(bvid, clip, url); hold(bvid); return false; }
@@ -283,7 +287,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
           if (halted) { halted = false; break; }
           continue;
         }
-        set(bvid, "reading", "…", "正在读取这个视频的字幕…");
+        set(bvid, "reading", PROCESSING, "正在读取这个视频的字幕…");
         readCount++;
         const url = `https://www.bilibili.com/video/${bvid}/`;
         const r = await read(url, undefined, shared);
@@ -347,7 +351,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       else { idle(bvid); b.dataset.seen = "1"; consider(bvid); }
     });
     let v = videos.get(bvid);
-    if (!v) { v = { state: "idle", badges: new Set(), label: "…", tip: "" }; videos.set(bvid, v); }
+    if (!v) { v = { state: "idle", badges: new Set(), label: PROCESSING, tip: "" }; videos.set(bvid, v); }
     v.badges.add(b);
     const watched = kind === "cover" ? host : b;
     if (kind === "cover") { host.classList.add("zhb-host"); host.append(b); } else host.after(b);
@@ -381,7 +385,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   }
 
   function scan(removed) {
-    if (stopped) return;
+    if (stopped || !owner.active) return;
     const targets = covers();
     // Badges that are no longer right: left by an earlier copy of this script, or on a link that now leads elsewhere.
     for (const b of doc.querySelectorAll(`.${BADGE}`)) {
@@ -424,7 +428,10 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     let changedLink = false, removed;
     for (const m of list) {
       const host = m.target;
-      if (m.attributeName === "href" && host.closest(".zhb-host, .upload-video-card")) changedLink = true;
+      if (m.attributeName === "href" && host.closest(".zhb-host, .upload-video-card")) {
+        const badge = host.querySelector(`:scope > .${BADGE}`);
+        if (!badge || bilibiliVideo(host.href)?.bvid !== badge.dataset.bvid) changedLink = true;
+      }
       if (!m.removedNodes.length || !host.classList?.contains("zhb-host") || !host.isConnected) continue;
       for (const b of m.removedNodes) {
         if (b.nodeType === 1 && !b.isConnected && mine(b)) (removed ??= new Map()).set(host, b);
@@ -434,12 +441,23 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (changedLink || removed) scan(removed);
     else if (list.some(news)) soon();
   });
-  mutations.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "data-server-rendered"] });
+  const owner = badgeOwner(doc, "bili", active => {
+    if (active) {
+      mutations.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "data-server-rendered"] });
+      scan();
+    } else {
+      mutations.disconnect();
+      observer.disconnect();
+      for (const v of videos.values()) for (const b of v.badges) detach(b);
+      videos.clear();
+      queue.length = 0;
+    }
+  });
   const interval = setInterval(scan, 3000); // the address can change without the page changing (the next part of a video)
   // A tab in the background reads nothing: what was queued goes back, and is looked at again when the tab returns.
   const onVisibility = () => { if (!visible()) backToIdle(queue.splice(0)); else { scan(); pump(); } };
   doc.addEventListener("visibilitychange", onVisibility);
-  scan();
+  owner.start();
   open();
 
   return {
@@ -451,8 +469,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       for (const [, done] of waiting) done({ type: "hold" });
       for (const [, done] of slots) done({});
       waiting.clear(); slots.clear();
-      for (const v of videos.values()) for (const b of v.badges) detach(b);
-      videos.clear(); queue.length = 0;
+      owner.stop();
       const p = port; port = null; try { p?.disconnect(); } catch { /* gone */ }
     },
     get state() { return { readCount, queued: queue.length, paused: paused(), pauseWhy: needLogin ? "login" : pageCap ? "page" : gated() ? gate.kind : null, needLogin, videos: videos.size, busy }; },

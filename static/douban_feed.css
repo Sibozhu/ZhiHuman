@@ -18,3 +18,4 @@
 .zh-douban-badge[data-level="ai"] { color: #ac2923; border-color: #edaaa5; background: #fff0ee; }
 .zh-douban-badge[data-state="partial"],
 .zh-douban-badge[data-scope="excerpt"][data-state="done"] { border-style: dashed; }
+.zh-douban-badge[data-state="incomplete"] { border-style: dashed; }

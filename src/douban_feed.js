@@ -1,3 +1,4 @@
+import { badgeOwner, previewLabel, PROCESSING } from "./badges.js";
 import { doubanFilmReviewUrl, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanFilmWork } from "./douban.js";
 import { linesFromBlocks } from "./page_text.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
@@ -73,6 +74,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
 
   function paint(row) {
     const { badge, anchor, input, outcome } = row;
+    if (!owner.active) return;
     if (badge.parentElement !== anchor) {
       anchor.querySelector(`:scope > .${BADGE}`)?.remove();
       anchor.append(badge);
@@ -85,7 +87,8 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       level = shade;
       if (outcome.partial) {
         state = "partial";
-        label = `${excerpt ? "摘要初步" : "初步"} ${pct}% AI`;
+        if (outcome.incomplete) state = "incomplete";
+        label = previewLabel(pct, outcome.incomplete, excerpt);
         tip = `初步结果覆盖${excerpt ? "摘要" : "正文"}开头约 ${chars} 字。${outcome.incomplete ? "其余部分的检测已中断。" : "其余部分检测完成后会自动更新。"}`;
       } else {
         state = "done";
@@ -113,15 +116,17 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       tip = reason === "model" ? "在人乎侧栏下载模型后，评论会自动检测。" : "人乎会在模型可用时检测这一条。";
     } else if (!input) {
       state = "read";
-      label = reading?.url === row.url && reading.controller ? "读取全文…" : "等待读取";
-      tip = "按顺序读取公开影评全文，在浏览器本地检测。";
+      label = PROCESSING;
+      tip = reading?.url === row.url && reading.controller ? "正在读取公开影评全文。" : "等待读取公开影评全文。";
     } else {
       state = "queued";
-      label = scoring?.key === row.key && scoring.running ? "检测中…" : "等待检测";
-      tip = "在浏览器本地单独检测这条评论。";
+      if (scoring?.key === row.key && scoring.running) state = "running";
+      label = PROCESSING;
+      tip = state === "running" ? "正在本地检测这条评论。" : "等待本地检测。";
     }
     if (badge.textContent !== label) badge.textContent = label;
     badge.title = tip;
+    badge.setAttribute("aria-label", label === PROCESSING ? tip : label);
     badge.dataset.state = state;
     badge.dataset.level = level;
     badge.dataset.scope = input?.scope ?? "";
@@ -199,7 +204,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   function schedule() { needsScan = true; updateViewport(); }
 
   function updateViewport() {
-    if (stopped || frame) return;
+    if (stopped || !owner.active || frame) return;
     frame = win.requestAnimationFrame(() => {
       frame = 0;
       if (needsScan) { needsScan = false; scan(); }
@@ -247,7 +252,9 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
 
   function lost(connection) {
     if (port !== connection) return;
+    owner.ready(false);
     port = null; enabled = false; reason = "starting"; scoring = null;
+    for (const row of finishing.values()) if (row.outcome?.partial) row.outcome.incomplete = true;
     finishing.clear();
     reading?.controller?.abort(); reading = null;
     schedule();
@@ -402,6 +409,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   function onMessage(connection, message) {
     if (message.type === "hello" || message.type === "enabled") {
       enabled = message.enabled;
+      owner.ready(!!enabled);
       reason = message.reason;
       if (message.type === "hello") setPause(message.pause?.until);
       if (!enabled) pauseWork();
@@ -437,11 +445,22 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   const observer = new win.MutationObserver((changes) => {
     if (changes.some(({ target }) => !(target.nodeType === 1 ? target : target.parentElement)?.closest(`.${BADGE}`))) schedule();
   });
-  observer.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "style"] });
+  const owner = badgeOwner(doc, "douban", active => {
+    if (active) {
+      observer.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "style"] });
+      schedule();
+    } else {
+      observer.disconnect();
+      win.cancelAnimationFrame(frame);
+      frame = 0;
+      for (const row of rows.values()) row.badge.remove();
+      rows.clear();
+    }
+  });
   doc.addEventListener("visibilitychange", onVisibility);
   win.addEventListener("scroll", updateViewport, { passive: true });
   win.addEventListener("resize", updateViewport);
-  schedule();
+  owner.start();
   void reconnect();
   return { reconnect, stop() {
     stopped = true; observer.disconnect(); win.cancelAnimationFrame(frame); clearTimeout(retry); clearTimeout(pauseTimer);
@@ -449,6 +468,6 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     win.removeEventListener("scroll", updateViewport); win.removeEventListener("resize", updateViewport);
     reading?.controller?.abort();
     port?.disconnect(); port = null;
-    for (const row of rows.values()) row.badge.remove();
+    owner.stop();
   } };
 }

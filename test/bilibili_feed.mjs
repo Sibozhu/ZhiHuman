@@ -300,12 +300,12 @@ try {
       const r = await open(HOME, page([1, 2].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 60, REST_MS: -1 });
       await settle(r, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 2 && b.every((x) => x.dataset.state === "partial"); });
       await r.evaluate(() => { window.host.say({ type: "partial-final", key: "bili:" + document.querySelector(".zhb-badge").dataset.bvid }); });
-      await settle(r, () => document.querySelector(".zhb-badge").dataset.state === "done");
-      assert.deepEqual(await r.evaluate(() => { const b = document.querySelector(".zhb-badge"); return [b.textContent, b.title.includes("没有检测完")]; }), ["10% AI", true]);
+      await settle(r, () => document.querySelector(".zhb-badge").dataset.state === "incomplete");
+      assert.deepEqual(await r.evaluate(() => { const b = document.querySelector(".zhb-badge"); return [b.textContent, b.title.includes("没有检测完")]; }), ["仅开头 10% AI", true]);
       await r.evaluate(() => { window.host.say({ type: "enabled", enabled: false, tip: "已关闭" }); });
       await new Promise((x) => setTimeout(x, 100));
       assert.equal(await r.evaluate(() => document.querySelectorAll('.zhb-badge[data-state="partial"]').length), 1, "a partial result is not taken away when detection is switched off");
-      ok("a partial result whose rest never comes stands as the result");
+      ok("a partial result whose rest never comes remains explicitly incomplete");
       // A video the host is half way through (its card was redrawn, or another tab had it): shown as partial, not read again.
       const h = await open(HOME, page([1].map(card).join("")), {}, { GAP_MS: 50 }, { [id(1)]: { half: { pct: 7, level: "clear", sents: 1, flagged: 0 } } });
       await settle(h, () => document.querySelector(".zhb-badge")?.dataset.state === "partial");

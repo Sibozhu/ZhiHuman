@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         人乎 · ZhiHuman
 // @namespace    https://sibozhu.github.io/ZhiHuman/
-// @version      0.2.3
+// @version      0.2.4
 // @description  在浏览器本地检测知乎回答的 AI 写作信号
 // @homepageURL  https://sibozhu.github.io/ZhiHuman/
 // @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
@@ -15,6 +15,65 @@
 // ==/UserScript==
 
 (() => {
+  // src/badges.js
+  var PROCESSING = "\u2026";
+  function previewLabel(pct, interrupted2 = false, excerpt = false) {
+    return (excerpt ? "\u6458\u8981 " : "") + (interrupted2 ? "\u4EC5\u5F00\u5934 " : "") + pct + "% AI" + (interrupted2 ? "" : PROCESSING);
+  }
+  function badgeOwner(doc, site, changed) {
+    const prefix = "zhihuman:" + site;
+    const probe = prefix + ":owner", readyProbe = prefix + ":ready", available = prefix + ":available";
+    let active = false, ready = false, stopped = false, timer;
+    function listen(event) {
+      if (!active) return;
+      if (event.type === readyProbe && !ready) {
+        active = false;
+        changed(false);
+        retry();
+      } else event.preventDefault();
+    }
+    function retry() {
+      clearTimeout(timer);
+      if (!active && !stopped) timer = setTimeout(claim, 3e3);
+    }
+    function claim() {
+      if (active || stopped) return;
+      if (doc.dispatchEvent(new Event(ready ? readyProbe : probe, { cancelable: true }))) {
+        active = true;
+        changed(true);
+      }
+      retry();
+    }
+    const announce = () => doc.dispatchEvent(new Event(available));
+    doc.addEventListener(probe, listen);
+    doc.addEventListener(readyProbe, listen);
+    doc.addEventListener(available, claim);
+    return {
+      get active() {
+        return active;
+      },
+      start: claim,
+      ready(value) {
+        if (stopped || ready === value) return;
+        ready = value;
+        if (!active && ready) claim();
+        else if (active && !ready) announce();
+      },
+      stop() {
+        stopped = true;
+        clearTimeout(timer);
+        doc.removeEventListener(probe, listen);
+        doc.removeEventListener(readyProbe, listen);
+        doc.removeEventListener(available, claim);
+        if (active) {
+          active = false;
+          changed(false);
+          announce();
+        }
+      }
+    };
+  }
+
   // src/text_length.js
   var MIN_TEXT_CHARS = 200;
   var SHORT_TEXT_LABEL = "\u5B57\u6570\u4E0D\u8DB3";
@@ -35,15 +94,19 @@
     return /^answer\/\d+\/?$/.test(route[1] ?? "") ? "answer" : "question";
   }
   function cardIdentity(card) {
+    if (card.matches(".Post-Main, .Post-content") && location.hostname === "zhuanlan.zhihu.com") {
+      const id2 = location.pathname.match(/^\/p\/(\d+)\/?$/)?.[1];
+      return id2 ? { type: "article", id: id2 } : null;
+    }
     let zop = null;
     try {
-      zop = JSON.parse(card.getAttribute("data-zop") ?? "null");
+      zop = JSON.parse((card.getAttribute("data-zop") ?? "null").replace(/("itemId"\s*:\s*)(\d{16,})/, '$1"$2"'));
     } catch {
     }
     const type = zop?.type ?? (card.classList.contains("ArticleItem") ? "article" : "answer");
-    const url = card.querySelector('meta[itemprop="url"]')?.content;
-    const answerId = url?.match(/\/answer\/(\d+)(?:[/?#]|$)/)?.[1];
-    const id = zop?.itemId ?? card.getAttribute("name") ?? card.dataset.answerId ?? answerId ?? card.querySelector(".ContentItem-title a")?.getAttribute("href");
+    const link = card.querySelector(".ContentItem-title a")?.getAttribute("href");
+    const pattern = type === "article" ? /\/p\/(\d+)(?:[/?#]|$)/ : /\/answer\/(\d+)(?:[/?#]|$)/;
+    const id = zop?.itemId ?? card.getAttribute("name") ?? card.dataset.answerId ?? [...card.querySelectorAll('meta[itemprop="url"]')].map((m) => m.content.match(pattern)?.[1]).find(Boolean) ?? link?.match(pattern)?.[1] ?? link;
     return id ? { type, id } : null;
   }
   function cardMeta(card) {
@@ -65,16 +128,18 @@
   // src/text_ranges.js
   var strip = (t) => t.replace(/\s+/g, "");
   var SKIP_TEXT = /* @__PURE__ */ new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE"]);
-  function textIndex(root) {
+  function textIndex(root, filter = null) {
     const nodes = [], starts = [], shown = /* @__PURE__ */ new Map();
     let text = "";
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const mask = filter ? NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT : NodeFilter.SHOW_TEXT;
+    const w = document.createTreeWalker(root, mask, filter);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (n.nodeType !== Node.TEXT_NODE) continue;
       const par = n.parentElement;
       if (!par || SKIP_TEXT.has(par.tagName)) continue;
       let vis = shown.get(par);
       if (vis === void 0) {
-        vis = par.checkVisibility ? par.checkVisibility() : true;
+        vis = !!filter || !par.checkVisibility || par.checkVisibility();
         shown.set(par, vis);
       }
       if (!vis) continue;
@@ -154,6 +219,11 @@
   }
   var isExpanded = (card) => !card.querySelector(".RichContent.is-collapsed, .ContentItem-more");
   function readCard(card, max = MAX_CHARS) {
+    if (card.matches(".Post-Main, .Post-content")) {
+      const body = card.querySelector(".Post-RichText");
+      if (!body?.textContent.trim()) return null;
+      return { ...clip(paragraphsOf(body.innerHTML), max), scope: "full", via: "dom" };
+    }
     let found = null;
     const on = (ev) => {
       try {
@@ -185,7 +255,8 @@
   var BADGE = "zhai-badge";
   var ANSWER_BADGE_ROW = "zhai-answer-badge-row";
   function badgeHost(card) {
-    if (questionRoute(location.pathname) && card.matches(ANSWER_CARDS)) {
+    if (card.matches(".Post-Main, .Post-content")) return card.querySelector(".Post-Title");
+    if (questionRoute(location.pathname) && card.matches(ANSWER_CARDS) || !card.querySelector(".ContentItem-title")) {
       let row = card.querySelector(`:scope > .${ANSWER_BADGE_ROW}`);
       if (!row) {
         row = document.createElement("div");
@@ -200,7 +271,12 @@
   }
   function pageCards() {
     if (questionRoute(location.pathname)) return document.querySelectorAll(ANSWER_CARDS);
-    return [...document.querySelectorAll(FEED_CARDS)].filter((card) => card.querySelector(".ContentItem-title"));
+    if (location.hostname === "zhuanlan.zhihu.com") {
+      const post = document.querySelector(".Post-RichText")?.closest(".Post-Main, .Post-content");
+      const host = post?.querySelector(".Post-Title") ? post : post?.closest(".Post-Main");
+      return host?.querySelector(".Post-Title") ? [host] : [];
+    }
+    return [...document.querySelectorAll(FEED_CARDS)].filter((card) => !card.parentElement.closest(FEED_CARDS) && card.querySelector('.ContentItem-title, .RichContent-inner, [itemprop="text"], .RichText.ztext'));
   }
   function badgeOf(card) {
     const host = badgeHost(card);
@@ -224,7 +300,8 @@
     }
     if (b.parentElement !== host) {
       const previous = b.parentElement;
-      host.prepend(b);
+      if (host.matches(".Post-Title")) host.append(b);
+      else host.prepend(b);
       if (previous?.classList.contains(ANSWER_BADGE_ROW)) previous.remove();
     }
     return b;
@@ -245,11 +322,17 @@
     const shown = pressed && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
     b.dataset.hlShown = shown;
     let pctWeak = 0, pctStrong = 0, label = "", tip = "";
-    if (st.state === "done") {
+    if (st.partial && (st.state === "running" || st.state === "incomplete")) {
+      label = previewLabel(st.partial.pct, st.state === "incomplete", st.scope === "excerpt");
+      tip = st.state === "incomplete" ? "\u540E\u7EED\u68C0\u6D4B\u4E2D\u65AD\uFF0C\u4EC5\u68C0\u6D4B\u4E86\u5F00\u5934\u7247\u6BB5\u3002" : "\u4EC5\u6839\u636E\u5F00\u5934\u7247\u6BB5\u4F30\u7B97\uFF0C\u6B63\u5728\u68C0\u6D4B\u5176\u4F59\u6587\u5B57\u3002";
+    } else if (st.state === "running" && st.pending && st.result) {
+      label = previewLabel(st.result.pct, false, st.scope === "excerpt");
+      tip = `\u539F\u8303\u56F4\u7EA6 ${st.used} \u5B57\uFF0C\u6B63\u5728\u66F4\u65B0\u53E5\u5B50\u9AD8\u4EAE\u3002`;
+    } else if (st.state === "done") {
       const r = st.result;
       pctStrong = 100 * r.strongChars / Math.max(1, r.chars);
       pctWeak = 100 * (r.weakChars + r.strongChars) / Math.max(1, r.chars);
-      label = `${r.pct}% AI`;
+      label = `${st.scope === "excerpt" ? "\u6458\u8981 " : ""}${r.pct}% AI`;
       tip = `${r.sents} \u53E5\u4E2D ${r.flagged} \u53E5\u6709 AI \u4FE1\u53F7(\u5F3A\u4FE1\u53F7 ${r.strong} \u53E5),\u5360\u5DF2\u68C0\u6D4B\u6587\u5B57\u7684 ${r.pct}%\u3002
 \u6574\u4F53\u5206\u7C7B\u5206\u6570 ${r.pAi.toFixed(2)}(\u9608\u503C ${r.aiThr.toFixed(2)},${r.pAi >= r.aiThr ? "\u5224\u4E3A AI" : "\u5224\u4E3A\u4EBA\u7C7B"})\u3002
 ${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,\u53EA\u770B\u4E86\u524D ${st.used} \u5B57(\u5171 ${st.total} \u5B57)` : `,${st.used} \u5B57`}\u3002
@@ -262,13 +345,13 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
       tip = `${st.allow.text}
 \u6838\u9A8C\u540D\u5355:${st.allow.link}`;
     } else if (st.state === "queued") {
-      label = "\u6392\u961F";
+      label = PROCESSING;
       tip = "\u7B49\u5F85\u68C0\u6D4B";
     } else if (st.state === "running") {
-      label = "\u68C0\u6D4B\u4E2D";
+      label = PROCESSING;
       tip = "\u6B63\u5728\u68C0\u6D4B";
     } else if (st.state === "idle" && port && enabled && st.paragraphs) {
-      label = "\u6392\u961F";
+      label = PROCESSING;
       tip = "\u7B49\u5F85\u68C0\u6D4B:\u79BB\u5C4F\u5E55\u4E2D\u95F4\u8FD1\u7684\u5148\u68C0\u6D4B";
       b.dataset.state = "queued";
     } else if (st.state === "idle") {
@@ -281,6 +364,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
       label = "\u51FA\u9519";
       tip = st.tip ?? "\u68C0\u6D4B\u5931\u8D25";
     }
+    b.dataset.processing = label === PROCESSING ? "true" : "false";
     weak.style.width = `${pctWeak}%`;
     strong.style.width = `${pctStrong}%`;
     if (num.textContent !== label) num.textContent = label;
@@ -296,6 +380,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
   var reason = null;
   var hooks = {};
   var highlightsVisible = true;
+  var owner;
   function setState(key, st) {
     states.set(key, st);
     for (const el of cards.get(key) ?? []) if (el.isConnected) paint(el, st);
@@ -304,7 +389,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
   var reportTimer = null;
   function report() {
     reportTimer = null;
-    if (!port) return;
+    if (!port || !owner.active) return;
     const page = pageCards();
     const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, verified: 0, skip: 0, wait: 0, error: 0, via: {} };
     for (const key of new Set(Array.from(page, (card) => card.dataset.zhaiKey))) {
@@ -316,7 +401,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
       if (st.state === "done") n.done++;
       else if (st.state === "verified") n.verified++;
       else if (st.state === "skip") n.skip++;
-      else if (st.state === "error") n.error++;
+      else if (st.state === "error" || st.state === "incomplete") n.error++;
       else n.wait++;
       if (st.via) n.via[st.via] = (n.via[st.via] ?? 0) + 1;
     }
@@ -339,10 +424,12 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
     if (!p) return;
     port = p;
     p.onMessage.addListener((m) => {
+      if (port !== p) return;
       if (m.type === "hello" || m.type === "enabled") {
         enabled = m.enabled !== false;
         idleTip = m.tip ?? null;
         reason = m.reason ?? null;
+        owner.ready(enabled);
         setHighlightsVisible(m.highlights !== false);
         if (enabled) pump();
         else idleAll();
@@ -350,11 +437,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
         reportSoon();
       } else if (m.type === "hold") {
         const st = states.get(m.key);
-        if (st && (st.state === "queued" || st.state === "running")) {
-          dropMarks(m.key);
-          setState(m.key, { ...st, state: "idle", hl: null, pending: null });
-          if (!waiting.includes(m.key)) waiting.push(m.key);
-        }
+        if (st && (st.state === "queued" || st.state === "running")) interrupted(m.key, st);
       } else if (m.type === "detail") {
         const st = states.get(m.key);
         if (!st) return;
@@ -370,11 +453,22 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
           setState(m.key, { ...st, ...m.mode === "verified" ? { state: "verified" } : {}, allow: { mode: m.mode, text: m.text, link: m.link } });
           if (m.mode === "verified") pump();
         }
+      } else if (m.type === "partial-final") {
+        const st = states.get(m.key);
+        if (st?.partial) setState(m.key, { ...st, state: "incomplete" });
+        pump();
       } else if (m.type === "result") {
         const st = states.get(m.key);
-        if (st) {
-          setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result });
-          highlightExpanded(m.key, states.get(m.key));
+        if (st && m.partial) {
+          setState(m.key, { ...st, state: "running", partial: m.result, sentAt: Date.now() });
+        } else if (st) {
+          setState(m.key, { ...st, partial: null, state: "done", level: m.result.level, result: m.result });
+          const opened = st.scope === "excerpt" && [...cards.get(m.key) ?? []].find((card) => card.isConnected && isExpanded(card));
+          if (opened) {
+            states.delete(m.key);
+            prepare(opened);
+            if (st.want) onExpanded(opened);
+          } else highlightExpanded(m.key, states.get(m.key));
         }
         pump();
       } else if (m.type === "skip") {
@@ -383,7 +477,8 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
         pump();
       } else if (m.type === "error") {
         const st = states.get(m.key);
-        if (st) {
+        if (st?.pending || st?.partial) interrupted(m.key, st);
+        else if (st) {
           dropMarks(m.key);
           setState(m.key, { ...st, state: "error", tip: m.message, hl: null, pending: null });
         }
@@ -393,6 +488,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
     p.onDisconnect.addListener(() => {
       if (port === p) {
         port = null;
+        owner.ready(false);
         idleTip = null;
         reason = null;
         idleAll();
@@ -401,54 +497,70 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
     });
   }
   function repaintIdle() {
+    if (!owner.active) return;
     for (const [key, st] of states) if (st.state === "idle") setState(key, st);
     for (const card of pageCards()) if (!states.has(card.dataset.zhaiKey) && card.querySelector(`.${BADGE}`)) paint(card, { state: "idle" });
   }
+  function interrupted(key, st) {
+    dropMarks(key);
+    if (st.pending && st.result) {
+      setState(key, { ...st, state: "done", hl: null, pending: null });
+    } else if (st.partial) {
+      setState(key, { ...st, state: "incomplete" });
+    } else {
+      setState(key, { ...st, state: "idle", hl: null, pending: null });
+      if (!waiting.includes(key)) waiting.push(key);
+    }
+  }
   var ANSWER_MS = 12e4;
-  setInterval(() => {
+  var retryTimer = setInterval(() => {
     let freed = false;
     const now = Date.now();
     for (const [key, st] of states) if ((st.state === "queued" || st.state === "running") && now - (st.sentAt ?? now) > ANSWER_MS) {
-      setState(key, { ...st, state: "idle" });
-      if (!waiting.includes(key)) waiting.push(key);
+      interrupted(key, st);
       freed = true;
     }
     if (freed || waiting.length) pump();
   }, 5e3);
   function idleAll() {
     for (const [key, st] of states) if (st.state === "queued" || st.state === "running") {
-      setState(key, { ...st, state: "idle" });
-      if (!waiting.includes(key)) waiting.push(key);
+      interrupted(key, st);
     }
   }
   var MAX_OUT = 2;
   function distance(key) {
     let best = Infinity;
-    const mid = innerHeight / 2;
     for (const el of cards.get(key) ?? []) {
       if (!el.isConnected) continue;
       const r = el.getBoundingClientRect();
-      best = Math.min(best, Math.abs((r.top + Math.min(r.bottom, r.top + 200)) / 2 - mid));
+      if (!r.height || !r.width || r.bottom < -600 || r.top > innerHeight + 1200) continue;
+      best = Math.min(best, r.bottom < 0 ? innerHeight - r.bottom : Math.max(0, r.top));
     }
     return best;
   }
   function pump() {
+    if (!owner.active) return;
     if (!port) {
       if (waiting.length) tryConnect();
       return;
     }
-    if (!enabled) return;
-    let out = 0;
-    for (const st of states.values()) if (st.state === "queued" || st.state === "running") out++;
+    if (!enabled || document.hidden) return;
+    let out = 0, previews = 0;
+    for (const st of states.values()) {
+      if (st.state === "running" && st.partial) previews++;
+      else if (st.state === "queued" || st.state === "running") out++;
+    }
+    if (previews >= 4) return;
     while (out < MAX_OUT && waiting.length) {
-      let bi = 0, bd = Infinity;
+      let bi = -1, bd = Infinity;
       for (let i = 0; i < waiting.length; i++) {
         const d = distance(waiting[i]);
-        if (d <= bd) {
+        if (d < bd) {
           bd = d;
           bi = i;
         }
       }
+      if (bi < 0) break;
       const key = waiting.splice(bi, 1)[0], st = states.get(key);
       if (!st || st.state !== "idle") continue;
       setState(key, { ...st, state: "queued", sentAt: Date.now() });
@@ -456,7 +568,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
         port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta });
         out++;
       } catch {
-        setState(key, { ...st, state: "idle" });
+        setState(key, { ...st, partial: null, state: "idle" });
         waiting.push(key);
         return;
       }
@@ -464,7 +576,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
   }
   function prepare(card) {
     const key = card.dataset.zhaiKey;
-    if (!card.isConnected || !key || states.has(key)) return;
+    if (!owner.active || !card.isConnected || !key || states.has(key)) return;
     const t = readCard(card);
     if (!t) return;
     const base = { scope: t.scope, via: t.via, used: t.used, total: t.total, paragraphs: t.paragraphs, meta: cardMeta(card) };
@@ -476,7 +588,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
     }
     setState(key, { ...base, state: "idle" });
     waiting.push(key);
-    pump();
+    queueMicrotask(pump);
   }
   var near = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) {
@@ -486,9 +598,10 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
   }, { rootMargin: "600px 0px 1200px 0px" });
   var wasCollapsed = /* @__PURE__ */ new Map();
   function adopt(card) {
-    const host = badgeHost(card);
     const key = keyOf(card);
     if (!key) return;
+    const host = badgeHost(card);
+    if (!host) return;
     let changed = card.dataset.zhaiKey !== key;
     if (changed) {
       cards.get(card.dataset.zhaiKey)?.delete(card);
@@ -516,10 +629,37 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
   var scanTimer = null;
   function scan() {
     scanTimer = null;
+    if (!owner.active) return;
     for (const card of pageCards()) adopt(card);
     for (const [key, set] of cards) {
-      for (const el of set) if (!el.isConnected) set.delete(el);
-      if (!set.size) cards.delete(key);
+      for (const el of set) if (!el.isConnected) {
+        near.unobserve(el);
+        set.delete(el);
+      }
+      if (!set.size) {
+        cards.delete(key);
+        const st = states.get(key);
+        if (st && (st.state === "queued" || st.state === "running") && !st.pending) {
+          try {
+            port?.postMessage({ type: "score-withdraw", key });
+          } catch {
+          }
+          states.delete(key);
+        }
+        const i = waiting.indexOf(key);
+        if (i >= 0) {
+          waiting.splice(i, 1);
+          states.delete(key);
+        }
+      }
+    }
+    if (states.size > 256) for (const [key, st] of states) {
+      if (!cards.has(key) && !["queued", "running"].includes(st.state)) {
+        dropMarks(key);
+        states.delete(key);
+        wasCollapsed.delete(key);
+      }
+      if (states.size <= 192) break;
     }
     for (const [key, st] of states) if (st.hl && st.flagged && st.state === "done") applyMarks(key);
     reportSoon();
@@ -556,8 +696,8 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
   function applyMarks(key) {
     const st = states.get(key), before = marks.get(key);
     if (!highlightsVisible || !st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
-    const roots = [...cards.get(key) ?? []].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
-    const indexes = roots.map(textIndex), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
+    const roots = [...cards.get(key) ?? []].filter((card) => card.isConnected).map((card) => card.querySelector(".Post-RichText, .RichContent") ?? card);
+    const indexes = roots.map((root) => textIndex(root)), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
     if (before && before.text === text && before.nodes.length === nodes.length && before.nodes.every((n, i) => n === nodes[i])) return before.ranges.length;
     dropMarks(key);
     const ranges = [];
@@ -669,6 +809,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
     requestMarks(card);
   }
   function badgeEvent(e) {
+    if (!owner.active) return;
     const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
     if (!b) {
       const card2 = e.type === "click" && e.target instanceof Element ? e.target.closest(".ContentItem") : null;
@@ -679,7 +820,7 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
       return;
     }
     if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
-    const card = b.closest(".ContentItem");
+    const card = b.closest("[data-zhai-key]");
     if (!card) return;
     e.preventDefault();
     e.stopPropagation();
@@ -700,19 +841,78 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
     Promise.resolve().then(() => hooks.wake()).catch(() => {
     }).then(() => {
       waking = false;
-      connect(openPortFn);
+      if (openPortFn) connect(openPortFn);
     });
   }
   function startZhihuFeed(openPort, options = {}) {
     openPortFn = openPort;
     hooks = options;
-    new MutationObserver(() => {
-      if (scanTimer == null) scanTimer = setTimeout(scan, 300);
-    }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+    const observer = new MutationObserver((records) => {
+      const own = ".zhai-badge, .zhai-answer-badge-row";
+      const repairs = /* @__PURE__ */ new Set();
+      for (const r of records) {
+        if (r.type !== "attributes" && ![...r.removedNodes].some((n) => n.nodeType === 1 && (n.matches(own) || n.querySelector(own)))) continue;
+        const card = r.target.closest?.("[data-zhai-key]");
+        if (card?.isConnected && (r.type === "attributes" || !card.querySelector(".zhai-badge"))) repairs.add(card);
+      }
+      for (const card of repairs) adopt(card);
+      if (scanTimer == null && records.some((r) => !(r.target.parentElement?.closest(own) || r.target.closest?.(own)) && (r.type === "attributes" || r.type === "characterData" || r.removedNodes.length || [...r.addedNodes].some((n) => !n.matches?.(own)))))
+        scanTimer = setTimeout(scan, 80);
+    });
+    owner = badgeOwner(document, "zhihu", (active) => {
+      if (active) {
+        observer.observe(document.documentElement, {
+          childList: true,
+          characterData: true,
+          subtree: true,
+          attributeFilter: ["data-zop", "data-answer-id", "name"]
+        });
+        scan();
+      } else {
+        observer.disconnect();
+        near.disconnect();
+        clearTimeout(scanTimer);
+        scanTimer = null;
+        for (const key of marks.keys()) dropMarks(key);
+        for (const set of cards.values()) for (const card of set)
+          card.querySelectorAll(".zhai-badge, .zhai-answer-badge-row").forEach((el) => el.remove());
+        cards.clear();
+        states.clear();
+        wasCollapsed.clear();
+        waiting.length = 0;
+      }
+    });
+    let frame2 = null;
+    const resume = () => {
+      if (waiting.length && frame2 == null) frame2 = requestAnimationFrame(() => {
+        frame2 = null;
+        pump();
+      });
+    };
+    document.addEventListener("visibilitychange", resume);
+    document.addEventListener("scroll", resume, { passive: true });
     document.addEventListener("click", badgeEvent, true);
     document.addEventListener("keydown", badgeEvent, true);
     const reconnect2 = () => tryConnect(true);
-    scan();
+    reconnect2.stop = () => {
+      clearInterval(retryTimer);
+      observer.disconnect();
+      near.disconnect();
+      clearTimeout(scanTimer);
+      clearTimeout(reportTimer);
+      if (frame2 != null) cancelAnimationFrame(frame2);
+      document.removeEventListener("visibilitychange", resume);
+      document.removeEventListener("scroll", resume);
+      document.removeEventListener("click", badgeEvent, true);
+      document.removeEventListener("keydown", badgeEvent, true);
+      openPortFn = null;
+      enabled = false;
+      const old = port;
+      port = null;
+      old?.disconnect();
+      owner.stop();
+    };
+    owner.start();
     reconnect2();
     return reconnect2;
   }
@@ -765,9 +965,13 @@ html[data-theme="dark"] .zhai-badge[data-level="clear"] { --zhai-fg: #7fcf93; }
 /* Not scored yet: quiet, no bar fill. */
 .zhai-badge[data-state="idle"], .zhai-badge[data-state="skip"], .zhai-badge[data-state="queued"] { opacity: .6; }
 .zhai-badge[data-state="idle"] .zhai-bar, .zhai-badge[data-state="skip"] .zhai-bar, .zhai-badge[data-state="error"] .zhai-bar { display: none; }
-.zhai-badge[data-state="running"] .zhai-bar { background: linear-gradient(90deg, var(--zhai-track) 0 40%, var(--zhai-fg) 50%, var(--zhai-track) 60% 100%); background-size: 200% 100%; animation: zhai-run 1.1s linear infinite; }
-@keyframes zhai-run { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-@media (prefers-reduced-motion: reduce) { .zhai-badge[data-state="running"] .zhai-bar { animation: none; } .zhai-bar i { transition: none; } }
+.zhai-badge[data-processing="true"], .zhai-badge[data-state="running"], .zhai-badge[data-state="incomplete"] {
+  min-inline-size: 100px; justify-content: center; opacity: 1;
+}
+.zhai-badge[data-state="running"] .zhai-bar, .zhai-badge[data-processing="true"] .zhai-bar,
+.zhai-badge[data-state="incomplete"] .zhai-bar { display: none; }
+.zhai-badge[data-state="incomplete"], .zhai-badge[data-state="running"][data-processing="false"] { border-style: dashed; }
+@media (prefers-reduced-motion: reduce) { .zhai-bar i { transition: none; } }
 /* On the reviewed allowlist: not scored, a check mark instead of the bar. */
 .zhai-badge[data-state="verified"] { --zhai-fg: #2f6f3e; --zhai-bd: #a9d3b4; --zhai-bg: #ecf7ef; }
 html[data-theme="dark"] .zhai-badge[data-state="verified"] { --zhai-fg: #7fcf93; --zhai-bd: #2f5a3a; --zhai-bg: #19291e; }
@@ -787,6 +991,7 @@ html[data-theme="dark"] .zhai-badge[data-allow="noted"] .zhai-num::after { color
   content: attr(data-hint); position: absolute; right: 0; top: calc(100% + 6px); z-index: 20;
   padding: 5px 8px; border-radius: 6px; background: #1f2125; color: #fff; font: 400 12px/1.3 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; white-space: nowrap; pointer-events: none;
 }
+.Post-Title > .zhai-badge { margin-inline-start: 12px; vertical-align: middle; white-space: nowrap; }
 `;
 
   // integrations/tampermonkey.css

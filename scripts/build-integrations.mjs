@@ -17,11 +17,12 @@ try {
   const downloads = join(scratch, "downloads");
   const dsh = join(scratch, "dsh");
   const { version } = JSON.parse(readFileSync(join(root, "integrations/dsh/package.json"), "utf8"));
+  const userscriptVersion = "0.2.4"; // Updated independently of the DSH package.
   const scriptUrl = new URL("downloads/zhihuman-zhihu.user.js", siteUrl).href;
   const metadata = `// ==UserScript==
 // @name         人乎 · ZhiHuman
 // @namespace    ${siteUrl}
-// @version      ${version}
+// @version      ${userscriptVersion}
 // @description  在浏览器本地检测知乎回答的 AI 写作信号
 // @homepageURL  ${siteUrl}
 // @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
@@ -63,10 +64,15 @@ try {
   const [pack] = JSON.parse(execFileSync("npm", ["pack", dsh, "--json", "--pack-destination", scratch, "--ignore-scripts"], { encoding: "utf8" }));
   copyFileSync(join(scratch, pack.filename), join(downloads, "zhihuman-dsh.tgz"));
 
-  cpSync(detector, join(docs, "detector"), { recursive: true });
-  cpSync(downloads, join(docs, "downloads"), { recursive: true });
-  buildSite(docs);
-  console.log(`Built ZhiHuman integrations v${version} in docs/`);
+  if (process.argv.includes("--userscript-only")) {
+    copyFileSync(join(downloads, "zhihuman-zhihu.user.js"), join(docs, "downloads/zhihuman-zhihu.user.js"));
+    console.log(`Built ZhiHuman userscript v${userscriptVersion}`);
+  } else {
+    cpSync(detector, join(docs, "detector"), { recursive: true });
+    cpSync(downloads, join(docs, "downloads"), { recursive: true });
+    buildSite(docs);
+    console.log(`Built DSH v${version} and userscript v${userscriptVersion} in docs/`);
+  }
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
