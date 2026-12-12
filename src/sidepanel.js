@@ -967,6 +967,47 @@ if (REMOTE) {
 let allow = getAllow();
 loadAllowlist().then((m) => { allow = m; });
 
+const fastReads = $("opt-fast-reads");
+try { fastReads.checked = localStorage.getItem("fast-reads") === "1"; } catch { /* unavailable */ }
+fastReads.addEventListener("change", () => {
+  try { localStorage.setItem("fast-reads", fastReads.checked ? "1" : "0"); } catch { fastReads.checked = false; }
+});
+
+// Register only after a user gesture. Do not revoke a broader permission used by follow mode.
+const column = $("opt-column");
+if (__FIREFOX__ || !ext.scripting?.registerContentScripts) $("column-row").remove();
+else {
+  const id = "zhihu-column", ids = [id], origins = ["https://zhuanlan.zhihu.com/*"];
+  const matches = ["https://zhuanlan.zhihu.com/p/*"];
+  async function syncColumn() {
+    column.disabled = true;
+    try {
+      const registered = (await ext.scripting.getRegisteredContentScripts({ ids })).length > 0;
+      column.checked = registered && await ext.permissions.contains({ origins });
+      if (registered && !column.checked) await disableColumn();
+    } catch { column.checked = false; }
+    finally { column.disabled = false; }
+  }
+  async function disableColumn() {
+    await ext.scripting.unregisterContentScripts({ ids });
+    for (const tab of await ext.tabs.query({ url: matches })) {
+      ext.tabs.sendMessage(tab.id, { type: "column-stop" }).catch(() => {});
+    }
+  }
+  column.addEventListener("change", async () => {
+    column.disabled = true;
+    try {
+      if (!column.checked) await disableColumn();
+      else if (await ext.permissions.request({ origins })) {
+        await ext.scripting.registerContentScripts([{ id, matches, js: ["zhihu_feed.js"], css: ["zhihu_feed.css"], runAt: "document_idle" }]);
+      }
+    } catch (e) { column.title = String(e.message); }
+    finally { await syncColumn(); }
+  });
+  ext.permissions.onRemoved?.addListener(syncColumn);
+  void syncColumn();
+}
+
 // ---- zhihu list badges ----
 let feedOn = true; try { feedOn = localStorage.getItem("feed") !== "0"; } catch { /* storage unavailable */ }
 if (els.feed) els.feed.checked = feedOn;

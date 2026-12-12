@@ -1,6 +1,7 @@
 // The model host's end of the badges on list pages: content scripts send texts
 // over a port, this scores them one at a time on the shared worker and sends back a small summary per card.
 // One instance per site: `name` is the port's name, `jobPrefix` marks its jobs on the worker.
+import { Sha256 } from "./sha256.js";
 import { makeChunks } from "./chunk.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 import { describeMatch } from "./allowlist.js";
@@ -15,6 +16,8 @@ export const SOME_PCT = 10; // share of flagged text at which a card not judged 
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
 export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, staged = false, restDelayMs = 150 }) {
+  const zhihu = name === "zhihu-feed";
+  const digest = chunks => new Sha256().update(new TextEncoder().encode(JSON.stringify(chunks))).hex();
   const ports = new Set();
   const queue = [];
   const cache = new Map();    // job identity -> result and, for highlights, flagged sentences
@@ -134,7 +137,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     if (mine.readers?.length === 0) { current = null; pauseRest(mine); return next(); }
     if (!second && !mine.readers) tell(mine, { type: "running" });
     mine.dispatched = true;
-    postToWorker({ type: "score", job: mine.id, chunks: mine.chunks.slice(mine.from, mine.to), textType: mine.textType,
+    postToWorker({ type: "score", priority: mine.detail ? 0 : second ? 2 : 1, job: mine.id, chunks: mine.chunks.slice(mine.from, mine.to), textType: mine.textType,
       ...(mine.readers ? { notifyStart: true } : {}) });
   }
 
@@ -155,7 +158,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
           rest.push(c);
         } else tell(c, { type: "error", message: "模型没有返回结果" });
       } else if (m.type === "done") {
-        const entry = { result: summarise(c.results.filter(Boolean)), flagged: c.readers ? [] : flaggedOf(c.chunks, c.results) };
+        const entry = { result: summarise(c.results.filter(Boolean)), flagged: c.readers && !zhihu ? [] : flaggedOf(c.chunks, c.results) };
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
         keep(c.key, { result: entry.result, used: c.used });
@@ -208,7 +211,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
       if (gate?.message(port, m)) return;
-      if (m?.type === "score-withdraw" && scoreIdentity && typeof m.key === "string") { withdraw(port, m.key); return; }
+      if (m?.type === "score-withdraw" && (scoreIdentity || zhihu) && typeof m.key === "string") { withdraw(port, m.key); return; }
       // What is already known about these keys: answered without running anything.
       if (m?.type === "peek" && Array.isArray(m.keys)) {
         if (!isEnabled()) { for (const key of m.keys) send(port, { type: "hold", key }); return; }
@@ -250,8 +253,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       const pageTiming = m.timing && typeof m.timing === "object"
         ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
       const reader = { port, key: m.key, queuedAt: performance.now(), timing: pageTiming, load, quiet };
-      const share = scoreIdentity && !detail;
-      const cacheKey = share ? `${quiet}|${scoreIdentity(chunks, meta, textType)}` : `${m.key}|${used}`;
+      const share = (scoreIdentity || zhihu) && !detail;
+      const cacheKey = zhihu ? `${quiet}|${m.key}|${digest(chunks)}` : share ? `${quiet}|${scoreIdentity(chunks, meta, textType)}` : `${m.key}|${used}`;
       if (cache.has(cacheKey)) {
         const hit = cache.get(cacheKey);
         send(port, detail ? { type: "detail", key: m.key, ...hit } : { type: "result", key: m.key, result: hit.result });

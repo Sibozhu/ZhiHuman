@@ -11,8 +11,9 @@ try {
     p.on("request", r => r.respond({ contentType: "text/html", body: "<!doctype html><body></body>" }));
     await p.goto(bili ? "https://space.bilibili.com/339736687/upload/video" : "https://movie.douban.com/subject/6078003/");
     await p.addScriptTag({content:code});
-    const result = await p.evaluate(async bili => {
-      const gate = bili ? ZH.makeGate({load:()=>({tokens:12,at:Date.now()})}) : ZH.makeDoubanReadGate();
+    const fast = process.argv.includes("--fast");
+    const result = await p.evaluate(async (bili, fast) => {
+      const gate = bili ? ZH.makeGate({accelerate:()=>fast,load:()=>({tokens:12,at:Date.now()})}) : ZH.makeDoubanReadGate({accelerate:()=>fast});
       const known = new Set(), text = "今天我们来聊一聊电影的故事。".repeat(20);
       let reads = 0;
       window.fetch = async url => {
@@ -22,7 +23,7 @@ try {
       const read = async () => { reads++; return {status:"ok", cues:[{start:0,end:2000,text}]}; };
       async function run() {
         const before = reads;
-        const ids = Array.from({length:bili?8:3},(_,i)=>i+1);
+        const ids = Array.from({length:bili?8:6},(_,i)=>i+1);
         document.body.innerHTML = ids.map(i=>bili
           ? `<a class="bili-cover-card" style="display:inline-block;width:150px;height:85px" href="https://www.bilibili.com/video/BV1xx411c70${i}/"><img width="150" height="85"></a>`
           : `<div class="review-item"><h2><a href="/review/10${i}/">影评</a></h2><div class="short-content">摘要</div></div>`).join("");
@@ -50,8 +51,8 @@ try {
         }
       }
       return [await run(),await run()];
-    },bili);
-    assert.equal(result[0].reads,bili?8:3);
+    },bili,fast);
+    assert.equal(result[0].reads,bili?8:6);
     console.log(bili?"Bilibili":"Douban", {cold: result[0], repeat:result[1]});
     await p.close();
   }

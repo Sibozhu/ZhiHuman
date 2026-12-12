@@ -10,13 +10,18 @@ export function questionRoute(pathname) {
 }
 
 export function cardIdentity(card) {
+  if (card.matches(".Post-Main, .Post-content") && location.hostname === "zhuanlan.zhihu.com") {
+    const id = location.pathname.match(/^\/p\/(\d+)\/?$/)?.[1];
+    return id ? { type: "article", id } : null;
+  }
   let zop = null;
-  try { zop = JSON.parse(card.getAttribute("data-zop") ?? "null"); } catch { /* use the DOM attributes */ }
+  try { zop = JSON.parse((card.getAttribute("data-zop") ?? "null").replace(/("itemId"\s*:\s*)(\d{16,})/, '$1"$2"')); } catch { /* use the DOM attributes */ }
   const type = zop?.type ?? (card.classList.contains("ArticleItem") ? "article" : "answer");
-  const url = card.querySelector('meta[itemprop="url"]')?.content;
-  const answerId = url?.match(/\/answer\/(\d+)(?:[/?#]|$)/)?.[1];
-  const id = zop?.itemId ?? card.getAttribute("name") ?? card.dataset.answerId ?? answerId
-    ?? card.querySelector(".ContentItem-title a")?.getAttribute("href");
+  const link = card.querySelector(".ContentItem-title a")?.getAttribute("href");
+  const pattern = type === "article" ? /\/p\/(\d+)(?:[/?#]|$)/ : /\/answer\/(\d+)(?:[/?#]|$)/;
+  const id = zop?.itemId ?? card.getAttribute("name") ?? card.dataset.answerId
+    ?? [...card.querySelectorAll('meta[itemprop="url"]')].map(m => m.content.match(pattern)?.[1]).find(Boolean)
+    ?? link?.match(pattern)?.[1] ?? link;
   return id ? { type, id } : null;
 }
 

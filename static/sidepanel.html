@@ -95,10 +95,12 @@
 <ol id="chunks"></ol>
 
 <section id="feed-row">
-  <label class="sw"><span>知乎回答旁的检测标记<small id="feed-stats" hidden></small></span><input type="checkbox" class="tog" id="opt-feed" checked></label>
+  <label class="sw"><span>知乎回答和文章旁的检测标记<small id="feed-stats" hidden></small></span><input type="checkbox" class="tog" id="opt-feed" checked></label>
   <label class="sw" id="bili-row"><span>B站视频封面上的检测标记（试验）<small id="bili-note">逐个读取你看到的视频的字幕来检测，每几秒最多一个，需要登录 B站。打开时会请求访问 B站主站、个人空间和搜索页。</small></span><input type="checkbox" class="tog" id="opt-bili"></label>
   <button id="bili-extend" class="link" hidden>授权全部三个站点，补齐封面标记</button>
   <label class="sw"><span>豆瓣电影评论旁的检测标记<small>列表逐条读取公开长评，影评详情页在标题旁显示检测结果。</small></span><input type="checkbox" class="tog" id="opt-douban" checked></label>
+  <label class="sw" id="column-row"><span>知乎专栏文章页<small>授权后在专栏标题旁显示标记，受知乎检测开关控制。更改后刷新文章页生效。</small></span><input type="checkbox" class="tog" id="opt-column"></label>
+  <label class="sw"><span>加快读取（实验）<small>B 站和豆瓣连续读取成功后，最短间隔缩短 20%。可能更容易触发站点限流。</small></span><input type="checkbox" class="tog" id="opt-fast-reads"></label>
   <label class="sw"><span>关掉侧边栏也继续检测<small>知乎、B站和豆瓣电影的检测标记在后台照常工作。十分钟没有检测就释放模型占用的内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
 </section>
 <p class="foot-links"><button id="btn-how" class="link">怎么读这个结果</button><a id="feedback" class="link" target="_blank" rel="noopener" title="在新标签页打开反馈表单,会自动填好版本、浏览器和运行方式">反馈问题或建议</a></p>

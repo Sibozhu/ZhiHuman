@@ -15,5 +15,6 @@ const reconnect = startZhihuFeed(() => {
   openPanel: () => (alive() ? ext.runtime.sendMessage({ type: "open-panel" }).catch(() => false) : Promise.resolve(false)),
 });
 ext.runtime.onMessage.addListener((m) => {
+  if (m?.type === "column-stop" && location.hostname === "zhuanlan.zhihu.com") reconnect.stop();
   if (m?.type === "zhihu-feed-panel-ready") reconnect();
 });

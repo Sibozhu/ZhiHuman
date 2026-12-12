@@ -86,7 +86,7 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
         if (flight.owner !== port || !flight.granted) return true;
         if (!m.retry && !m.refused && !m.reply?.refused && port.sender?.tab?.incognito !== true) remember(flight.key, m.reply);
         finish(flight, { reply: m.reply, retry: m.retry });
-        gate.message(flight.ticket, m);
+        gate.message(flight.ticket, { ...m, success: !m.retry && !m.reply?.refused && m.reply?.input?.scope === "full" });
         if (port.sender?.tab?.incognito !== true) onRead?.(!m.retry && m.reply?.refused === true);
         return true;
       }

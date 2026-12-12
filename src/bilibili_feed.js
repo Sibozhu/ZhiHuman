@@ -293,7 +293,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         const gone = r.status === "error" && GONE.has(Number(r.code ?? NaN));
         errorsInARow = r.status === "error" && !gone ? errorsInARow + 1 : 0;
         const tooMany = !refused && errorsInARow >= L.ERRORS_IN_A_ROW;
-        post({ type: "slot-done", ...(refused ? { refused: r.message || `代码 ${r.code}`, kind: "refused" } : tooMany ? { refused: "连续多次失败", kind: "errors" } : {}) });
+        post({ type: "slot-done", success: r.status === "ok", ...(refused ? { refused: r.message || `代码 ${r.code}`, kind: "refused" } : tooMany ? { refused: "连续多次失败", kind: "errors" } : {}) });
         if (r.status === "login") { needLogin = true; idle(bvid); showPause(); break; }
         if (r.status === "error" && !gone) {
           set(bvid, "error", "失败", `读取字幕失败:${r.message}。点标记重试。`);
