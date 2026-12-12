@@ -1,3 +1,4 @@
+import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
 // model download. It is created on demand by the background service worker, drops the model from memory
@@ -153,7 +154,7 @@ const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 const biliFeed = initFeed({
-  name: "bili-feed", jobPrefix: "bili:", tabsUrl: "https://www.bilibili.com/*", staged: true, onTiming: (rec) => timed("bili", rec),
+  name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, onTiming: (rec) => timed("bili", rec),
   gate: makeGate({ load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
   allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
   remember: {

@@ -131,6 +131,7 @@ For a PDF on your computer, click **打开 PDF** under the text box or drop the 
 
 Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the video's subtitles and scores them: a Chinese track the uploader provided if there is one, otherwise Bilibili's AI subtitles (automatic speech recognition). Chinese subtitles that Bilibili machine-translated from another language are not checked: machine-translated text is AI-written whoever spoke. For a video in several parts, the part being shown is checked. Click a flagged passage to take the video there.
 
+- **Chrome cover badges**. Turn on Bilibili cover badges in the side panel and grant access to the main site, creator spaces and search. If you enabled badges in an earlier version, use the extra permission button below the switch. Visible videos are checked in turn using the beginning of their subtitles. All tabs share one rate limit.
 - Only videos with subtitles can be checked. Bilibili gives subtitles to logged-in users only; when you are not logged in, the side panel asks you to log in first.
 - Bilibili's AI subtitles have no punctuation, so their results are given per passage (about 80 to 300 characters); punctuated uploaded subtitles are scored per sentence. Nothing is highlighted on the page.
 - Only the subtitle text is checked: a video read from an AI-written script is more likely to show AI signals; unscripted speech usually does not. Recognition errors in AI subtitles affect the result.

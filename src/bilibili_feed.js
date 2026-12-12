@@ -12,14 +12,13 @@
 //   - an answer that says "too many requests" or "blocked" pauses every tab, longer each time;
 //   - PAGE_MAX videos per page load, after which the reader has to ask for more by clicking a badge.
 // Only the beginning of the subtitles is scored (MAX_CHARS), as for zhihu cards.
-import { readBilibiliSubtitles } from "./bilibili.js";
+import { bilibiliVideo, readBilibiliSubtitles } from "./bilibili.js";
 import { paragraphsFromCues } from "./subtitles.js";
 
 export const LIMITS = { SETTLE_MS: 800, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3, AHEAD: 2 };
 // Bilibili's "you are being rate limited or blocked" answers: API codes, and the HTTP statuses of its gateway.
 const TURNED_AWAY = new Set([-412, -352, -509, -799, -401, 412, 429]);
 const GONE = new Set([-404, -403, 62002, 62004, 62012]); // the video was deleted or is not public
-const BV = /\/video\/(BV[0-9A-Za-z]{10})/;
 const BADGE = "zhb-badge";
 const NO_BADGES = "[data-server-rendered], #biliMainHeader, #bili-header-container, #internationalHeader, .bili-header, .bili-header__bar";
 const NOTHING = { none: ["无字幕", "这个视频没有字幕(既没有上传的字幕,也没有 B站 AI 字幕),无法检测。"],
@@ -42,7 +41,6 @@ export function promotedBvid(href) {
   } catch { /* not the shape expected: not a video this script knows how to name */ }
   return null;
 }
-const bvidOf = (href) => BV.exec(href ?? "")?.[1] ?? promotedBvid(href);
 
 // The first paragraphs of the subtitles, up to `max` characters.
 export function clipParagraphs(cues, max = LIMITS.MAX_CHARS) {
@@ -350,21 +348,37 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     b.remove();
   }
 
+  function covers() {
+    const found = new Map();
+    for (const a of doc.querySelectorAll('a[href*="/video/BV"], a[href*="//cm.bilibili.com/"], a[href*="/list/"][href*="bvid=BV"]')) {
+      if (a.closest(NO_BADGES)) continue;
+      const href = a.getAttribute("href");
+      const bvid = promotedBvid(href) ?? bilibiliVideo(a.href)?.bvid;
+      if (!bvid) continue;
+      // The space grid sometimes puts the link on the title beside a separate cover.
+      // Player recommendations can use an empty link over a background image.
+      const picture = a.matches(".bili-cover-card") || a.querySelector("img, picture, .bili-video-card__cover, .bili-cover-card");
+      const host = a.closest(".video-page-card-small .pic-box") ?? (picture ? a
+        : a.closest(".upload-video-card, .bili-video-card")?.querySelector(".bili-cover-card, .bili-video-card__image"));
+      if (host && (host === a || !host.closest("a[href]"))) found.set(host, bvid);
+    }
+    return found;
+  }
+
   function scan() {
     if (stopped) return;
+    const targets = covers();
     // Badges that are no longer right: left by an earlier copy of this script, or on a link that now leads elsewhere.
     for (const b of doc.querySelectorAll(`.${BADGE}`)) {
       if (!mine(b) || b.closest(NO_BADGES)) { detach(b); continue; }
-      if (b.dataset.kind === "cover" && bvidOf(b.parentElement?.getAttribute("href")) !== b.dataset.bvid) detach(b);
+      if (b.dataset.kind === "cover" && targets.get(b.parentElement) !== b.dataset.bvid) detach(b);
     }
-    // Covers: links to a video that hold its picture.
-    for (const a of doc.querySelectorAll('a[href*="/video/BV"], a[href*="//cm.bilibili.com/"]')) {
-      if (!a.querySelector("img, picture, .bili-video-card__cover")) continue;
-      const bvid = bvidOf(a.getAttribute("href"));
-      if (bvid && !a.querySelector(`:scope > .${BADGE}`)) attach(a, bvid, "cover");
+    for (const [host, bvid] of targets) {
+      if (!host.querySelector(`:scope > .${BADGE}`)) attach(host, bvid, "cover");
     }
-    // The video being watched: a badge after its title.
-    const here = bvidOf(doc.location?.pathname), title = here ? doc.querySelector("h1.video-title, .video-info-title h1, #viewbox_report h1") : null;
+    // The video being watched, including watch-later and playlist URLs.
+    const here = doc.location.hostname === "www.bilibili.com" && bilibiliVideo(doc.location.href)?.bvid;
+    const title = here ? doc.querySelector("h1.video-title, .video-info-title h1, #viewbox_report h1") : null;
     const old = doc.querySelector(`.${BADGE}[data-kind="title"]`);
     if (old && (old.dataset.bvid !== here || !title || old.previousElementSibling !== title)) detach(old);
     if (title && !doc.querySelector(`.${BADGE}[data-kind="title"]`)) attach(title, here, "title");

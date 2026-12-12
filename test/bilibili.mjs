@@ -4,6 +4,7 @@
 // score.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { registerCovers, grantedSites, BILI_SITES } from "../src/bilibili_sites.js";
 import puppeteer from "puppeteer";
 import { md5 } from "../src/md5.js";
 import { bilibiliVideo, pickTrack, readBilibiliSubtitles, spokenLanguage, subtitleProblem, wbiQuery } from "../src/bilibili.js";
@@ -24,6 +25,27 @@ assert.equal(wbiQuery({ foo: "114", bar: "514", zab: 1919810 }, IMG, SUB, 170220
 assert.match(wbiQuery({ q: "a!b'c(d)e*f" }, IMG, SUB, 1), /^q=abcdef&wts=1&w_rid=[0-9a-f]{32}$/);
 ok("WBI signature: the documented example, and the characters Bilibili strips from values");
 
+{
+  const [www, space, search] = BILI_SITES;
+  let registered = [];
+  const scripting = {
+    getRegisteredContentScripts: async () => registered,
+    registerContentScripts(scripts) { assert.equal(registered.length, 0); registered = scripts; },
+    updateContentScripts(scripts) { assert.equal(registered.length, 1); registered = scripts; },
+    unregisterContentScripts() { registered = []; },
+  };
+  const sync = async (...allowed) => registerCovers(scripting, await grantedSites({ contains: ({ origins }) => allowed.includes(origins[0]) }));
+  assert.deepEqual(await sync(www), [www]);
+  assert.deepEqual(await sync(www), []);
+  assert.deepEqual(await sync(www, space, search), [space, search]);
+  assert.deepEqual(registered[0].matches, BILI_SITES);
+  assert.deepEqual(await sync(www, search), []);
+  assert.deepEqual(registered[0].matches, [www, search]);
+  await sync();
+  assert.deepEqual(registered, []);
+  ok("existing Bilibili access survives upgrades and partial revocation");
+}
+assert.deepEqual(bilibiliVideo("https://www.bilibili.com/zh-Hans/video/BV1GJ411x7h7/?p=2"), { bvid: "BV1GJ411x7h7", p: 2 });
 // ---- which page is a video -----------------------------------------------------------------------------------
 assert.deepEqual(bilibiliVideo("https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333.1007"), { bvid: "BV1GJ411x7h7", p: 1 });
 assert.deepEqual(bilibiliVideo("https://www.bilibili.com/video/BV1GJ411x7h7?p=3"), { bvid: "BV1GJ411x7h7", p: 3 });

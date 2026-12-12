@@ -1,3 +1,4 @@
+import { BILI_SITES, grantedSites, registerCovers } from "./bilibili_sites.js";
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
 import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
@@ -1005,41 +1006,31 @@ doubanFeedEl.addEventListener("change", () => {
   toEngine({ t: "settings" });
 });
 // ---- Bilibili cover badges ----
-// Off by default. Turning it on asks for access to www.bilibili.com and registers the content script there, so
-// nobody who leaves it off is asked for a new permission. The switch shows what is really in place.
-const BILI = { origins: ["https://www.bilibili.com/*"] }, BILI_SCRIPT = { id: "bili-feed", matches: BILI.origins, js: ["bilibili_feed.js"], css: ["bilibili_feed.css"], runAt: "document_idle", persistAcrossSessions: true };
-const biliEl = $("opt-bili");
-async function biliInPlace() {
-  try { return (await ext.permissions.contains(BILI)) && (await ext.scripting.getRegisteredContentScripts({ ids: [BILI_SCRIPT.id] })).length > 0 && localStorage.getItem("bili-feed") === "1"; } catch { return false; }
-}
+const BILI = { origins: BILI_SITES };
+const biliEl = $("opt-bili"), biliExtend = $("bili-extend");
 async function setBili(on) {
-  if (on) {
-    await ext.scripting.unregisterContentScripts({ ids: [BILI_SCRIPT.id] }).catch(() => {});
-    await ext.scripting.registerContentScripts([BILI_SCRIPT]);
-    localStorage.setItem("bili-feed", "1");
-    // Pages that are open already get it now; later ones through the registration.
-    for (const tab of await ext.tabs.query({ url: BILI.origins }).catch(() => [])) {
-      ext.scripting.insertCSS({ target: { tabId: tab.id }, files: BILI_SCRIPT.css }).catch(() => {});
-      ext.scripting.executeScript({ target: { tabId: tab.id }, files: BILI_SCRIPT.js }).catch(() => {});
+  const sites = on ? await grantedSites(ext.permissions) : [];
+  const added = await registerCovers(ext.scripting, sites);
+  const active = sites.length > 0;
+  localStorage.setItem("bili-feed", active ? "1" : "0");
+  biliExtend.hidden = !active || sites.length === BILI_SITES.length;
+  // Registration handles future navigations. Also cover already-open tabs on newly enabled sites.
+  const urls = active ? added : BILI_SITES;
+  if (urls.length) for (const tab of await ext.tabs.query({ url: urls }).catch(() => [])) {
+    if (!active) ext.tabs.sendMessage(tab.id, { type: "bili-feed-off" }).catch(() => {});
+    else {
+      ext.scripting.insertCSS({ target: { tabId: tab.id }, files: ["bilibili_feed.css"] }).catch(() => {});
+      ext.scripting.executeScript({ target: { tabId: tab.id }, files: ["bilibili_feed.js"] }).catch(() => {});
     }
-  } else {
-    localStorage.setItem("bili-feed", "0");
-    await ext.scripting.unregisterContentScripts({ ids: [BILI_SCRIPT.id] }).catch(() => {});
-    for (const tab of await ext.tabs.query({ url: BILI.origins }).catch(() => [])) ext.tabs.sendMessage(tab.id, { type: "bili-feed-off" }).catch(() => {});
   }
   toEngine({ t: "settings" });
+  return active;
 }
-// What is in place can fall behind the switch: the permission can be taken away in the browser's settings, and an
-// update of the extension drops the registration. Without the permission the badges are switched off; with it, a
-// lost registration is put back.
 async function reconcileBili() {
-  let wanted = false; try { wanted = localStorage.getItem("bili-feed") === "1"; } catch { /* storage unavailable */ }
-  if (!wanted) return false;
   try {
-    if (!(await ext.permissions.contains(BILI))) { await setBili(false); return false; }
-    if (!(await ext.scripting.getRegisteredContentScripts({ ids: [BILI_SCRIPT.id] })).length) await ext.scripting.registerContentScripts([BILI_SCRIPT]);
-    return true;
-  } catch { return biliInPlace(); }
+    if (localStorage.getItem("bili-feed") === "1") return await setBili(true);
+  } catch { /* settings unavailable */ }
+  return false;
 }
 // The badges are not switched on for anyone: that would need access to bilibili.com for every installation. A
 // reader who has a Bilibili page in front of them is asked once instead, and one click switches them on.
@@ -1052,12 +1043,12 @@ async function offerBili() {
     if (!asked && !biliEl.checked) {
       // The address is readable only where this extension has been let in (the toolbar icon was clicked there).
       const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
-      show = $("news").hidden && /^https:\/\/([\w-]+\.)?bilibili\.com\//.test(tab?.url ?? ""); // the card may have come up meanwhile
+      show = $("news").hidden && BILI_SITES.some(site => tab?.url?.startsWith(site.slice(0, -1))); // the card may have come up meanwhile
     }
   } catch { show = false; }
   biliOffer.hidden = !show;
 }
-if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) { $("bili-row").remove(); biliOffer?.remove(); }
+if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) { $("bili-row").remove(); biliExtend.remove(); biliOffer?.remove(); }
 else if (biliEl) {
   $("btn-bili-on").addEventListener("click", () => { biliOffer.hidden = true; biliEl.click(); }); // the switch's own handler asks for the permission, inside this click
   $("btn-bili-no").addEventListener("click", () => { biliOffer.hidden = true; try { localStorage.setItem("bili-offer", "0"); } catch { /* storage unavailable */ } });
@@ -1067,13 +1058,20 @@ else if (biliEl) {
   // The card first: it makes the same offer, and the two are not shown together.
   reconcileBili().then((on) => { biliEl.checked = on; syncBg(); return showNews(); }).finally(offerBili);
   ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; syncBg(); }); });
+  biliExtend.addEventListener("click", async () => {
+    biliEl.disabled = biliExtend.disabled = true;
+    try {
+      if (await ext.permissions.request(BILI)) biliEl.checked = await setBili(true);
+    } catch (e) { $("bili-note").textContent = `未能扩展访问范围：${e.message}`; }
+    finally { biliEl.disabled = biliExtend.disabled = false; }
+  });
   biliEl.addEventListener("change", async () => {
     const want = biliEl.checked;
     biliEl.disabled = true; // one change at a time: a second click cannot overtake the first
     try {
       // permissions.request must run inside this click.
       if (want && !(await ext.permissions.request(BILI))) { biliEl.checked = false; return; }
-      await setBili(want);
+      biliEl.checked = await setBili(want);
     } catch (e) { biliEl.checked = false; await setBili(false).catch(() => {}); $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
     finally { biliEl.disabled = false; syncBg(); offerBili(); if (biliEl.checked) document.querySelectorAll(".news-bili").forEach((x) => x.remove()); }
   });

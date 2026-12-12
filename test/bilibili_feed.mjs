@@ -63,6 +63,38 @@ try {
   const settle = (p, fn, arg) => p.waitForFunction(fn, { timeout: 15000, polling: 50 }, arg);
   const HOME = "https://www.bilibili.com/";
 
+  {
+    const url = "https://space.bilibili.com/339736687/upload/video";
+    const href = n => `//www.bilibili.com/en/video/${id(n)}/`;
+    const p = await open(url, page(`
+      <div class="upload-video-card"><a class="bili-cover-card" href="${href(1)}"><img width="220" height="120"></a><a href="${href(1)}">标题</a></div>
+      <div class="upload-video-card"><div class="bili-cover-card" style="height:120px"></div><a class="title" href="${href(2)}">标题</a></div>
+      <a href="https://example.org/video/${id(3)}"><img width="220" height="120"></a>`));
+    await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
+    assert.deepEqual(await badges(p), { "01": "done:42% AI", "02": "done:42% AI" });
+    await p.$eval(".title", (a, href) => { a.href = href; }, href(4));
+    await settle(p, () => document.querySelector('.zhb-badge[data-bvid$="04"][data-state="done"]'));
+    assert.deepEqual(await badges(p), { "01": "done:42% AI", "04": "done:42% AI" });
+    assert.equal((await reads(p)).length, 3);
+    await p.close();
+    ok("space uploads handle separate titles, reused covers and duplicate links");
+  }
+  {
+    const p = await open("https://search.bilibili.com/all?keyword=Linux", page(card(1) + card(1)));
+    await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
+    assert.equal((await reads(p)).length, 1);
+    await p.close();
+    ok("search results share a read across repeated covers");
+  }
+  {
+    const p = await open(HOME + "list/watchlater?bvid=" + id(1), page(`
+      <div class="video-page-card-small"><div class="pic-box" style="height:100px"><a href="/video/${id(2)}"></a></div></div>`,
+      '<h1 class="video-title">稍后再看</h1>'));
+    await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
+    assert.deepEqual(await badges(p), { "01t": "done:42% AI", "02": "done:42% AI" });
+    await p.close();
+    ok("watch-later titles and player recommendations with an empty overlay link");
+  }
   { // On the video page Bilibili adopts the server-rendered app after the content script may already run.
     const html = page("", `<style>
       #biliMainHeader { min-height: 64px; }

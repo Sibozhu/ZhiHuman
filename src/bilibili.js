@@ -18,10 +18,11 @@ export function bilibiliVideo(url) {
   try { u = new URL(url); } catch { return null; }
   if (!/(^|\.)bilibili\.com$/.test(u.hostname) || u.hostname === "space.bilibili.com") return null;
   const p = Math.max(1, Number.parseInt(u.searchParams.get("p") ?? "1", 10) || 1);
-  const m = /^\/video\/(?:(BV[0-9A-Za-z]{10})|av(\d+))/i.exec(u.pathname);
+  const path = u.pathname.replace(/^\/[a-z]{2}(?:-[a-zA-Z]+)?\//, "/");
+  const m = /^\/video\/(?:(BV[0-9A-Za-z]{10})|av(\d+))/i.exec(path);
   if (m) return m[1] ? { bvid: m[1], p } : { aid: Number(m[2]), p };
   // Playlists and watch-later play a video named in the query.
-  const bvid = u.pathname.startsWith("/list/") ? u.searchParams.get("bvid") : null;
+  const bvid = path.startsWith("/list/") ? u.searchParams.get("bvid") : null;
   return bvid && /^BV[0-9A-Za-z]{10}$/.test(bvid) ? { bvid, p } : null;
 }
 
