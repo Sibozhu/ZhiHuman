@@ -15,7 +15,7 @@
 // move; the wall clock (`now`) only dates what is saved, for the time the host was not running.
 export function makeGate({ accelerate = () => false, gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now(), mono = now } = {}) {
   const ports = new Set(), waiters = [];
-  // Opt-in only. Keep burst size and refusal backoff. Never award faster
+  // The production host opts in. Keep burst size and refusal backoff. Never award faster
   // refill while the host is asleep, storage is failing or the site is cautious.
   let successes = 0;
   const pace = () => successes >= 3 && !frail && now() >= cautious && accelerate() ? 0.8 : 1;

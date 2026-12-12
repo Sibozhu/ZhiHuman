@@ -211,7 +211,11 @@ try {
   await waitForLabel(reviewPage, "external", "展开后检测");
   assert.match(await reviewPage.$eval("#refused .zh-douban-badge", (el) => el.title), /已暂停读取/);
   assert.deepEqual(readPaths().slice(-3), ["/j/review/107/full", "/review/107/", "/j/review/103/full"]);
-  for (let i = 1; i < reads.length; i++) assert.ok(reads[i].at - reads[i - 1].at >= 2350, "one shared read gap across tabs");
+  for (let i = 1; i < reads.length; i++) {
+    // After three successes the shared gate may reduce the interval to 2 s. A 404 resets it.
+    const gap = i < 3 || readPaths()[i - 1] === "/j/review/107/full" ? 2500 : 2000;
+    assert.ok(reads[i].at - reads[i - 1].at >= gap - 150, `shared gap before read ${i + 1} must be at least ${gap} ms (150 ms scheduling tolerance)`);
+  }
   assert.equal(reads.every(({ headers }) => !headers.cookie && !headers.referer), true);
   assert.deepEqual(unexpected, []);
   console.log("Douban review reads use one rate gate across tabs and both endpoints. A 404 falls back to the detail page. A 429 pauses further reads.");

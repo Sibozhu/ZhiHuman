@@ -9,6 +9,11 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.19.0", date: "2026-12-12", kind: "feature", items: [
+    { text: "侧边栏只保留网页高亮和切换页面时自动检测。点「自动标记」管理知乎、B 站和豆瓣，原有开关选择会保留。" },
+    { text: "知乎长回答先显示预览分数，随后更新。支持更多无标题卡片，Chrome 用户还可在知乎设置项下授权专栏文章页。" },
+    { text: "B 站封面标记新增个人空间和搜索页。已开启的用户可以在「自动标记」中补齐授权。三站共用推理队列，优先处理手动检测和首屏内容。" },
+  ] },
   { version: "0.18.0", date: "2026-12-11", kind: "feature", items: [
     { text: "豆瓣电影作品页逐条标记短评和影评，打开影评后在标题旁显示分数。超过 6000 字符的影评先显示初步分数，全文检测完成后自动更新。" },
     { text: "豆瓣优先检测屏幕里的评论，多个标签页可以复用同一篇影评的读取和检测。侧边栏「检测速度」新增豆瓣统计。" },

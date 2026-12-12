@@ -118,8 +118,8 @@ const feedOn = () => flag("feed", true), bgOn = () => flag("feed-bg", true);
 const disabledReason = () => (!modelOk ? "model" : !feedOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
 const TIPS = {
   get model() { return modelUpdate ? "这个版本更新了检测模型,需要重新下载。在人乎的侧边栏里点「更新模型」,下载完成后这里会继续检测。" : "还没有下载检测模型。在人乎的侧边栏里下载后,这里会自动检测。"; },
-  off: "「知乎卡片自动检测」已在人乎的侧边栏里关闭。",
-  panel: "「关掉侧边栏也继续检测」已关闭。打开人乎的侧边栏后继续。",
+  off: "「平台自动标记」中的知乎已关闭。",
+  panel: "「关闭侧边栏后继续检测」已关闭。打开人乎的侧边栏后继续。",
 };
 // ---- speed: how long detections took, for the side panel. Numbers only, kept on this device. ----
 const SPEED = "speed-log", SPEED_MAX = 80;
@@ -149,7 +149,7 @@ const feed = initFeed({
 // Off until the reader turns it on in the side panel, which is also when the content script is registered.
 const biliOn = () => flag("bili-feed", false);
 const biliReason = () => (!modelOk ? "model" : !biliOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
-const BILI_TIPS = { get model() { return TIPS.model; }, panel: TIPS.panel, off: "「B站视频封面上的检测标记」已在人乎的侧边栏里关闭。" };
+const BILI_TIPS = { get model() { return TIPS.model; }, panel: TIPS.panel, off: "「平台自动标记」中的哔哩哔哩已关闭。" };
 const BILI_KNOWN = "bili-known", BILI_PAUSE = "bili-pause";
 // A record that cannot be written over is not left behind either: an old one would be believed at the next start.
 const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage unavailable */ } };
@@ -157,7 +157,7 @@ const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 const biliFeed = initFeed({
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
-  gate: makeGate({ accelerate: () => flag("fast-reads", false), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
+  gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
   allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
   remember: {
     // Results belong to the model and thresholds of the version that made them.
@@ -184,7 +184,7 @@ const doubanFeed = initFeed({
   // Let the page submit another visible review before starting the remainder.
   restDelayMs: 40,
   staged: (text, meta) => text.length > DOUBAN_PREVIEW_CHARS || (meta.competing && text.length > 2400),
-  gate: makeDoubanReadGate({ accelerate: () => flag("fast-reads", false), load: () => stored(DOUBAN_PAUSE), save: (s) => store(DOUBAN_PAUSE, s) || (drop(DOUBAN_PAUSE), store(DOUBAN_PAUSE, s)),
+  gate: makeDoubanReadGate({ accelerate: () => flag("fast-reads", true), load: () => stored(DOUBAN_PAUSE), save: (s) => store(DOUBAN_PAUSE, s) || (drop(DOUBAN_PAUSE), store(DOUBAN_PAUSE, s)),
     mono: () => performance.now(), onRead: (refused) => {
       doubanReads.total++;
       if (refused) doubanReads.refused++;
