@@ -1,0 +1,13 @@
+/* Only active work moves. Keep the resting SVG visible in queues and reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes zhihuman-dot-wave {
+    0%, 50%, 100% { transform: translateY(0); opacity: .58; }
+    25% { transform: translateY(-1.5px); opacity: 1; }
+  }
+  :is(.zhai-badge, .zhb-badge, .zh-douban-badge):is([data-state="reading"], [data-state="running"]) [data-zh-dots] > circle {
+    animation: zhihuman-dot-wave 1.4s ease-in-out infinite backwards;
+    animation-delay: var(--zh-dot-delay, 0s);
+  }
+  [data-zh-dots] > circle:nth-child(2) { --zh-dot-delay: .16s; }
+  [data-zh-dots] > circle:nth-child(3) { --zh-dot-delay: .32s; }
+}

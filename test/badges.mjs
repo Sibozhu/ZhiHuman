@@ -17,6 +17,7 @@ try {
     p.on("request", request => request.respond({ contentType: "text/html; charset=utf-8", body: html }));
     await p.goto(zh ? questionUrl : "https://movie.douban.com/subject/6078003/");
     await p.addStyleTag({ path: "static/" + site + "_feed.css" });
+    await p.addStyleTag({ path: "static/badge-motion.css" });
     const code = buildSync({ entryPoints: ["src/" + site + "_feed.js"], bundle: true, write: false,
       format: "iife", globalName: "Feed" }).outputFiles[0].text;
     const session = await p.createCDPSession();
@@ -65,10 +66,17 @@ try {
     assert.equal(queued[3], 0);
     await b('signal("running")');
     await wait("running");
+    assert.deepEqual(await measure(), [...queued.slice(0, 3), 3]);
+    assert.deepEqual(await p.evaluate(() => window.queuedDots.getAnimations({subtree:true})
+      .map(a => a.effect.getTiming().delay)), [0, 160, 320]);
+    await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
     assert.deepEqual(await measure(), queued);
+    await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
+    assert.equal((await measure())[3], 3);
     assert.ok(await p.evaluate(() => window.queuedDots.isConnected));
     await b('signal("result",{partial:true,result:{pct:37,chars:220,level:"some"}})');
     assert.equal((await measure())[0], "37% AI…");
+    assert.equal((await measure())[3], 0);
     assert.ok(await p.$eval(selector, async node => {
       for (let i=0; i<12; i++) {
         await new Promise(requestAnimationFrame);

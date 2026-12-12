@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         人乎 · ZhiHuman
 // @namespace    https://sibozhu.github.io/ZhiHuman/
-// @version      0.2.5
+// @version      0.2.6
 // @description  在浏览器本地检测知乎回答的 AI 写作信号
 // @homepageURL  https://sibozhu.github.io/ZhiHuman/
 // @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
@@ -942,6 +942,9 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
     return reconnect2;
   }
 
+  // static/badge-motion.css
+  var badge_motion_default = '/* Only active work moves. Keep the resting SVG visible in queues and reduced motion. */\n@media (prefers-reduced-motion: no-preference) {\n  @keyframes zhihuman-dot-wave {\n    0%, 50%, 100% { transform: translateY(0); opacity: .58; }\n    25% { transform: translateY(-1.5px); opacity: 1; }\n  }\n  :is(.zhai-badge, .zhb-badge, .zh-douban-badge):is([data-state="reading"], [data-state="running"]) [data-zh-dots] > circle {\n    animation: zhihuman-dot-wave 1.4s ease-in-out infinite backwards;\n    animation-delay: var(--zh-dot-delay, 0s);\n  }\n  [data-zh-dots] > circle:nth-child(2) { --zh-dot-delay: .16s; }\n  [data-zh-dots] > circle:nth-child(3) { --zh-dot-delay: .32s; }\n}\n';
+
   // static/zhihu_feed.css
   var zhihu_feed_default = `/* The title and badge share a row when both have room. On narrow cards the badge wraps right. */
 .ContentItem-title:has(> .zhai-badge) {
@@ -1086,6 +1089,6 @@ html[data-theme="dark"] .zhai-badge[data-allow="noted"] .zhai-num::after { color
       status.textContent = "\u68C0\u6D4B\u9762\u677F\u8FDE\u63A5\u8D85\u65F6\uFF0C\u53EF\u5237\u65B0\u77E5\u4E4E\u9875\u9762\u91CD\u8BD5\u3002";
     }, 8e3);
   });
-  GM_addStyle(zhihu_feed_default + "\n" + tampermonkey_default);
+  GM_addStyle([zhihu_feed_default, badge_motion_default, tampermonkey_default].join("\n"));
   document.body.append(panel, toggle);
 })();

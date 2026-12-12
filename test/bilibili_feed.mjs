@@ -8,7 +8,7 @@ import puppeteer from "puppeteer";
 import { makeGate } from "../src/bilibili_gate.js";
 import { promotedBvid } from "../src/bilibili_feed.js";
 const code = buildSync({ stdin: { contents: 'export * from "./src/bilibili_feed.js"; export * from "./src/bilibili_gate.js";', resolveDir: "." }, bundle: true, write: false, format: "iife", globalName: "ZhBili" }).outputFiles[0].text;
-const css = readFileSync("static/bilibili_feed.css", "utf8");
+const css = readFileSync("static/bilibili_feed.css", "utf8") + readFileSync("static/badge-motion.css", "utf8");
 const id = (n) => `BV1xx411c7${String(n).padStart(2, "0")}`;
 const card = (n) => `<div class="bili-video-card"><a class="bili-video-card__image--link" href="https://www.bilibili.com/en/video/${id(n)}?trackid=x"><img width="240" height="135" alt=""></a><a href="/video/${id(n)}">标题 ${n}</a></div>`;
 // A promoted card as Bilibili writes it: the link goes to its counter of clicks, the video's address is base64 inside.
@@ -84,7 +84,10 @@ try {
     assert.ok(stages.queued && stages.reading && stages.running);
     assert.equal(stages.queued[0], "");
     assert.deepEqual(stages.queued.slice(-2), [3, 0]);
-    for (const value of Object.values(stages)) assert.deepEqual(value, stages.queued);
+    for (const [stage, value] of Object.entries(stages)) {
+      assert.deepEqual(value.slice(0, -1), stages.queued.slice(0, -1));
+      assert.equal(value.at(-1), ["reading", "running"].includes(stage) ? 3 : 0);
+    }
     // A hover preview replaces the image and can wipe the badge along with it.
     const stable = await p.evaluate(async () => {
       const a = document.querySelector(".bili-cover-card"), badge = a.querySelector(".zhb-badge");

@@ -115,9 +115,9 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       label = reason === "model" ? "待下载模型" : reason === "panel" ? "等待侧栏" : "准备检测";
       tip = reason === "model" ? "在人乎侧栏下载模型后，评论会自动检测。" : "人乎会在模型可用时检测这一条。";
     } else if (!input) {
-      state = "read";
+      state = reading?.url === row.url && reading.controller ? "reading" : "read";
       label = PROCESSING;
-      tip = reading?.url === row.url && reading.controller ? "正在读取公开影评全文。" : "等待读取公开影评全文。";
+      tip = state === "reading" ? "正在读取公开影评全文。" : "等待读取公开影评全文。";
     } else {
       state = "queued";
       if (scoring?.key === row.key && scoring.running) state = "running";

@@ -1,4 +1,5 @@
 import { startZhihuFeed } from "../src/zhihu_feed.js";
+import motionCss from "../static/badge-motion.css";
 import badgeCss from "../static/zhihu_feed.css";
 import panelCss from "./tampermonkey.css";
 
@@ -61,5 +62,5 @@ toggle.addEventListener("click", () => {
   }, 8000);
 });
 
-GM_addStyle(badgeCss + "\n" + panelCss);
+GM_addStyle([badgeCss, motionCss, panelCss].join("\n"));
 document.body.append(panel, toggle);
