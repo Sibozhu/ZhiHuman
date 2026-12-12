@@ -75,6 +75,17 @@ function setup({ staged = true } = {}) {
   const later = h.connect(); later.say({ type: "peek", keys: ["bili:a"] }); assert.equal(later.sent.at(-1).type, "known");
   ok("a text with a first result is finished and remembered after its tab left; a page asking meanwhile joins it");
 }
+{
+  const h = setup(), a = h.connect(), b = h.connect(), c = h.connect();
+  a.say({ type: "score", key: "bili:a", paragraphs: long("a") });
+  await tick(); h.work(); await tick();
+  for (const p of [b, c]) p.say({ type: "peek", keys: ["bili:a"] });
+  c.close();
+  while (h.feed.pending) { h.work(); await tick(); }
+  for (const p of [a, b]) assert.deepEqual(p.results().map(m => !!m.partial), [true, false]);
+  assert.equal(c.results().length, 1);
+  ok("a second cover peeking at a partial result does not steal the final result from the first tab");
+}
 { // Asked to score a text that is already on its way: joined, not scored twice.
   const h = setup(), p = h.connect();
   p.say({ type: "score", key: "bili:a", paragraphs: long("a"), meta: {} }); await tick();

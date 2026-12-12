@@ -15,7 +15,7 @@
 import { bilibiliVideo, readBilibiliSubtitles } from "./bilibili.js";
 import { paragraphsFromCues } from "./subtitles.js";
 
-export const LIMITS = { SETTLE_MS: 800, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3, AHEAD: 2 };
+export const LIMITS = { SETTLE_MS: 400, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3, AHEAD: 2 };
 // Bilibili's "you are being rate limited or blocked" answers: API codes, and the HTTP statuses of its gateway.
 const TURNED_AWAY = new Set([-412, -352, -509, -799, -401, 412, 429]);
 const GONE = new Set([-404, -403, 62002, 62004, 62012]); // the video was deleted or is not public
@@ -192,18 +192,26 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   function enqueue(bvid) {
     const v = videos.get(bvid); if (!v || v.state !== "asked") return;
     if (paused()) { showPause(); return; }
+    // A cache miss is not permission to fetch a cover we are still scrolling past.
+    if (!inView(v) || !visible()) { v.state = "idle"; return; }
     set(bvid, "queued", "排队", "排队读取字幕。为了不打扰 B站,每几秒只读取一个视频。");
     v.queuedAt = performance.now();
     queue.push(bvid); pump();
   }
   // A video whose cover is in view and that nothing is known about yet: ask the host first.
-  function consider(bvid) {
+  function consider(bvid, batch = null) {
     const v = videos.get(bvid);
-    if (stopped || !v || v.state !== "idle" || !inView(v) || !visible()) return;
+    if (stopped || !v || v.state !== "idle" || (!batch && !inView(v)) || !visible()) return;
     if (!enabled) { hold(bvid); return; }
     if (paused()) { showPause(); return; }
     v.state = "asked";
-    post({ type: "peek", keys: [`bili:${bvid}`] }).then((ok) => { if (!ok && v.state === "asked") v.state = "idle"; });
+    if (batch) batch.set(bvid, v);
+    else peek(new Map([[bvid, v]]));
+  }
+  function peek(batch) {
+    post({ type: "peek", keys: [...batch.keys()].map(id => `bili:${id}`) }).then(ok => {
+      if (!ok) for (const v of batch.values()) if (v.state === "asked") v.state = "idle";
+    });
   }
   const slot = () => new Promise((done) => {
     const id = ++slotSeq; slots.set(id, done);
@@ -304,14 +312,18 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   // ---- finding covers ----
   const seenTimers = new WeakMap();
   const observer = new IntersectionObserver((entries) => {
+    const batch = new Map();
     for (const e of entries) {
       const b = e.target.querySelector?.(`:scope > .${BADGE}`) ?? (e.target.classList?.contains(BADGE) ? e.target : null);
       if (!b) continue;
       clearTimeout(seenTimers.get(b));
       if (!e.isIntersecting) { b.dataset.seen = "0"; continue; }
+      // Look up the whole viewport locally now. Only a settled miss can use a network slot.
+      consider(b.dataset.bvid, batch);
       // In view long enough to be more than a scroll past.
       seenTimers.set(b, setTimeout(() => { if (stopped || !b.isConnected) return; b.dataset.seen = "1"; consider(b.dataset.bvid); }, L.SETTLE_MS));
     }
+    if (batch.size) peek(batch);
   }, { threshold: 0.6 });
 
   const mine = (b) => videos.get(b.dataset.bvid)?.badges.has(b) === true;

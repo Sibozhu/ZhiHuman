@@ -65,7 +65,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   const halfDone = (is) => [current, ...rest].find((j) => j && j.results?.[0] && (j !== current || j.from > 0) && !j.detail && is(j)) ?? null;
   const send = (port, m) => { try { port.postMessage(m); } catch { /* tab gone */ } };
   const recipients = (job) => job.readers ?? [job];
-  const tell = (job, m) => { for (const { port, key } of recipients(job)) send(port, { ...m, key }); };
+  const tell = (job, m) => {
+    for (const { port, key } of recipients(job)) send(port, { ...m, key });
+    for (const port of job.followers ?? []) if (port !== job.port) send(port, { ...m, key: job.key });
+  };
   const partialMessage = (job) => ({ type: "result", partial: true, result: summarise([job.results[0]]) });
   const ms = (x) => Math.max(0, Math.round(x));
   function timing(reader, fields) {
@@ -82,6 +85,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
 
   function withdraw(port, key) {
     for (const job of [current, ...queue, ...rest]) {
+      job?.followers?.delete(port);
+      if (job?.followers?.size && job.port === port) job.port = job.followers.values().next().value;
       if (job?.readers) job.readers = job.readers.filter((r) => r.port !== port || (key != null && r.key !== key));
     }
     for (let i = rest.length - 1; i >= 0; i--) {
@@ -210,7 +215,11 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         for (const key of m.keys.map(String)) {
           const e = recall(key), half = e ? null : halfDone((j) => !j.readers && j.key === key);
           // Half done: the page is told what there is, and gets the whole result with everyone else.
-          if (half) { half.port = port; send(port, { ...partialMessage(half), key }); }
+          if (half) {
+            if (!remember || !ports.has(half.port)) half.port = port;
+            else if (half.port !== port) (half.followers ??= new Set()).add(port);
+            send(port, { ...partialMessage(half), key });
+          }
           else send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
         }
         return;
@@ -261,11 +270,13 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         if (same.readers) {
           if (!same.readers.some((r) => r.port === port && r.key === m.key)) same.readers.push(reader);
           if (!part && !same.started) return;
+        } else if (remember && same.port !== port && ports.has(same.port)) {
+          (same.followers ??= new Set()).add(port);
         } else same.port = port;
         send(port, { ...(part ? partialMessage(same) : { type: "running" }), key: m.key });
         return;
       }
-      const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text) : staged);
+      const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text, meta) : staged);
       const job = { ...reader, chunks, cacheKey, used, textType, split, detail, readers: share ? [reader] : null };
       const saved = share ? paused.get(cacheKey) : null;
       if (saved) {

@@ -154,7 +154,7 @@ const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 const biliFeed = initFeed({
-  name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, onTiming: (rec) => timed("bili", rec),
+  name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
   gate: makeGate({ load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
   allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
   remember: {
@@ -179,7 +179,9 @@ const encoder = new TextEncoder();
 const doubanFeed = initFeed({
   name: "douban-feed", jobPrefix: "douban:", tabsUrl: [`${DOUBAN_FILM_ORIGIN}/subject/*`, `${DOUBAN_FILM_ORIGIN}/review/*`],
   onTiming: (rec) => timed("douban", rec),
-  staged: (text) => text.length > DOUBAN_PREVIEW_CHARS,
+  // Let the page submit another visible review before starting the remainder.
+  restDelayMs: 40,
+  staged: (text, meta) => text.length > DOUBAN_PREVIEW_CHARS || (meta.competing && text.length > 2400),
   gate: makeDoubanReadGate({ load: () => stored(DOUBAN_PAUSE), save: (s) => store(DOUBAN_PAUSE, s) || (drop(DOUBAN_PAUSE), store(DOUBAN_PAUSE, s)),
     mono: () => performance.now(), onRead: (refused) => {
       doubanReads.total++;

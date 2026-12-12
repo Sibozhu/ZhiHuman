@@ -4,6 +4,20 @@ import { doubanFilmReviewUrl } from "./douban.js";
 // The tab that gets the slot makes the anonymous request. Other tabs waiting for the same review get its reply.
 export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) {
   const gate = makeGate({ burst: 1, gapMs: 2500, burstGapMs: 2500, ...options, holdMs });
+  // Short-lived, bounded, in-memory reuse of successful anonymous full reads only.
+  // Never keep private-window text or a failed/partial response. The DOM still wins on expansion.
+  const recent = new Map(), now = options.mono ?? options.now ?? Date.now;
+  const ttl = 120_000;
+  function remember(key, reply) {
+    const { input } = reply ?? {};
+    if (input?.scope !== "full" || !input.text || input.text.length > 50_000) return;
+    const expires = now() + ttl;
+    const entry = { input, expires };
+    recent.set(key, entry);
+    if (recent.size > 32) recent.delete(recent.keys().next().value);
+    const timer = setTimeout(() => { if (recent.get(key)?.expires === expires) recent.delete(key); }, ttl);
+    timer.unref?.();
+  }
   const flights = new Map(), byPort = new Map();
   const send = (port, message) => { try { port.postMessage(message); } catch { /* tab closed */ } };
 
@@ -28,6 +42,11 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
   function join(port, id, url) {
     if (byPort.has(port)) return;
     const key = `${port.sender?.tab?.incognito === true ? "private" : "normal"}|${url}`;
+    const cached = recent.get(key);
+    if (cached && cached.expires > now()) {
+      send(port, { type: "read-result", id, reply: { input: cached.input } });
+      return;
+    }
     let flight = flights.get(key);
     const first = !flight;
     if (first) {
@@ -65,6 +84,7 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
         if (!flight || flight.members.get(port) !== m.id) return true;
         if (m.type === "read-withdraw") { withdraw(port, flight, true); return true; }
         if (flight.owner !== port || !flight.granted) return true;
+        if (!m.retry && !m.refused && !m.reply?.refused && port.sender?.tab?.incognito !== true) remember(flight.key, m.reply);
         finish(flight, { reply: m.reply, retry: m.retry });
         gate.message(flight.ticket, m);
         if (port.sender?.tab?.incognito !== true) onRead?.(!m.retry && m.reply?.refused === true);

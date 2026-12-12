@@ -149,7 +149,7 @@ The percentage is the share of checked text covered by flagged sentences. Use th
 
 After preparing the model, open a Douban film, short-comment, or review list page. Comments on screen are checked first. Open a review to see its badge beside the title. If the review text matches, the detail page reuses the list result.
 
-Reviews longer than 6,000 characters get a preliminary score that updates once the full review has been checked. Text under 200 letters or digits is marked **字数不足** (Too short). Use **检测当前页面** (Check current page) in the sidebar for book reviews, music reviews, and public group posts.
+Reviews over 6,000 characters (2,400 when another visible review is waiting) get a preliminary score that updates once the full review has been checked. Text under 200 letters or digits is marked **字数不足** (Too short). Use **检测当前页面** (Check current page) in the sidebar for book reviews, music reviews, and public group posts.
 
 The sidebar settings let you turn off **豆瓣电影评论旁的检测标记** (Douban film review badges) and see how long detection took under **检测速度** (Detection speed). When updating to v0.18.0, Chrome may prompt you to allow access to `movie.douban.com`.
 

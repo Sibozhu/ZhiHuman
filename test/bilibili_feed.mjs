@@ -185,6 +185,17 @@ try {
     ok("covers in view are read one at a time, a gap apart, and scored from the start of their subtitles; covers out of view wait until they are scrolled to");
     await p.close();
   }
+  {
+    const p = await open(HOME, page(card(1) + card(2)), {}, { SETTLE_MS: 1500 }, { [id(1)]: { status: "none" } });
+    await settle(p, () => document.querySelector('.zhb-badge[data-state="skip"]'));
+    assert.equal((await reads(p)).length, 0);
+    assert.equal(await p.evaluate(() => window.log.filter(x => x.t === "peek").length), 1);
+    await p.evaluate(() => document.querySelectorAll(".bili-video-card")[1].remove());
+    await new Promise(resolve => setTimeout(resolve, 1600));
+    assert.equal((await reads(p)).length, 0);
+    ok("one viewport cache lookup before dwell and no subtitle request for a passing cover");
+    await p.close();
+  }
   { // What the host already knows costs no request; a video without subtitles is noted for next time.
     const p = await open(HOME, page([1, 2, 3].map(card).join("")), { [id(3)]: "none" }, {}, { [id(1)]: { result: { pct: 91, level: "ai", sents: 9, flagged: 8 }, used: 2300 }, [id(2)]: { status: "none" } });
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => ["done", "skip"].includes(b.dataset.state)));
@@ -397,6 +408,6 @@ try {
   gate.message(a, { type: "gate-resume" }); gate.message(a, { type: "slot", id: 3 }); gate.message(b, { type: "slot", id: 3 }); gate.disconnect(a);
   assert.deepEqual(sent.at(-1), ["b", "gate", true]);
   ok("the gate: one read at a time across tabs, a refusal pauses all of them and survives a restart, doubling each time");
-  passed;
+  gate.disconnect(b);
 }
 console.log(`${passed} Bilibili feed tests passed`);
