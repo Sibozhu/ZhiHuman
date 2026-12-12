@@ -65,6 +65,53 @@ try {
 
   {
     const url = "https://space.bilibili.com/339736687/upload/video";
+    const cover = n => `<a class="bili-cover-card" style="display:block;height:120px" href="https://www.bilibili.com/video/${id(n)}"><img width="220" height="120"></a>`;
+    const p = await open(url, page(cover(1) + cover(2)), {}, { SETTLE_MS: 300, GAP_MS: 400, SCORE_MS: 220 });
+    await p.evaluate(() => {
+      window.stages = new Map();
+      const record = b => {
+        if (!["idle", "asked", "queued", "reading", "scoring", "running"].includes(b.dataset.state)) return;
+        const css = getComputedStyle(b);
+        stages.set(b.dataset.state, [b.textContent, b.offsetWidth, css.opacity, css.color]);
+      };
+      for (const b of document.querySelectorAll(".zhb-badge")) {
+        record(b);
+        new MutationObserver(() => record(b)).observe(b, { attributes: true });
+      }
+    });
+    await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
+    const stages = await p.evaluate(() => Object.fromEntries(window.stages));
+    assert.ok(stages.queued && stages.reading && stages.running);
+    assert.equal(stages.queued[0], "…");
+    for (const value of Object.values(stages)) assert.deepEqual(value, stages.queued);
+    // A hover preview replaces the image and can wipe the badge along with it.
+    const stable = await p.evaluate(async () => {
+      const a = document.querySelector(".bili-cover-card"), badge = a.querySelector(".zhb-badge");
+      for (let i = 0; i < 8; i++) {
+        a.replaceChildren(document.createElement("img"));
+        await new Promise(requestAnimationFrame);
+        if (a.querySelector(".zhb-badge") !== badge || badge.textContent !== "42% AI") return false;
+      }
+      return true;
+    });
+    assert.ok(stable, "same badge and score at every frame during cover redraws");
+    await p.evaluate(() => {
+      const a = document.querySelector(".bili-cover-card");
+      const clone = a.cloneNode(true);
+      clone.querySelector(".zhb-badge").remove();
+      a.replaceWith(clone);
+    });
+    await settle(p, () => document.querySelector(".bili-cover-card .zhb-badge")?.dataset.state === "done");
+    await p.$eval(".bili-cover-card", (a, id) => { a.href = "https://www.bilibili.com/video/" + id; }, id(3));
+    await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.equal(await p.$eval(".bili-cover-card .zhb-badge", b => b.dataset.bvid), id(3));
+    await settle(p, () => document.querySelector('.zhb-badge[data-bvid$="03"][data-state="done"]'));
+    assert.equal((await reads(p)).length, 3);
+    await p.close();
+    ok("space processing has one stable appearance, preview redraws keep the badge and reused links retire old scores");
+  }
+  {
+    const url = "https://space.bilibili.com/339736687/upload/video";
     const href = n => `//www.bilibili.com/en/video/${id(n)}/`;
     const p = await open(url, page(`
       <div class="upload-video-card"><a class="bili-cover-card" href="${href(1)}"><img width="220" height="120"></a><a href="${href(1)}">标题</a></div>
@@ -72,6 +119,15 @@ try {
       <a href="https://example.org/video/${id(3)}"><img width="220" height="120"></a>`));
     await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
     assert.deepEqual(await badges(p), { "01": "done:42% AI", "02": "done:42% AI" });
+    assert.ok(await p.evaluate(async () => {
+      const host = document.querySelector("div.bili-cover-card");
+      const original = host.querySelector(".zhb-badge");
+      host.replaceChildren(document.createElement("video"));
+      await new Promise(requestAnimationFrame);
+      const second = ZhBili.startBilibiliFeed(() => null);
+      second.stop();
+      return original.isConnected && host.querySelector(".zhb-badge") === original;
+    }), "another feed instance must leave existing badges intact");
     await p.$eval(".title", (a, href) => { a.href = href; }, href(4));
     await settle(p, () => document.querySelector('.zhb-badge[data-bvid$="04"][data-state="done"]'));
     assert.deepEqual(await badges(p), { "01": "done:42% AI", "04": "done:42% AI" });
@@ -244,12 +300,12 @@ try {
       const r = await open(HOME, page([1, 2].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 60, REST_MS: -1 });
       await settle(r, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 2 && b.every((x) => x.dataset.state === "partial"); });
       await r.evaluate(() => { window.host.say({ type: "partial-final", key: "bili:" + document.querySelector(".zhb-badge").dataset.bvid }); });
-      await settle(r, () => document.querySelector(".zhb-badge").dataset.state === "done");
-      assert.deepEqual(await r.evaluate(() => { const b = document.querySelector(".zhb-badge"); return [b.textContent, b.title.includes("没有检测完")]; }), ["10% AI", true]);
+      await settle(r, () => document.querySelector(".zhb-badge").dataset.state === "incomplete");
+      assert.deepEqual(await r.evaluate(() => { const b = document.querySelector(".zhb-badge"); return [b.textContent, b.title.includes("没有检测完")]; }), ["仅开头 10% AI", true]);
       await r.evaluate(() => { window.host.say({ type: "enabled", enabled: false, tip: "已关闭" }); });
       await new Promise((x) => setTimeout(x, 100));
       assert.equal(await r.evaluate(() => document.querySelectorAll('.zhb-badge[data-state="partial"]').length), 1, "a partial result is not taken away when detection is switched off");
-      ok("a partial result whose rest never comes stands as the result");
+      ok("a partial result whose rest never comes remains explicitly incomplete");
       // A video the host is half way through (its card was redrawn, or another tab had it): shown as partial, not read again.
       const h = await open(HOME, page([1].map(card).join("")), {}, { GAP_MS: 50 }, { [id(1)]: { half: { pct: 7, level: "clear", sents: 1, flagged: 0 } } });
       await settle(h, () => document.querySelector(".zhb-badge")?.dataset.state === "partial");

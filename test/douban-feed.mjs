@@ -106,7 +106,7 @@ try {
         await request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: wrap(docs.get(url.pathname)) });
       } else if (url.origin === origin && details.has(url.pathname) && !request.isNavigationRequest()) {
         reads.push({ url: url.href, at: Date.now(), headers: request.headers() });
-        if (url.pathname === "/j/review/102/full") overlapped = await page.$eval("#first .zh-douban-badge", (badge) => badge.textContent);
+        if (url.pathname === "/j/review/102/full") overlapped = await page.$eval("#first .zh-douban-badge", b => [b.dataset.state, b.textContent]);
         await request.respond(details.get(url.pathname));
       } else {
         if (url.pathname !== "/favicon.ico") unexpected.push(url.href);
@@ -140,7 +140,7 @@ try {
   assert.match(await page.$eval("#first .zh-douban-badge", (el) => el.title), /正文（1320 字）/);
   assert.equal(await page.$eval("#first h2 .zh-douban-badge", (el) => getComputedStyle(el).position), "static");
   assert.equal(page.url(), origin + subject);
-  assert.equal(overlapped, "检测中…");
+  assert.deepEqual(overlapped, ["running", "…"]);
   console.log("Douban work pages score folded bodies in place, reuse the native expand request, and prefetch while the previous review is scored.");
 
   await page.reload();
@@ -158,12 +158,13 @@ try {
   const readPaths = () => reads.map(({ url }) => new URL(url).pathname);
   assert.deepEqual(readPaths().slice(2), ["/j/review/202/full", "/j/review/201/full"]);
   await new Promise((resolve) => setTimeout(resolve, 2550));
-  assert.equal(await priorityPage.$eval("#second-below .zh-douban-badge", (el) => el.textContent), "等待读取");
+  assert.equal(await priorityPage.$eval("#second-below .zh-douban-badge", (el) => el.textContent), "…");
+  assert.equal(await priorityPage.$eval("#second-below .zh-douban-badge", b => b.dataset.state), "read");
   await priorityPage.evaluate(() => window.scrollTo(0, 400));
   await waitForLabel(priorityPage, "second-below", "100% AI");
 
   await priorityPage.goto(origin + scrollSubject);
-  await waitForLabel(priorityPage, "stale", "等待读取");
+  await waitForLabel(priorityPage, "stale", "…");
   await priorityPage.evaluate(() => window.scrollTo(0, 1500));
   await waitForLabel(priorityPage, "target", "100% AI");
   assert.deepEqual(readPaths().slice(2), ["/j/review/202/full", "/j/review/201/full", "/j/review/203/full", "/j/review/205/full"]);
@@ -172,7 +173,7 @@ try {
 
   const longPage = await newPage();
   await longPage.goto(origin + longSubject);
-  await waitForLabel(longPage, "long", "初步 0% AI");
+  await waitForLabel(longPage, "long", "0% AI…");
   assert.match(await longPage.$eval("#long .zh-douban-badge", (el) => el.title), /正文开头约 1200 字/);
   await longPage.$eval("#long", (el, html) => el.insertAdjacentHTML("afterend", html), comment("new-visible", "乙".repeat(230)));
   await waitForLabel(longPage, "new-visible", "100% AI");
@@ -180,7 +181,7 @@ try {
   await longPage.evaluate(() => window.scrollTo(0, 1500));
   await waitForLabel(longPage, "at-cutoff", "100% AI");
   await new Promise((resolve) => setTimeout(resolve, 1100));
-  assert.equal(await longPage.$eval("#long .zh-douban-badge", (el) => el.textContent), "初步 0% AI");
+  assert.equal(await longPage.$eval("#long .zh-douban-badge", (el) => el.textContent), "0% AI…");
   await longPage.evaluate(() => window.scrollTo(0, 0));
   await waitForLabel(longPage, "long", "17% AI");
   assert.match(await longPage.$eval("#long .zh-douban-badge", (el) => el.title), /正文（7200 字）/);
@@ -189,7 +190,7 @@ try {
   await waitForLabel(longPage, "cached-review", "17% AI");
   assert.equal(await longPage.$("#detail-reply .zh-douban-badge"), null);
   await longPage.goto(`${origin}/review/207/`);
-  await waitForLabel(longPage, "direct-review", "初步 100% AI");
+  await waitForLabel(longPage, "direct-review", "100% AI…");
   await longPage.evaluate(() => window.scrollTo(0, 1500));
   assert.ok(await longPage.evaluate(() => window.scrollY > 100));
   await waitForLabel(longPage, "direct-review", "17% AI");

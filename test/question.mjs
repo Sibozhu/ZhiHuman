@@ -229,7 +229,7 @@ try {
     chrome.runtime = { id: "fixture", connect: () => port, onMessage: { addListener(fn) { window.message = fn; } } };
   });
   await column.addScriptTag({ content: bundle("zhihu_feed.js") });
-  await column.waitForFunction(() => document.querySelector(".Post-Title .zhai-badge")?.textContent === "预览 22% AI");
+  await column.waitForFunction(() => document.querySelector(".Post-Title .zhai-badge")?.textContent === "22% AI…");
   assert.equal(await column.evaluate(() => requested.key), "article:245");
   assert.equal(await column.evaluate(() => requested.paragraphs.join("")), answers[0].text.replace(/\s+/g, " ").trim());
   await column.evaluate(() => window.finish());

@@ -142,6 +142,8 @@ Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman 
 
 In Chrome, open **自动标记** (Automatic badges) and select **授权专栏文章页** under Zhihu to enable badges next to column titles. Long answers show a preview before the score for the analyzed portion arrives.
 
+In newer builds, `…` means waiting or processing. Hover for the current step. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.
+
 The Chrome extension and Tampermonkey show a badge per Zhihu answer. The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
 
 Checking requires at least **200 letters or digits**, including Han characters. Short inputs show **字数不足** (Too short). Hover for the score and the portion of text checked. A collapsed card may expose only an excerpt. Expand it to check more of the text. For long answers, the badge indicates how much of the beginning was checked.
