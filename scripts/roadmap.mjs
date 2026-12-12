@@ -47,8 +47,8 @@ function readmeProgress(language, github, site) {
       "Illustrations use fictional content and example scores. Select an image to enlarge it.",
     "",
     ...cells,
-    zh ? "**怎么看标签？** 排队时三个圆点静止，读取或检测时依次起伏。悬停可看进度。`67% AI…` 是初步分数，还会更新。`仅开头 67% AI` 表示检测中断，分数只覆盖开头。" :
-      "**Reading the badges** · The dots stay still in the queue and move during reading or inference. Hover for progress. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.",
+    zh ? "**怎么看标签？** 从排队到检测结束，三个圆点持续起伏。悬停可看进度。`67% AI…` 是初步分数，还会更新。`仅开头 67% AI` 表示检测中断，分数只覆盖开头。" :
+      "**Reading the badges** · The dots move continuously through queuing, reading and inference. Hover for progress. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.",
     "",
     zh ? "## 平台与语种进展" : "## Platform and language progress",
     "",

@@ -55,7 +55,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 [![A score next to a film review and a short comment marked too short](docs/assets/douban-preview.webp)](docs/assets/douban-preview.webp)
 
-**Reading the badges** · The dots stay still in the queue and move during reading or inference. Hover for progress. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.
+**Reading the badges** · The dots move continuously through queuing, reading and inference. Hover for progress. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.
 
 ## Platform and language progress
 

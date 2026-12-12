@@ -63,14 +63,17 @@ try {
       return dots?.children.length === 3 && el.getAttribute("aria-label") &&
         center(el).every((x, i) => Math.abs(x - center(dots)[i]) < 1);
     }));
-    assert.equal(queued[3], 0);
+    assert.equal(queued[3], 3);
+    await p.evaluate(() => { window.wave = window.queuedDots.getAnimations({ subtree: true }); });
     await b('signal("running")');
     await wait("running");
-    assert.deepEqual(await measure(), [...queued.slice(0, 3), 3]);
+    assert.deepEqual(await measure(), queued);
+    assert.ok(await p.evaluate(() => window.wave.every((animation, index) =>
+      animation === window.queuedDots.getAnimations({ subtree: true })[index])));
     assert.deepEqual(await p.evaluate(() => window.queuedDots.getAnimations({subtree:true})
       .map(a => a.effect.getTiming().delay)), [0, 160, 320]);
     await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-    assert.deepEqual(await measure(), queued);
+    assert.deepEqual(await measure(), [...queued.slice(0, 3), 0]);
     await p.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
     assert.equal((await measure())[3], 3);
     assert.ok(await p.evaluate(() => window.queuedDots.isConnected));
