@@ -9,6 +9,11 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.19.1", date: "2026-12-12", kind: "fix", items: [
+    { text: "修复知乎、B 站和豆瓣在页面重绘或多个新版实例同时运行时检测标签闪烁的问题。" },
+    { text: "排队、读取和检测统一显示静态「…」，悬停可查看具体进度。" },
+    { text: "初步分数后显示「…」。如果后续检测中断，标签会注明「仅开头」，避免误读为完整结果。" },
+  ] },
   { version: "0.19.0", date: "2026-12-12", kind: "feature", items: [
     { text: "侧边栏只保留网页高亮和切换页面时自动检测。点「自动标记」管理知乎、B 站和豆瓣，原有开关选择会保留。" },
     { text: "知乎长回答先显示预览分数，随后更新。支持更多无标题卡片，Chrome 用户还可在知乎设置项下授权专栏文章页。" },
