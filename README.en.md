@@ -1,36 +1,42 @@
-![ZhiHuman · See AI writing signals as you read.](site/hero/readme-en.svg)
-
-<p>
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><strong>Install from the Chrome Web Store</strong></a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install">Manual ZIP install</a>
-  <br>
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Current Chrome Web Store version"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT"></a>
+<p align="center">
+  <a href="https://sibozhu.github.io/ZhiHuman/"><img src="site/hero/readme-en.svg" alt="ZhiHuman · See AI writing signals as you read."></a>
 </p>
 
-<p>
-  <a href="#firefox">Firefox setup</a> ·
-  <a href="#tampermonkey">Tampermonkey setup</a> ·
-  <a href="#dsh-web">DSH Web setup</a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS setup</a>
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square" alt="Chrome Web Store version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
-<p>
-  <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
-  <a href="#platform-and-language-progress">Contribute</a> ·
+<p align="center">
+  <strong>On-device</strong> · 200+ characters · ~653 MB
+</p>
+
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="site/hero/chrome-en.svg" alt="Add to Chrome"></a>&nbsp;
+  <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install"><img src="site/hero/zip-en.svg" alt="Install ZIP"></a>
+</p>
+
+<p align="center">
+  <a href="#firefox">Firefox</a> ·
+  <a href="#tampermonkey">Tampermonkey</a> ·
+  <a href="#dsh-web">DSH&nbsp;Web</a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS</a>
+</p>
+
+---
+
+<p align="center">
+  <a href="https://sibozhu.github.io/ZhiHuman/">Site</a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases">Releases</a> ·
+  <a href="#platform-and-language-progress">Tasks</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
-<p>
-  <strong>Core Contributors</strong> (listed alphabetically by GitHub username)<br>
-  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
+<p align="center">
+  <sub><strong>Core contributors</strong> · Alphabetical by GitHub username</sub><br>
+  <sub><a href="https://github.com/LC1332">@LC1332</a> &nbsp; <a href="https://github.com/saltyfishtree">@saltyfishtree</a> &nbsp; <a href="https://github.com/Sibozhu">@Sibozhu</a> &nbsp; <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a></sub>
 </p>
-
-**Initial download ~653 MB · 200 letters or digits minimum · On-device inference**
-
-Three static dots indicate waiting or processing. Hover for the current step. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.
 
 <!-- roadmap:begin -->
 ## Supported platforms
@@ -48,6 +54,8 @@ Illustrations use fictional content and example scores. Select an image to enlar
 **Douban Film**　See badges on comments and reviews in film pages and lists, or beside a review title when you open it. [Usage guide](#browse-douban-film-reviews)
 
 [![A score next to a film review and a short comment marked too short](docs/assets/douban-preview.webp)](docs/assets/douban-preview.webp)
+
+**Reading the badges** · Three dots mean processing. Hover for progress. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.
 
 ## Platform and language progress
 
