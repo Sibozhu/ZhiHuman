@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.19.3", date: "2026-12-12", kind: "fix", items: [
+    { text: "知乎、B 站和豆瓣的三圆点在排队时保持静止，读取或检测时依次轻轻起伏。悬停可查看当前阶段。" },
+    { text: "系统开启「减少动态效果」时，圆点始终静止。" },
+  ] },
   { version: "0.19.2", date: "2026-12-12", kind: "fix", items: [
     { text: "知乎、B 站和豆瓣的等待标签改为居中的三个静态圆点。悬停可查看当前阶段，初步分数仍带省略号。" },
     { text: "官网和中英文 README 更新了三站示例图、安装入口和可认领任务。" },

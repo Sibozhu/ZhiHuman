@@ -34,6 +34,12 @@ await build({ ...common, entryPoints: ["src/worker.js"], outdir: OUT, format: "e
 await build({ ...common, entryPoints: { pdfread: "src/pdf_reader.js" }, outdir: OUT, format: "esm" });
 await build({ ...common, entryPoints: { extract: "src/extract.js", zhihu_main: "src/zhihu_main.js", zhihu_feed: "src/zhihu_content.js", bilibili_main: "src/bilibili_main.js", bilibili_feed: "src/bilibili_content.js", douban_feed: "src/douban_content.js" }, outdir: OUT, format: "iife" });
 cpSync("static", OUT, { recursive: true });
+// Reuse each site's existing CSS registration, including optional Bilibili access.
+const motion = readFileSync("static/badge-motion.css", "utf8");
+for (const site of ["zhihu", "bilibili", "douban"]) {
+  const file = site + "_feed.css";
+  writeFileSync(OUT + "/" + file, readFileSync("static/" + file, "utf8") + "\n" + motion);
+}
 if (BROWSER === "firefox") {
   writeFileSync(`${OUT}/manifest.json`, JSON.stringify(toFirefoxManifest(JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"))), null, 2));
   rmSync(`${OUT}/offscreen.html`, { force: true });
