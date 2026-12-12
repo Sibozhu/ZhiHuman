@@ -39,7 +39,7 @@ const arrow = '<span class="arrow" aria-hidden="true">→</span>';
 
 const NAV = [["", "首页"], ["#other-installs", "安装"], ["#platforms", "已适配平台"], ["roadmap/", "路线图"], ["allowlist/", "白名单"], ["submit/", "申请加入白名单"]];
 function page({ path, title, description, body, scripts = "", progress = false, up = "../".repeat(path.split("/").filter(Boolean).length) || "./" }) {
-  const nav = NAV.map(([p, label]) => `<a href="${up}${p}"${p === path ? ' aria-current="page"' : ""}>${label}</a>`).join("");
+  const nav = (path ? NAV : [["#other-installs", "安装"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", "白名单"]]).map(([p, label]) => `<a href="${up}${p}"${p === path ? ' aria-current="page"' : ""}>${label}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -81,19 +81,21 @@ function chromeStoreButton() {
 
 const progressScript = (base = "") => `<script src="${base}assets/progress.js" defer></script>`;
 
-function platformCards() {
-  return roadmap.platforms.map(({ image, width, height, zh }) => `
-    <article class="platform-card">
+function platformGallery() {
+  const tabs = roadmap.platforms.map(({ zh }, i) =>
+    `<button type="button" data-example="${i}" aria-pressed="${i === 0}">${esc(zh.name)}</button>`);
+  const panels = roadmap.platforms.map(({ image, width, height, zh }, i) => `
+    <div data-panel="${i}">
       <a class="platform-shot" href="assets/${esc(image)}" aria-label="放大${esc(zh.name)}示例图" data-shot>
-        <img src="assets/${esc(image)}" width="${width}" height="${height}" alt="${esc(zh.alt)}" loading="lazy">
-        <span aria-hidden="true">放大</span>
+        <img src="assets/${esc(image)}" width="${width}" height="${height}" alt="${esc(zh.alt)}">
       </a>
-      <div class="platform-copy">
-        <h3>${esc(zh.name)}</h3>
-        <p>${esc(zh.scope)}</p>
-        ${ext(`${GH}/blob/main/README.md#${encodeURIComponent(zh.guide)}`, "使用说明 ↗")}
-      </div>
-    </article>`).join("");
+      <p>${esc(zh.alt)}。</p>
+    </div>`);
+  return `<div class="gallery" id="platforms">
+    <div class="example-tabs" hidden>${tabs.join("")}</div>
+    ${panels.join("").trim()}
+    <small>界面重绘 · 内容与分数均为示例 · 点击图片放大</small>
+  </div>`;
 }
 
 function progressRow({ type, status, track = "platform", title, detail, link }) {
@@ -147,13 +149,15 @@ function home() {
     progress: true, scripts: progressScript(),
     body: `
 <section class="wrap home-hero" id="other-installs" aria-label="安装方式">
-  <h1>在本机查看 AI 写作信号</h1>
-  <p class="lead">模型在你的电脑上运行，文字留在本机。</p>
-  <div class="home-actions">
-    ${chromeStoreButton()}
-    ${ext(`${GH}/releases/tag/v${version}`, `v${esc(version)}`, "channel-version")}
-    <a href="install/chrome/">Chrome 使用指南</a>
-    <a href="install/chrome/#manual-install">手动安装 ZIP</a>
+  <div class="product">
+    <div>
+      <strong>${roadmap.platforms.map(({ zh }) => esc(zh.name)).join("　 /　 ")}</strong>
+      <h1>边读边看<br>AI 写作信号<span>。</span></h1>
+      <p class="lead">中文文本在本机检测，正文无需上传。<br>首次下载约 653 MB 模型，不足 200 字时跳过。</p>
+      <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/v${version}`, `GitHub v${esc(version)}`, "channel-version")}</p>
+    </div>
+    ${platformGallery()}
   </div>
   <nav class="channel-strip" aria-label="其他安装方式">
     <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
@@ -161,29 +165,30 @@ function home() {
     <a href="install/dsh/"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
     <a href="install/macos/"><strong>macOS 桌面版 ${arrow}</strong><span>检测选区和屏幕文字</span></a>
   </nav>
-  <p class="home-note">首次使用需下载约 653 MB 的模型。</p>
-</section>
-
-<section class="wrap progress-section" id="platforms">
-  <div class="progress-heading">
-    <h2>已适配的平台</h2>
-    <p class="home-note">演示页面与示例分数 · 点击可放大</p>
-  </div>
-  <div class="platform-grid">${platformCards()}</div>
 </section>
 
 <section class="wrap progress-section" id="progress">
   <div class="progress-heading">
-    <h2>适配进展</h2>
-    <a href="roadmap/">查看完整路线图 →</a>
+    <h2>下一站，你来接手？</h2>
+    <a href="roadmap/">完整路线图 →</a>
   </div>
-  ${progressBoard()}
+  <p>在 Issue 留言认领，或提供能公开复测的样本。英文检测因误报偏高暂时关闭。</p>
+  <div class="tickets">${[...roadmap.tasks, { name: "英文评测", issue: roadmap.englishIssue, scope: "提供有公开出处的英文原文，帮助排查误报。" }].map(({name, issue, scope}) =>
+    `<a href="${GH}/issues/${issue}"><small>Issue #${issue} ↗</small><h3>${esc(name)}</h3>${esc(scope)}</a>`).join("")}</div>
+</section>
+
+<section class="wrap progress-section">
+  <div class="progress-heading"><h2>开始使用</h2><a href="install/chrome/">Chrome 安装指南 →</a></div>
+  <p>安装后打开侧边栏，下载模型。在「自动标记」管理平台并按需授权。将鼠标移到三个圆点上可查看处理阶段。</p>
+  <div class="platform-grid">${roadmap.platforms.map(({ zh }) =>
+    `<article class="platform-card platform-copy"><h3>${esc(zh.name)}</h3><p>${esc(zh.scope)}</p>
+    ${ext(`${GH}/blob/main/README.md#${encodeURIComponent(zh.guide)}`, "详细指南 ↗")}</article>`).join("")}</div>
 </section>
 
 <section class="wrap progress-section split">
   <div>
     <h2>怎么读检测结果</h2>
-    <p>卡片上的百分比表示有 AI 写作信号的句子占已检测文字的比例。少于 200 字会显示「字数不足」。检测可能误报或漏报，结果仅供阅读参考。</p>
+    <p>卡片上的百分比表示有 AI 写作信号的句子占已检测文字的比例。「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。检测可能误报或漏报，结果仅供阅读参考。</p>
   </div>
   <div>
     <h2>内容被误报了？</h2>
@@ -311,7 +316,7 @@ function chromeGuide() {
   <p>在知乎下点<strong>授权专栏文章页</strong>，即可在专栏标题旁查看标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>关闭侧边栏后继续检测</strong>。</p>
   <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
-  <p>少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
+  <p>「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
 
   <h2>在豆瓣电影浏览</h2>
   <p>作品页、短评页和影评列表会优先检测屏幕里的评论。打开单篇影评后，标题旁会显示检测标记。超过 6000 字符的影评先显示初步分数，全文完成后自动更新。通过侧边栏的<strong>自动标记 → 豆瓣电影</strong>可以关闭这项功能。</p>

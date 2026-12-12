@@ -2,13 +2,13 @@
   "platforms": [
     {
       "image": "zhihu-preview.webp",
-      "width": 1330,
-      "height": 485,
+      "width": 1280,
+      "height": 632,
       "zh": {
         "name": "知乎",
         "scope": "回答逐条标记，长文先出预览。Chrome 授权后支持专栏文章页。",
         "guide": "在知乎使用",
-        "alt": "示例问题页的回答旁显示检测标签"
+        "alt": "知乎问题页的分数在关注按钮下方"
       },
       "en": {
         "name": "Zhihu",
@@ -19,40 +19,46 @@
     },
     {
       "image": "bilibili-preview.webp",
-      "width": 1320,
-      "height": 548,
+      "width": 1280,
+      "height": 632,
       "zh": {
         "name": "B 站",
         "scope": "检测中文字幕。Chrome 支持首页、个人空间和搜索页等视频封面。",
         "guide": "在-b站视频上使用",
-        "alt": "B 站测试页面的视频封面上显示示例字幕分数"
+        "alt": "封面左上角显示字幕分数或处理中的圆点"
       },
       "en": {
         "name": "Bilibili",
         "scope": "Check Chinese subtitles. Chrome shows badges on the homepage, creator profiles and search results.",
         "guide": "bilibili-videos",
-        "alt": "Example subtitle scores shown on video covers in a test page"
+        "alt": "Video covers show a subtitle score and three processing dots"
       }
     },
     {
       "image": "douban-preview.webp",
-      "width": 1320,
-      "height": 600,
+      "width": 1280,
+      "height": 632,
       "zh": {
         "name": "豆瓣电影",
         "scope": "作品页、短评页和影评列表逐条标记，单篇影评的标题旁也有标签。",
         "guide": "在豆瓣使用",
-        "alt": "豆瓣电影测试页面的长评旁显示示例分数，短评显示字数不足"
+        "alt": "豆瓣影评标题旁显示分数，短评显示字数不足"
       },
       "en": {
         "name": "Douban Film",
         "scope": "See badges on comments and reviews in film pages and lists, or beside a review title when you open it.",
         "guide": "browse-douban-film-reviews",
-        "alt": "A film review test page shows an example score and a too-short label"
+        "alt": "A score next to a film review and a short comment marked too short"
       }
     }
   ],
   "updates": [
+    {
+      "kind": "release",
+      "ref": "v0.19.1",
+      "zh": { "title": "三站标签稳定性改进", "detail": "减少重复绘制，悬停可查看处理阶段。" },
+      "en": { "title": "More stable badges on all three platforms", "detail": "Fewer redraws. Hover to check progress." }
+    },
     {
       "kind": "release",
       "ref": "v0.19.0",

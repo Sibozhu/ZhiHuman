@@ -1,4 +1,4 @@
-import { badgeOwner, previewLabel, PROCESSING } from "./badges.js";
+import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
 // home page, rankings, the recommendations next to a video) and beside the title of a video page.
 //
@@ -69,9 +69,9 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   function paint(v) {
     for (const b of v.badges) {
       b.dataset.state = v.state; b.dataset.level = v.level ?? "";
-      if (b.textContent !== v.label) b.textContent = v.label;
+      paintLabel(b, v.label);
       b.title = v.tip ?? "";
-      b.setAttribute("aria-label", v.label === PROCESSING ? b.title : v.label);
+      b.setAttribute("aria-label", v.label === PROCESSING ? b.title || "等待检测字幕" : v.label);
     }
   }
   function set(bvid, state, label, tip, extra = {}) {

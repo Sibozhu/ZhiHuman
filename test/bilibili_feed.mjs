@@ -72,7 +72,7 @@ try {
       const record = b => {
         if (!["idle", "asked", "queued", "reading", "scoring", "running"].includes(b.dataset.state)) return;
         const css = getComputedStyle(b);
-        stages.set(b.dataset.state, [b.textContent, b.offsetWidth, css.opacity, css.color]);
+        stages.set(b.dataset.state, [b.textContent, b.offsetWidth, css.opacity, css.color, b.querySelectorAll("[data-zh-dots] circle").length, b.getAnimations({ subtree: true }).length]);
       };
       for (const b of document.querySelectorAll(".zhb-badge")) {
         record(b);
@@ -82,7 +82,8 @@ try {
     await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
     const stages = await p.evaluate(() => Object.fromEntries(window.stages));
     assert.ok(stages.queued && stages.reading && stages.running);
-    assert.equal(stages.queued[0], "…");
+    assert.equal(stages.queued[0], "");
+    assert.deepEqual(stages.queued.slice(-2), [3, 0]);
     for (const value of Object.values(stages)) assert.deepEqual(value, stages.queued);
     // A hover preview replaces the image and can wipe the badge along with it.
     const stable = await p.evaluate(async () => {
@@ -230,7 +231,7 @@ try {
     assert.deepEqual(new Set(r.map((x) => x.bvid.slice(-2))), new Set(["01", "02", "03"]));
     assert.ok(r.every((x) => !x.overlapping), "one video at a time");
     assert.ok(r.slice(1).every((x, i) => x.at - r[i].at >= 270), `the gap (300 ms from start to start; the log is written a message later) between two videos between two videos: ${r.map((x) => Math.round(x.at)).join(", ")}`);
-    assert.equal(b["01"], "done:42% AI"); assert.equal(b["04"], "idle:…");
+    assert.equal(b["01"], "done:42% AI"); assert.equal(b["04"], "idle:");
     assert.equal(await p.$eval(".zhb-badge", (x) => x.parentElement.matches("a.bili-video-card__image--link.zhb-host")), true);
     const sent = await p.evaluate(() => window.log.filter((x) => x.t === "score"));
     assert.ok(sent.every((x) => x.textType === "zh_subtitle" && x.chars > 200 && x.chars <= 2400 + 300), JSON.stringify(sent[0]));

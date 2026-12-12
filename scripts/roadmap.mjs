@@ -28,9 +28,8 @@ function readmeProgress(language, github, site) {
   const cells = roadmap.platforms.map((platform) => {
     const text = platform[language];
     const file = "docs/assets/" + platform.image;
-    return '<td width="33%"><a href="' + file + '"><img src="' + file + '" width="280" alt="' + text.alt + '"></a><br>' +
-      "<strong>" + text.name + "</strong><br>" + text.scope + "<br>" +
-      '<a href="#' + text.guide + '">' + (zh ? "使用说明" : "Usage guide") + "</a></td>";
+    const guide = zh ? "使用说明" : "Usage guide";
+    return `**${text.name}**　${text.scope} [${guide}](#${text.guide})\n\n[![${text.alt}](${file})](${file})\n`;
   });
   const news = roadmap.updates.map((update) => {
     const link = updateLink(update, github);
@@ -44,13 +43,10 @@ function readmeProgress(language, github, site) {
     begin,
     zh ? "## 已适配的平台" : "## Supported platforms",
     "",
-    "<table><tr>",
+    zh ? "下图为界面重绘，内容与分数均为示例。点击图片可放大。" :
+      "Illustrations use fictional content and example scores. Select an image to enlarge it.",
+    "",
     ...cells,
-    "</tr></table>",
-    "",
-    zh ? "截图来自扩展的演示页面，分数为示例。点击图片可查看原图。" :
-      "Screenshots show the extension on demo pages with example scores. Select a screenshot to enlarge it.",
-    "",
     zh ? "## 平台与语种进展" : "## Platform and language progress",
     "",
     zh ? "| 状态 | 条目 | 进展 |" : "| Status | Work | Progress |",

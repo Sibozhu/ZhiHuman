@@ -1,22 +1,6 @@
-<div align="center">
-  <img src="static/icons/icon128.png" width="76" height="76" alt="ZhiHuman icon">
-  <h1>ZhiHuman</h1>
-  <p><strong>Check text for AI-writing signals on your own computer.</strong></p>
-</div>
+![ZhiHuman · See AI writing signals as you read.](site/hero/readme-en.svg)
 
-<p align="center">
-  <strong>Core Contributors</strong> (listed alphabetically by GitHub username)<br>
-  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
-</p>
-
-<p align="center">
-  <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
-  <a href="ROADMAP.md">Roadmap</a> ·
-  <a href="README.md">简体中文</a>
-</p>
-
-<p align="center">
+<p>
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><strong>Install from the Chrome Web Store</strong></a> ·
   <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install">Manual ZIP install</a>
   <br>
@@ -24,28 +8,52 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT"></a>
 </p>
 
-<p align="center">
+<p>
   <a href="#firefox">Firefox setup</a> ·
   <a href="#tampermonkey">Tampermonkey setup</a> ·
   <a href="#dsh-web">DSH Web setup</a> ·
   <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS setup</a>
 </p>
 
+<p>
+  <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
+  <a href="#platform-and-language-progress">Contribute</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="README.md">简体中文</a>
+</p>
+
+<p>
+  <strong>Core Contributors</strong> (listed alphabetically by GitHub username)<br>
+  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
+</p>
+
+**Initial download ~653 MB · 200 letters or digits minimum · On-device inference**
+
+Three static dots indicate waiting or processing. Hover for the current step. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.
+
 <!-- roadmap:begin -->
 ## Supported platforms
 
-<table><tr>
-<td width="33%"><a href="docs/assets/zhihu-preview.webp"><img src="docs/assets/zhihu-preview.webp" width="280" alt="An example question page with a badge beside an answer"></a><br><strong>Zhihu</strong><br>See answer badges and early scores for long posts. Authorize Zhihu Columns in Chrome to see article badges.<br><a href="#browse-zhihu-answers">Usage guide</a></td>
-<td width="33%"><a href="docs/assets/bilibili-preview.webp"><img src="docs/assets/bilibili-preview.webp" width="280" alt="Example subtitle scores shown on video covers in a test page"></a><br><strong>Bilibili</strong><br>Check Chinese subtitles. Chrome shows badges on the homepage, creator profiles and search results.<br><a href="#bilibili-videos">Usage guide</a></td>
-<td width="33%"><a href="docs/assets/douban-preview.webp"><img src="docs/assets/douban-preview.webp" width="280" alt="A film review test page shows an example score and a too-short label"></a><br><strong>Douban Film</strong><br>See badges on comments and reviews in film pages and lists, or beside a review title when you open it.<br><a href="#browse-douban-film-reviews">Usage guide</a></td>
-</tr></table>
+Illustrations use fictional content and example scores. Select an image to enlarge it.
 
-Screenshots show the extension on demo pages with example scores. Select a screenshot to enlarge it.
+**Zhihu**　See answer badges and early scores for long posts. Authorize Zhihu Columns in Chrome to see article badges. [Usage guide](#browse-zhihu-answers)
+
+[![An example question page with a badge beside an answer](docs/assets/zhihu-preview.webp)](docs/assets/zhihu-preview.webp)
+
+**Bilibili**　Check Chinese subtitles. Chrome shows badges on the homepage, creator profiles and search results. [Usage guide](#bilibili-videos)
+
+[![Video covers show a subtitle score and three processing dots](docs/assets/bilibili-preview.webp)](docs/assets/bilibili-preview.webp)
+
+**Douban Film**　See badges on comments and reviews in film pages and lists, or beside a review title when you open it. [Usage guide](#browse-douban-film-reviews)
+
+[![A score next to a film review and a short comment marked too short](docs/assets/douban-preview.webp)](docs/assets/douban-preview.webp)
 
 ## Platform and language progress
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | More stable badges on all three platforms | [v0.19.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.1) |
 | Released | One place for platform badges | [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0) |
 | Released | Douban Film support shipped | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
 | Pull request | Pick Bilibili subtitles by language | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
@@ -100,25 +108,9 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 [Full DSH Web guide and package (Chinese)](https://sibozhu.github.io/ZhiHuman/install/dsh/)
 
-> **English checking is switched off for now.** The current model flags a large share of human-written English, papers from before language models included, so text that is mostly not Chinese is not checked until an improved model ships. English papers and discussion pages show a message saying so; Chinese PDFs are checked as described below.
-
 ### macOS desktop app
 
-A menu bar widget for text outside the browser: a selection in WeChat, Notes, Word or a PDF reader, or text on screen that cannot be copied. It uses the same model and runs entirely on the Mac; no text is uploaded. English checking is off, as in the extension.
-
-[Download the installer (Apple silicon / Intel)](https://sibozhu.github.io/ZhiHuman/install/macos/#download). Open the `.dmg` and drag **人乎** into **Applications**.
-
-| What it needs | Details |
-| --- | --- |
-| System | macOS 13 or later, on Apple silicon or Intel |
-| Download and disk space | The model is about 653 MB and is converted on the Mac after downloading, which needs about 1.3 GB of free space while it runs. If the browser extension has already downloaded the model, the app uses that copy instead |
-| Two permissions, both optional | **Accessibility**: read the text selected in other apps; without it the shortcut checks the clipboard instead. **Screen Recording** (named Screen & System Audio Recording on recent macOS): frame text on screen. Pasting text or dropping a .txt / .md file needs no permission |
-| The first open has to be allowed once | The app has no paid Apple developer signature and is not notarised, so macOS blocks it the first time. Select **Open Anyway** in **System Settings → Privacy & Security**; the guide below has the steps. The source is public |
-
-- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>: check the selected text. The result opens next to the pointer.
-- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd>: frame an area of the screen; the text in it is recognised on the Mac and checked.
-
-[Full macOS guide: install, first open, permissions, updating and uninstalling (Chinese)](https://sibozhu.github.io/ZhiHuman/install/macos/) · [desktop/README.md](desktop/README.md) (Chinese)
+Download the DMG and drag ZhiHuman to Applications. Check selections, screenshots and pasted text on macOS 13 or newer. See the [installation and permissions guide](https://sibozhu.github.io/ZhiHuman/install/macos/).
 
 ## PDFs and papers
 
@@ -141,8 +133,6 @@ Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman 
 ## Browse Zhihu answers
 
 In Chrome, open **自动标记** (Automatic badges) and select **授权专栏文章页** under Zhihu to enable badges next to column titles. Long answers show a preview before the score for the analyzed portion arrives.
-
-In newer builds, `…` means waiting or processing. Hover for the current step. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.
 
 The Chrome extension and Tampermonkey show a badge per Zhihu answer. The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
 
@@ -172,26 +162,14 @@ If you have evidence of a false positive, [submit an allowlist request](https://
 - Model downloads can switch between Hugging Face and ModelScope and resume after an interruption. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
 - The extension includes the allowlist and downloads updates at most once a day. Matching happens locally. Opening the prefilled review form sends the detected page URL and title to GitHub.
 - To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
-- To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). The subtitles are checked in the side panel and not sent anywhere else.
+- To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). Subtitles are processed locally, including in the background when cover badges are enabled.
 - The toolbar action grants access to the current page. Badges use site access for `www.zhihu.com` and `movie.douban.com`. Requests for public film reviews go directly to Douban at a limited rate, with credentials and the referring URL omitted.
 
 [Privacy policy (Chinese)](https://sibozhu.github.io/ZhiHuman/privacy/)
 
 ## Build from source
 
-Use Node.js 22.12 or newer.
-
-```bash
-npm ci
-npm run build
-npm test
-```
-
-The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` builds the preview into `_site/`. GitHub Pages publishes from `docs/` on `main`. For website or allowlist updates, a maintainer runs `npm run site:docs` and includes the generated files in the pull request before merging. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. Maintainers can run `python3 scripts/package.py` to package a production build as `release/zhihuman-chrome.zip` for GitHub releases and `release/zhihuman-chrome-web-store.zip` for the Chrome Web Store. `npm run store:check` reports what the store currently has and whether the store ZIP can be submitted; `npm run store:submit -- --confirm` uploads it and submits it for review. See the top of `scripts/publish-store.mjs` for where credentials go.
-
-Include your Chrome version, extension version, and steps to reproduce when reporting a bug. [Open an issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
-
-Run `npm run integrations` to rebuild the hosted detector, userscript, and DSH bundle. For a new integration release, bump the version in `integrations/dsh/package.json` and commit the generated `docs/` files.
+[Development, testing and packaging guide](BUILD.en.md)
 
 ## License
 

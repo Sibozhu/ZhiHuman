@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         人乎 · ZhiHuman
 // @namespace    https://sibozhu.github.io/ZhiHuman/
-// @version      0.2.4
+// @version      0.2.5
 // @description  在浏览器本地检测知乎回答的 AI 写作信号
 // @homepageURL  https://sibozhu.github.io/ZhiHuman/
 // @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
@@ -17,6 +17,31 @@
 (() => {
   // src/badges.js
   var PROCESSING = "\u2026";
+  function paintLabel(node, label) {
+    if (label !== PROCESSING) {
+      if (node.textContent !== label || node.firstElementChild) node.textContent = label;
+      return;
+    }
+    if (node.firstElementChild?.hasAttribute("data-zh-dots")) return;
+    const svg = (name) => node.ownerDocument.createElementNS("http://www.w3.org/2000/svg", name);
+    const dots = svg("svg");
+    dots.setAttribute("data-zh-dots", "");
+    dots.setAttribute("aria-hidden", "true");
+    dots.setAttribute("viewBox", "0 0 20 8");
+    dots.setAttribute("width", "20");
+    dots.setAttribute("height", "8");
+    dots.style.cssText = "display:block;width:20px;height:8px;flex:none;pointer-events:none";
+    for (let i = 0; i < 3; i++) {
+      const dot = svg("circle");
+      dot.setAttribute("cx", 3 + 7 * i);
+      dot.setAttribute("cy", 4);
+      dot.setAttribute("r", 2.25);
+      dot.setAttribute("fill", "currentColor");
+      dot.setAttribute("opacity", [0.45, 0.72, 1][i]);
+      dots.append(dot);
+    }
+    node.replaceChildren(dots);
+  }
   function previewLabel(pct, interrupted2 = false, excerpt = false) {
     return (excerpt ? "\u6458\u8981 " : "") + (interrupted2 ? "\u4EC5\u5F00\u5934 " : "") + pct + "% AI" + (interrupted2 ? "" : PROCESSING);
   }
@@ -367,9 +392,9 @@ ${HIGHLIGHTS_OFF}` : pressed ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7
     b.dataset.processing = label === PROCESSING ? "true" : "false";
     weak.style.width = `${pctWeak}%`;
     strong.style.width = `${pctStrong}%`;
-    if (num.textContent !== label) num.textContent = label;
+    paintLabel(num, label);
     b.title = tip;
-    b.setAttribute("aria-label", `AI \u68C0\u6D4B:${label}\u3002${tip}`);
+    b.setAttribute("aria-label", label === PROCESSING ? tip : `AI \u68C0\u6D4B:${label}\u3002${tip}`);
   }
   var states = /* @__PURE__ */ new Map();
   var cards = /* @__PURE__ */ new Map();
@@ -992,6 +1017,8 @@ html[data-theme="dark"] .zhai-badge[data-allow="noted"] .zhai-num::after { color
   padding: 5px 8px; border-radius: 6px; background: #1f2125; color: #fff; font: 400 12px/1.3 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; white-space: nowrap; pointer-events: none;
 }
 .Post-Title > .zhai-badge { margin-inline-start: 12px; vertical-align: middle; white-space: nowrap; }
+
+.zhai-badge[data-processing="true"] .zhai-num { display: flex; justify-content: center; }
 `;
 
   // integrations/tampermonkey.css

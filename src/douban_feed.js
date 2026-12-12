@@ -1,4 +1,4 @@
-import { badgeOwner, previewLabel, PROCESSING } from "./badges.js";
+import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 import { doubanFilmReviewUrl, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanFilmWork } from "./douban.js";
 import { linesFromBlocks } from "./page_text.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
@@ -124,7 +124,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       label = PROCESSING;
       tip = state === "running" ? "正在本地检测这条评论。" : "等待本地检测。";
     }
-    if (badge.textContent !== label) badge.textContent = label;
+    paintLabel(badge, label);
     badge.title = tip;
     badge.setAttribute("aria-label", label === PROCESSING ? tip : label);
     badge.dataset.state = state;
