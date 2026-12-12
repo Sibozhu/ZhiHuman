@@ -192,3 +192,31 @@ const askLong = (port, key) => port.say({ type: "score", key, paragraphs: longTe
   assert.equal(h.feed.pending, 0);
   console.log("Douban pauses a review with no active readers, resumes from existing work, and preserves its preview on failure.");
 }
+
+{
+  let now = 0;
+  const gate = makeDoubanReadGate({ now: () => now, gapMs: 1, burstGapMs: 1 });
+  const a = mockPort(), b = mockPort(), privateTab = mockPort(true);
+  const reply = { input: { text: "甲".repeat(300), scope: "full", chars: 300 } };
+  slot(gate, a, 1);
+  done(gate, a, 1, reply);
+  slot(gate, b, 2, publicReview(101) + "?from=list");
+  assert.deepEqual(b.sent.at(-1), { type: "read-result", id: 2, reply });
+  now += 10;
+  slot(gate, privateTab, 3);
+  assert.equal(privateTab.sent.at(-1).type, "gate");
+  done(gate, privateTab, 3, reply);
+  now += 10;
+  slot(gate, privateTab, 4);
+  assert.equal(privateTab.sent.at(-1).type, "gate");
+  done(gate, privateTab, 4, {});
+  now += 120001;
+  slot(gate, b, 5);
+  assert.equal(b.sent.at(-1).type, "gate");
+  done(gate, b, 5, { fallback: true });
+  now += 10;
+  slot(gate, b, 6);
+  assert.equal(b.sent.at(-1).type, "gate");
+  done(gate, b, 6, {});
+  console.log("Douban reuses recent full reads without a slot, expires them and excludes private windows and fallbacks.");
+}

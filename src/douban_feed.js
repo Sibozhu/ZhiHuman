@@ -304,7 +304,8 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (port && !scoring && score) {
       scoring = { key: score.key, row: score, running: false };
       post({ type: "score", key: score.key, paragraphs: score.input.text.split("\n"), timing: readTiming(score),
-        meta: { url: score.input.scope === "full" ? score.url : null, scope: score.input.scope } });
+        meta: { url: score.input.scope === "full" ? score.url : null, scope: score.input.scope,
+          competing: visible.some(other => other !== score && waitingForScore(other)) } });
     }
     const row = nextRead(view);
     if (row?.url !== reading?.url || row?.request !== reading?.request) withdrawRead();
@@ -354,6 +355,21 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       const readMs = task.startedAt == null ? null : end - task.startedAt;
       reviews.set(task.url, { ...message.reply, timing: { askedAt: earlier?.askedAt ?? task.askedAt,
         slotMs: (earlier?.slotMs ?? 0) + slotMs, readMs: readMs == null ? earlier?.readMs ?? null : (earlier?.readMs ?? 0) + readMs } });
+      // A successful read changes only cards still waiting for this URL. Re-extract the
+      // page only on DOM changes, fallback, pause or the page limit, not on every reply.
+      const fetched = reviews.get(task.url);
+      if (fetched.input && !needsScan && !message.paused && reads < MAX_READS) {
+        for (const row of rows.values()) {
+          if (row.url !== task.url || !row.request) continue;
+          row.request = null;
+          row.prefetched = true;
+          row.readTiming = fetched.timing;
+          setInput(row, task.url, fetched.input);
+          paint(row);
+        }
+        updateViewport();
+        return true;
+      }
     }
   }
 
@@ -390,7 +406,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       if (message.type === "hello") setPause(message.pause?.until);
       if (!enabled) pauseWork();
     } else if (message.type === "gate") { void gotSlot(connection, message); return; }
-    else if (message.type === "read-result") readResult(message);
+    else if (message.type === "read-result") { if (readResult(message)) return; }
     else if (message.type === "gate-paused") setPause(message.until);
     else if (typeof message.key === "string") { scoreResult(message); return; }
     schedule();

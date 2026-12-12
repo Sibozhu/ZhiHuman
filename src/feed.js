@@ -1,6 +1,7 @@
 // The model host's end of the badges on list pages: content scripts send texts
 // over a port, this scores them one at a time on the shared worker and sends back a small summary per card.
 // One instance per site: `name` is the port's name, `jobPrefix` marks its jobs on the worker.
+import { Sha256 } from "./sha256.js";
 import { makeChunks } from "./chunk.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 import { describeMatch } from "./allowlist.js";
@@ -15,6 +16,8 @@ export const SOME_PCT = 10; // share of flagged text at which a card not judged 
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
 export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, staged = false, restDelayMs = 150 }) {
+  const zhihu = name === "zhihu-feed";
+  const digest = chunks => new Sha256().update(new TextEncoder().encode(JSON.stringify(chunks))).hex();
   const ports = new Set();
   const queue = [];
   const cache = new Map();    // job identity -> result and, for highlights, flagged sentences
@@ -65,7 +68,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   const halfDone = (is) => [current, ...rest].find((j) => j && j.results?.[0] && (j !== current || j.from > 0) && !j.detail && is(j)) ?? null;
   const send = (port, m) => { try { port.postMessage(m); } catch { /* tab gone */ } };
   const recipients = (job) => job.readers ?? [job];
-  const tell = (job, m) => { for (const { port, key } of recipients(job)) send(port, { ...m, key }); };
+  const tell = (job, m) => {
+    for (const { port, key } of recipients(job)) send(port, { ...m, key });
+    for (const port of job.followers ?? []) if (port !== job.port) send(port, { ...m, key: job.key });
+  };
   const partialMessage = (job) => ({ type: "result", partial: true, result: summarise([job.results[0]]) });
   const ms = (x) => Math.max(0, Math.round(x));
   function timing(reader, fields) {
@@ -82,6 +88,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
 
   function withdraw(port, key) {
     for (const job of [current, ...queue, ...rest]) {
+      job?.followers?.delete(port);
+      if (job?.followers?.size && job.port === port) job.port = job.followers.values().next().value;
       if (job?.readers) job.readers = job.readers.filter((r) => r.port !== port || (key != null && r.key !== key));
     }
     for (let i = rest.length - 1; i >= 0; i--) {
@@ -129,7 +137,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     if (mine.readers?.length === 0) { current = null; pauseRest(mine); return next(); }
     if (!second && !mine.readers) tell(mine, { type: "running" });
     mine.dispatched = true;
-    postToWorker({ type: "score", job: mine.id, chunks: mine.chunks.slice(mine.from, mine.to), textType: mine.textType,
+    postToWorker({ type: "score", priority: mine.detail ? 0 : second ? 2 : 1, job: mine.id, chunks: mine.chunks.slice(mine.from, mine.to), textType: mine.textType,
       ...(mine.readers ? { notifyStart: true } : {}) });
   }
 
@@ -150,7 +158,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
           rest.push(c);
         } else tell(c, { type: "error", message: "模型没有返回结果" });
       } else if (m.type === "done") {
-        const entry = { result: summarise(c.results.filter(Boolean)), flagged: c.readers ? [] : flaggedOf(c.chunks, c.results) };
+        const entry = { result: summarise(c.results.filter(Boolean)), flagged: c.readers && !zhihu ? [] : flaggedOf(c.chunks, c.results) };
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
         keep(c.key, { result: entry.result, used: c.used });
@@ -203,14 +211,18 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
       if (gate?.message(port, m)) return;
-      if (m?.type === "score-withdraw" && scoreIdentity && typeof m.key === "string") { withdraw(port, m.key); return; }
+      if (m?.type === "score-withdraw" && (scoreIdentity || zhihu) && typeof m.key === "string") { withdraw(port, m.key); return; }
       // What is already known about these keys: answered without running anything.
       if (m?.type === "peek" && Array.isArray(m.keys)) {
         if (!isEnabled()) { for (const key of m.keys) send(port, { type: "hold", key }); return; }
         for (const key of m.keys.map(String)) {
           const e = recall(key), half = e ? null : halfDone((j) => !j.readers && j.key === key);
           // Half done: the page is told what there is, and gets the whole result with everyone else.
-          if (half) { half.port = port; send(port, { ...partialMessage(half), key }); }
+          if (half) {
+            if (!remember || !ports.has(half.port)) half.port = port;
+            else if (half.port !== port) (half.followers ??= new Set()).add(port);
+            send(port, { ...partialMessage(half), key });
+          }
           else send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
         }
         return;
@@ -241,8 +253,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       const pageTiming = m.timing && typeof m.timing === "object"
         ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
       const reader = { port, key: m.key, queuedAt: performance.now(), timing: pageTiming, load, quiet };
-      const share = scoreIdentity && !detail;
-      const cacheKey = share ? `${quiet}|${scoreIdentity(chunks, meta, textType)}` : `${m.key}|${used}`;
+      const share = (scoreIdentity || zhihu) && !detail;
+      const cacheKey = zhihu ? `${quiet}|${m.key}|${digest(chunks)}` : share ? `${quiet}|${scoreIdentity(chunks, meta, textType)}` : `${m.key}|${used}`;
       if (cache.has(cacheKey)) {
         const hit = cache.get(cacheKey);
         send(port, detail ? { type: "detail", key: m.key, ...hit } : { type: "result", key: m.key, result: hit.result });
@@ -261,11 +273,13 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         if (same.readers) {
           if (!same.readers.some((r) => r.port === port && r.key === m.key)) same.readers.push(reader);
           if (!part && !same.started) return;
+        } else if (remember && same.port !== port && ports.has(same.port)) {
+          (same.followers ??= new Set()).add(port);
         } else same.port = port;
         send(port, { ...(part ? partialMessage(same) : { type: "running" }), key: m.key });
         return;
       }
-      const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text) : staged);
+      const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text, meta) : staged);
       const job = { ...reader, chunks, cacheKey, used, textType, split, detail, readers: share ? [reader] : null };
       const saved = share ? paused.get(cacheKey) : null;
       if (saved) {

@@ -1,6 +1,6 @@
 // Injected into the page on demand. Returns the text to analyse; nothing leaves the browser.
 import { Readability } from "@mozilla/readability";
-import { ANSWER_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
+import { ANSWER_CARDS, FEED_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
 import { occurrences, rangeAt, strip, textIndex } from "./text_ranges.js";
 import { looksLikePdf } from "./pdf_url.js";
 import { doubanTarget, doubanTextFilter } from "./douban.js";
@@ -158,10 +158,10 @@ function extractText() {
       if (route === "question" || answers > 1) return { ...base, source: "zhihu", list: answers, listKind: "question", paragraphs: [] };
     }
     // A list page (home feed, search, topic): many collapsed cards, each handled by the title badges instead.
-    const listCards = document.querySelectorAll(".ContentItem.AnswerItem .ContentItem-title, .ContentItem.ArticleItem .ContentItem-title").length;
-    if (listCards >= 2) return { ...base, source: "zhihu", list: listCards, paragraphs: [] };
+    const listCards = [...document.querySelectorAll(FEED_CARDS)].filter(card => card.querySelector('.ContentItem-title, .RichContent-inner, [itemprop="text"], .RichText.ztext')).length;
+    if (host !== "zhuanlan.zhihu.com" && listCards >= 2) return { ...base, source: "zhihu", list: listCards, paragraphs: [] };
     const nodes = [...document.querySelectorAll(".RichContent-inner, .Post-RichText, .RichText.ztext")];
-    const el = mostVisible(nodes);
+    const el = document.querySelector(".Post-RichText") ?? mostVisible(nodes);
     if (el) markRoot(el);
     if (el) return { ...base, source: "zhihu", paragraphs: linesFromLive(el) };
   }

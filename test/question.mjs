@@ -197,4 +197,44 @@ try {
   await page.click('[name="201"] .zhai-badge');
   assert.deepEqual(await marked(), { hl: "", shown: "", painted: [] });
   console.log("Highlights requested on a collapsed feed card appear after 阅读全文, survive a re-render, 收起 and expanding again, and a second click removes them.");
+  await page.evaluate((text) => {
+    history.replaceState({}, "", "/people/example/answers");
+    window.fixtureScores.length = 0;
+    document.body.innerHTML = `<div class="ContentItem AnswerItem" data-zop='{"type":"answer","itemId":1900000000000000001}'>
+      <div class="RichContent-inner">${text}</div></div>
+      <div class="ContentItem ArticleItem"><meta itemprop="url" content="https://zhuanlan.zhihu.com/p/245">
+      <div class="RichContent-inner">${text}</div></div>`;
+  }, answers[0].text);
+  await page.waitForFunction(() => window.fixtureScores.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.fixtureScores.map(m => m.key)), ["answer:1900000000000000001", "article:245"]);
+  assert.equal((await extract()).list, 2);
+
+  const column = await browser.newPage();
+  await column.setRequestInterception(true);
+  column.on("request", r => r.respond({ status: 200, contentType: "text/html; charset=utf-8",
+    body: `<div class="Post-Main"><h1 class="Post-Title">文章标题</h1><div class="Post-RichText"><p>${answers[0].text}</p></div></div>` }));
+  await column.goto("https://zhuanlan.zhihu.com/p/245");
+  await column.evaluate(() => {
+    let receive;
+    const port = {
+      onMessage: { addListener(fn) { receive = fn; fn({ type: "hello", enabled: true }); } },
+      onDisconnect: { addListener() {} }, disconnect() {},
+      postMessage(m) {
+        if (m.type !== "score") return;
+        window.requested = m;
+        window.finish = () => receive({ type: "result", key: m.key, result: { pct: 12, pAi: .2, aiThr: .5, chars: 200, weakChars: 24, strongChars: 0 } });
+        queueMicrotask(() => receive({ type: "result", key: m.key, partial: true, result: { pct: 22 } }));
+      },
+    };
+    chrome.runtime = { id: "fixture", connect: () => port, onMessage: { addListener(fn) { window.message = fn; } } };
+  });
+  await column.addScriptTag({ content: bundle("zhihu_feed.js") });
+  await column.waitForFunction(() => document.querySelector(".Post-Title .zhai-badge")?.textContent === "预览 22% AI");
+  assert.equal(await column.evaluate(() => requested.key), "article:245");
+  assert.equal(await column.evaluate(() => requested.paragraphs.join("")), answers[0].text.replace(/\s+/g, " ").trim());
+  await column.evaluate(() => window.finish());
+  assert.equal(await column.$eval(".Post-Title .zhai-badge", el => el.textContent), "12% AI");
+  await column.evaluate(() => window.message({ type: "column-stop" }));
+  assert.equal((await column.$$(".zhai-badge")).length, 0);
+  console.log("Titleless cards, exact long IDs and Zhihu column preview, replacement and teardown passed.");
 } finally { await browser.close(); }

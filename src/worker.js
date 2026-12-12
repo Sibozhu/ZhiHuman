@@ -6,6 +6,7 @@ import { scoreSentences, scoreSentencesAt } from "./sentences.js";
 import { WordPiece } from "./wordpiece.js";
 import { loadModel, loadModelFrom } from "./modelstore.js";
 import { encodeText } from "./encode.js";
+import { chooseTurn, fitsBatch, sameLogits } from "./inference_queue.js";
 import { textTypeOf } from "./language.js";
 
 const BASE = new URL("./", import.meta.url).href;
@@ -72,49 +73,57 @@ function softmax(a) {
   return out;
 }
 
-async function forwardSeq(sess, ids, head) {
-  const n = ids.length;
-  const emb = new Float32Array(n * HIDDEN);
-  for (let i = 0; i < n; i++) {
-    const src = ids[i] * HIDDEN, dst = i * HIDDEN;
-    for (let j = 0; j < HIDDEN; j++) emb[dst + j] = halfToFloat[embHalf[src + j]];
+async function forwardBatch(sess, rows) {
+  const count = rows.length, width = Math.max(...rows.map(r => r.ids.length));
+  const emb = new Float32Array(count * width * HIDDEN);
+  const attn = new BigInt64Array(count * width), pool = new BigInt64Array(count * width);
+  for (const [row, { ids, head }] of rows.entries()) {
+    const start = row * width;
+    for (let i = 0; i < ids.length; i++) {
+      const src = ids[i] * HIDDEN, dst = (start + i) * HIDDEN;
+      for (let j = 0; j < HIDDEN; j++) emb[dst + j] = halfToFloat[embHalf[src + j]];
+    }
+    attn.fill(1n, start, start + ids.length);
+    pool.fill(1n, start + head, start + ids.length - 1);
   }
-  const attn = new BigInt64Array(n).fill(1n);
-  const pool = new BigInt64Array(n);
-  for (let i = head; i < n - 1; i++) pool[i] = 1n; // body tokens only: no <bos>, prefix or <eos>
   const feeds = {
-    inputs_embeds: new ort.Tensor("float32", emb, [1, n, HIDDEN]),
-    attention_mask: new ort.Tensor("int64", attn, [1, n]),
-    pooling_mask: new ort.Tensor("int64", pool, [1, n]),
+    inputs_embeds: new ort.Tensor("float32", emb, [count, width, HIDDEN]),
+    attention_mask: new ort.Tensor("int64", attn, [count, width]),
+    pooling_mask: new ort.Tensor("int64", pool, [count, width]),
   };
   let out;
-  try { out = await sess.run(feeds); } catch (e) { e.backendFailure = true; throw e; }
-  const hasGen = mapping != null; // the three-head model has no source (generator) head
-  const bin = Array.from(out.binary_logits.data, Number), gen = hasGen ? Array.from(out.generator_logits.data, Number) : [];
-  // Per-token logits for the body tokens only.
-  const seg = Float32Array.from(out.segmentation_logits.data).slice(head, n - 1);
-  const prop = Number(out.proportion_logits.data[0]);
-  for (const t of [...Object.values(feeds), ...Object.values(out)]) t.dispose?.();
-  if (bin.length !== 2 || (hasGen && gen.length !== N_GEN) || seg.length !== n - 1 - head || ![...bin, ...gen, prop].every(Number.isFinite) || !seg.every(Number.isFinite)) {
-    const e = new Error("模型输出包含非有限值"); e.backendFailure = true; throw e;
-  }
-  return { bin, gen, seg, prop };
+  try {
+    out = await sess.run(feeds);
+    const binary = out.binary_logits.data, segments = out.segmentation_logits.data, props = out.proportion_logits.data;
+    if (binary.length !== count * 2 || segments.length !== count * width || props.length !== count) throw new Error("模型输出维度不符");
+    return rows.map(({ ids, head }, i) => {
+      const bin = Array.from(binary.subarray(i * 2, i * 2 + 2));
+      const gen = mapping ? Array.from(out.generator_logits.data) : [];
+      const seg = Float32Array.from(segments.subarray(i * width + head, i * width + ids.length - 1));
+      const prop = Number(props[i]);
+      if ((mapping && gen.length !== N_GEN) || ![...bin, ...gen, prop].every(Number.isFinite) || !seg.every(Number.isFinite)) throw new Error("模型输出包含非有限值");
+      return { bin, gen, seg, prop };
+    });
+  } catch (e) { e.backendFailure = true; throw e; }
+  finally { for (const t of [...Object.values(feeds), ...Object.values(out ?? {})]) t.dispose?.(); }
+}
+
+async function forwardSeq(sess, ids, head) {
+  return (await forwardBatch(sess, [{ ids, head }]))[0];
 }
 
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 
-function scoreSeq(text, wantTokens, asked) {
-  const enc = encode(text, textTypeFor(text, asked)), textType = enc.textType;
-  return forwardSeq(session, enc.ids, enc.head).then(({ bin, gen, seg, prop }) => {
-    const pAi = softmax(bin)[1];
-    const g = mapping ? softmax(gen) : null;
-    const top = mapping ? mapping.map((c, i) => ({ key: c.generator_key, p: g[i] })).sort((a, b) => b.p - a.p).slice(0, 3) : null;
-    const probs = seg.map(sigmoid);
-    let hit = 0; for (const p of probs) if (p >= cfg.token_threshold) hit++;
-    return { pAi, margin: bin[1] - bin[0], top, textType, tokens: enc.ids.length, bodyTokens: enc.bodyTokens, truncated: enc.truncated,
-      proportion: sigmoid(prop), tokenFrac: hit / probs.length, sentences: scoreSentences(text, enc.pieces, probs, cfg.token_threshold),
-      tokenProbs: wantTokens ? Array.from(probs) : undefined };
-  });
+function finishSeq(text, wantTokens, enc, { bin, gen, seg, prop }) {
+  const textType = enc.textType;
+  const pAi = softmax(bin)[1];
+  const g = mapping ? softmax(gen) : null;
+  const top = mapping ? mapping.map((c, i) => ({ key: c.generator_key, p: g[i] })).sort((a, b) => b.p - a.p).slice(0, 3) : null;
+  const probs = seg.map(sigmoid);
+  let hit = 0; for (const p of probs) if (p >= cfg.token_threshold) hit++;
+  return { pAi, margin: bin[1] - bin[0], top, textType, tokens: enc.ids.length, bodyTokens: enc.bodyTokens, truncated: enc.truncated,
+    proportion: sigmoid(prop), tokenFrac: hit / probs.length, sentences: scoreSentences(text, enc.pieces, probs, cfg.token_threshold),
+    tokenProbs: wantTokens ? Array.from(probs) : undefined };
 }
 
 // ---- RBT3 (BERT WordPiece, 256-token windows, three heads; embeddings live inside the ONNX graph) ----
@@ -167,8 +176,6 @@ async function scoreRbt3(text, wantTokens) {
   return { pAi, margin: Math.log(clamp / (1 - clamp)), top: null, tokens: n, bodyTokens: n, truncated: false, proportion: prop, tokenFrac: hit / n,
     sentences: scoreSentencesAt(text, enc.starts, probs, cfg.token_threshold), tokenProbs: wantTokens ? Array.from(probs) : undefined };
 }
-
-const score = (text, wantTokens, textType) => (kind === "rbt3" ? scoreRbt3(text, wantTokens) : scoreSeq(text, wantTokens, textType));
 
 async function createSession(bytes, ep) {
   const opts = { executionProviders: [ep], graphOptimizationLevel: "all" };
@@ -274,6 +281,8 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources, 
       const chk = await passesSelfCheck(sess);
       if (!chk.ok) throw new Error(`自检未通过(logit 偏差 ${chk.dBin.toFixed(3)} / ${chk.dGen.toFixed(3)} / ${chk.dSeg.toFixed(3)})`);
       session = sess;
+      batchLimit = kind === "laya3" && ep === "webgpu" ? 2 : 1;
+      calibrated.clear();
       backendInfo = { backend: ep, half, threads: ep === "wasm" ? ort.env.wasm.numThreads : null, isolated, selfCheck: chk, loadMs: Math.round(performance.now() - t0), note: failures.join(";") || gpuNote };
       externalData = null; // the session holds its own copy now
       post({ type: "ready", info: backendInfo, aiThreshold: cfg.ai_threshold, tokenThreshold: cfg.token_threshold, strongThreshold: cfg.strong_threshold ?? 0.9,
@@ -287,34 +296,138 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources, 
   throw new Error(failures.join(";") || "没有可用的推理后端");
 }
 
-let queue = Promise.resolve();
-const pending = new Set(), cancelled = new Set();
+// Verify each batch size on this device before using its outputs. Return the
+// serial reference for calibration jobs. Never wait for another request.
+let batchLimit = 1;
+const calibrated = new Set();
 
-self.onmessage = (ev) => {
-  const msg = ev.data;
-  if (msg.type === "cancel") { if (pending.has(msg.job)) cancelled.add(msg.job); return; }
-  if (msg.type === "stop-loading") { stopLoading = true; return; }
-  if (msg.type === "score") pending.add(msg.job);
-  queue = queue.then(async () => {
+async function serialLogits(rows) {
+  const result = [];
+  for (const row of rows) result.push(...await forwardBatch(session, [row]));
+  return result;
+}
+
+async function infer(rows) {
+  const count = rows.length;
+  if (count === 1) return forwardBatch(session, rows);
+  if (!calibrated.has(count)) {
+    const start = performance.now();
+    const serial = await serialLogits(rows);
+    const elapsed = performance.now() - start;
     try {
-      if (msg.type === "init") await init(msg);
-      else if (msg.type === "score") {
-        if (!session) throw new Error("模型尚未加载");
-        for (let i = 0; i < msg.chunks.length; i++) {
-          // Yield to the event loop so a pending "cancel" message can be delivered between chunks.
-          await new Promise((r) => setTimeout(r, 0));
-          if (cancelled.has(msg.job)) { post({ type: "cancelled", job: msg.job }); return; }
-          if (i === 0 && msg.notifyStart) post({ type: "started", job: msg.job });
-          const t = performance.now();
-          const r = await score(msg.chunks[i], msg.wantTokens === true, msg.textType);
-          post({ type: "chunk", job: msg.job, index: i, result: r, ms: Math.round(performance.now() - t) });
-        }
-        post({ type: "done", job: msg.job });
+      const t = performance.now();
+      const batch = await forwardBatch(session, rows);
+      if (performance.now() - t < elapsed && sameLogits(serial, batch, Math.min(selfCheck.tolerance, 0.01))) {
+        calibrated.add(count);
+        if (count === 2) batchLimit = 4;
+      } else batchLimit = Math.min(batchLimit, count - 1);
+    } catch { batchLimit = 1; }
+    return serial;
+  }
+  try { return await forwardBatch(session, rows); }
+  catch {
+    batchLimit = 1;
+    return serialLogits(rows);
+  }
+}
+
+const queue = [], pending = new Map();
+let busy = false, turn = 0;
+function finish(item, type, fields) {
+  const { job } = item.msg;
+  pending.delete(job);
+  post({ type, job, ...fields });
+}
+function fail(item, e) {
+  finish(item, "error", { phase: item.msg.type, message: String(e?.message ?? e), fatal: e?.backendFailure === true,
+    code: e?.code ?? (e?.cancelled ? "cancelled" : undefined) });
+}
+
+// Pick comparable rows from the same priority tier, one per job first. A long
+// document can fill spare lanes but yields to other jobs between batches.
+function takeRows(first) {
+  const rows = [], lengths = [];
+  const candidates = batchLimit === 1 ? [first] : [first, ...queue.filter(j => j !== first && j.msg.type === "score" && j.priority === first.priority)];
+  for (const item of candidates) {
+    if (rows.length >= batchLimit) break;
+    const { msg, index } = item;
+    const text = msg.chunks[index];
+    let enc;
+    try { enc = item.enc ??= encode(text, textTypeFor(text, msg.textType)); }
+    catch (e) { if (item === first) throw e; continue; }
+    if (rows.length && !fitsBatch(lengths, enc.ids.length, batchLimit)) continue;
+    rows.push({ item, enc, text, index });
+    lengths.push(enc.ids.length);
+  }
+  for (let i = first.index + 1; i < first.msg.chunks.length && rows.length < batchLimit; i++) {
+    const text = first.msg.chunks[i];
+    let enc;
+    try { enc = encode(text, textTypeFor(text, first.msg.textType)); } catch { break; }
+    if (!fitsBatch(lengths, enc.ids.length, batchLimit)) break;
+    rows.push({ item: first, enc, text, index: i });
+    lengths.push(enc.ids.length);
+  }
+  return rows;
+}
+
+async function drain() {
+  if (busy) return;
+  busy = true;
+  try {
+    while (queue.length) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].cancelled) finish(queue.splice(i, 1)[0], "cancelled");
       }
-    } catch (e) {
-      post({ type: "error", job: msg.job, phase: msg.type, message: String(e?.message ?? e), fatal: e?.backendFailure === true, code: e?.code ?? (e?.cancelled ? "cancelled" : undefined) });
-    } finally {
-      if (msg.type === "score") { pending.delete(msg.job); cancelled.delete(msg.job); }
+      if (!queue.length) continue;
+      const first = queue[0].msg.type === "init" ? queue[0] : chooseTurn(queue, turn++);
+      const { msg } = first;
+      if (msg.type === "init") {
+        queue.shift();
+        try { await init(msg); } catch (e) { fail(first, e); }
+        continue;
+      }
+      let jobs = [first];
+      const start = performance.now();
+      try {
+        if (!session) throw new Error("模型尚未加载");
+        if (!msg.chunks.length) { queue.splice(queue.indexOf(first), 1); finish(first, "done"); continue; }
+        const rows = kind === "rbt3" ? [{ item: first, text: msg.chunks[first.index], index: first.index }] : takeRows(first);
+        jobs = [...new Set(rows.map(r => r.item))];
+        for (const item of jobs) {
+          queue.splice(queue.indexOf(item), 1);
+          if (item.index === 0 && item.msg.notifyStart) post({ type: "started", job: item.msg.job });
+        }
+        const logits = kind === "rbt3" ? null : await infer(rows.map(r => r.enc));
+        const results = logits ? rows.map(({ text, item, enc }, i) => finishSeq(text, item.msg.wantTokens === true, enc, logits[i]))
+          : [await scoreRbt3(rows[0].text, msg.wantTokens === true)];
+        const ms = Math.round((performance.now() - start) / rows.length);
+        for (const [i, { item, index }] of rows.entries()) {
+          if (!item.cancelled) post({ type: "chunk", job: item.msg.job, index, result: results[i], ms });
+          item.index++; item.enc = null;
+        }
+        for (const item of jobs) {
+          if (item.cancelled) finish(item, "cancelled");
+          else if (item.index === item.msg.chunks.length) finish(item, "done");
+          else { item.since = turn; queue.push(item); }
+        }
+      } catch (e) {
+        for (const item of jobs) {
+          const i = queue.indexOf(item);
+          if (i >= 0) queue.splice(i, 1);
+          fail(item, e);
+        }
+      }
     }
-  });
+  } finally { busy = false; }
+}
+
+self.onmessage = ({ data: msg }) => {
+  if (msg.type === "cancel") { const item = pending.get(msg.job); if (item) item.cancelled = true; return; }
+  if (msg.type === "stop-loading") { stopLoading = true; return; }
+  if (msg.type !== "score" && msg.type !== "init") return;
+  const item = { msg, index: 0, since: turn, priority: msg.priority ?? 0 };
+  if (msg.type === "score") pending.set(msg.job, item);
+  queue.push(item);
+  void drain();
 };

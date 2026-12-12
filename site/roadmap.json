@@ -6,13 +6,13 @@
       "height": 485,
       "zh": {
         "name": "知乎",
-        "scope": "推荐列表和问题页逐条标记回答，展开后可按需高亮。",
+        "scope": "回答逐条标记，长文先出预览。Chrome 授权后支持专栏文章页。",
         "guide": "在知乎使用",
         "alt": "示例问题页的回答旁显示检测标签"
       },
       "en": {
         "name": "Zhihu",
-        "scope": "See badges on individual answers in feeds and question pages. Turn on highlighting to see flagged sentences in expanded answers.",
+        "scope": "See answer badges and early scores for long posts. Authorize Zhihu Columns in Chrome to see article badges.",
         "guide": "browse-zhihu-answers",
         "alt": "An example question page with a badge beside an answer"
       }
@@ -23,13 +23,13 @@
       "height": 548,
       "zh": {
         "name": "B 站",
-        "scope": "检测视频的中文字幕。Chrome 可开启视频封面标记。",
+        "scope": "检测中文字幕。Chrome 支持首页、个人空间和搜索页等视频封面。",
         "guide": "在-b站视频上使用",
         "alt": "B 站测试页面的视频封面上显示示例字幕分数"
       },
       "en": {
         "name": "Bilibili",
-        "scope": "Check Chinese video subtitles. In Chrome, you can also turn on cover badges.",
+        "scope": "Check Chinese subtitles. Chrome shows badges on the homepage, creator profiles and search results.",
         "guide": "bilibili-videos",
         "alt": "Example subtitle scores shown on video covers in a test page"
       }
@@ -53,6 +53,18 @@
     }
   ],
   "updates": [
+    {
+      "kind": "release",
+      "ref": "v0.19.0",
+      "zh": {
+        "title": "平台标记集中管理",
+        "detail": "新增知乎专栏、B 站个人空间和搜索页支持，优先检测屏幕中的内容。"
+      },
+      "en": {
+        "title": "One place for platform badges",
+        "detail": "Added Zhihu Columns, Bilibili creator profiles and search. Visible content gets priority."
+      }
+    },
     {
       "kind": "release",
       "ref": "v0.18.0",

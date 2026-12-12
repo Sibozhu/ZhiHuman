@@ -50,6 +50,7 @@ const cachedReview = `<h1 id="cached-review">从列表打开的影评</h1>${revi
 const directReview = `<h1 id="direct-review">直接打开的长评</h1>${reviewBody(`<p>${"丙".repeat(1200)}</p><p>${"甲".repeat(6000)}</p>`)}
   <div style="height:1200px"></div>`;
 const docs = new Map([
+  ["/subject/6100204/", review("medium", null, preview, { extra: hiddenFull("甲".repeat(2400) + "乙".repeat(1200)) }) + comment("waiting", "乙".repeat(237))],
   [subject, work], [`${subject}comments`, comment("comments-page", "乙".repeat(220))],
   [`${subject}reviews`, listings], [`${subject}discussion`, work],
   [prioritySubject, priority], [scrollSubject, scroll], [longSubject, staged],
@@ -142,6 +143,14 @@ try {
   assert.equal(overlapped, "检测中…");
   console.log("Douban work pages score folded bodies in place, reuse the native expand request, and prefetch while the previous review is scored.");
 
+  await page.reload();
+  await waitForLabel(page, "first", "50% AI");
+  await waitForLabel(page, "second", "100% AI");
+  assert.equal(reads.length, 2, "revisiting a list reuses both anonymous bodies");
+  await page.$eval("#first", el => el.insertAdjacentHTML("beforeend", '<div class="review-content"><p>' + "甲".repeat(310) + '</p></div>'));
+  await waitForLabel(page, "first", "0% AI");
+  console.log("Douban prefers newly expanded text over a reused anonymous read.");
+
   const priorityPage = await newPage();
   await priorityPage.goto(origin + prioritySubject);
   await waitForLabel(priorityPage, "on-screen", "100% AI");
@@ -185,6 +194,11 @@ try {
   assert.ok(await longPage.evaluate(() => window.scrollY > 100));
   await waitForLabel(longPage, "direct-review", "17% AI");
   assert.equal(readPaths().filter((path) => path.includes("206") || path.includes("207")).length, 1);
+  await longPage.goto(origin + "/subject/6100204/");
+  await waitForLabel(longPage, "waiting", "100% AI");
+  assert.equal(await longPage.$eval("#medium .zh-douban-badge", el => el.dataset.state), "partial");
+  await waitForLabel(longPage, "medium", "33% AI");
+  console.log("A second visible comment gets a turn before a 3600-character review finishes.");
   await longPage.close();
   console.log("Douban completes long reviews, reuses the list score in the title, and keeps scoring an open review while the reader scrolls.");
 
@@ -197,7 +211,11 @@ try {
   await waitForLabel(reviewPage, "external", "展开后检测");
   assert.match(await reviewPage.$eval("#refused .zh-douban-badge", (el) => el.title), /已暂停读取/);
   assert.deepEqual(readPaths().slice(-3), ["/j/review/107/full", "/review/107/", "/j/review/103/full"]);
-  for (let i = 1; i < reads.length; i++) assert.ok(reads[i].at - reads[i - 1].at >= 2350, "one shared read gap across tabs");
+  for (let i = 1; i < reads.length; i++) {
+    // After three successes the shared gate may reduce the interval to 2 s. A 404 resets it.
+    const gap = i < 3 || readPaths()[i - 1] === "/j/review/107/full" ? 2500 : 2000;
+    assert.ok(reads[i].at - reads[i - 1].at >= gap - 150, `shared gap before read ${i + 1} must be at least ${gap} ms (150 ms scheduling tolerance)`);
+  }
   assert.equal(reads.every(({ headers }) => !headers.cookie && !headers.referer), true);
   assert.deepEqual(unexpected, []);
   console.log("Douban review reads use one rate gate across tabs and both endpoints. A 404 falls back to the detail page. A 429 pauses further reads.");

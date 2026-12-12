@@ -5,6 +5,7 @@
 
 ## 最近进展
 
+- **平台标记集中管理。** 新增知乎专栏、B 站个人空间和搜索页支持，优先检测屏幕中的内容。 [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0)
 - **豆瓣电影已适配。** 作品页和列表逐条标记，单篇影评标签上线。 [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0)
 - **B 站按语言选字幕。** 将字幕列表和单条字幕的读取拆成两步。 [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55)
 

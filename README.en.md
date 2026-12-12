@@ -35,8 +35,8 @@
 ## Supported platforms
 
 <table><tr>
-<td width="33%"><a href="docs/assets/zhihu-preview.webp"><img src="docs/assets/zhihu-preview.webp" width="280" alt="An example question page with a badge beside an answer"></a><br><strong>Zhihu</strong><br>See badges on individual answers in feeds and question pages. Turn on highlighting to see flagged sentences in expanded answers.<br><a href="#browse-zhihu-answers">Usage guide</a></td>
-<td width="33%"><a href="docs/assets/bilibili-preview.webp"><img src="docs/assets/bilibili-preview.webp" width="280" alt="Example subtitle scores shown on video covers in a test page"></a><br><strong>Bilibili</strong><br>Check Chinese video subtitles. In Chrome, you can also turn on cover badges.<br><a href="#bilibili-videos">Usage guide</a></td>
+<td width="33%"><a href="docs/assets/zhihu-preview.webp"><img src="docs/assets/zhihu-preview.webp" width="280" alt="An example question page with a badge beside an answer"></a><br><strong>Zhihu</strong><br>See answer badges and early scores for long posts. Authorize Zhihu Columns in Chrome to see article badges.<br><a href="#browse-zhihu-answers">Usage guide</a></td>
+<td width="33%"><a href="docs/assets/bilibili-preview.webp"><img src="docs/assets/bilibili-preview.webp" width="280" alt="Example subtitle scores shown on video covers in a test page"></a><br><strong>Bilibili</strong><br>Check Chinese subtitles. Chrome shows badges on the homepage, creator profiles and search results.<br><a href="#bilibili-videos">Usage guide</a></td>
 <td width="33%"><a href="docs/assets/douban-preview.webp"><img src="docs/assets/douban-preview.webp" width="280" alt="A film review test page shows an example score and a too-short label"></a><br><strong>Douban Film</strong><br>See badges on comments and reviews in film pages and lists, or beside a review title when you open it.<br><a href="#browse-douban-film-reviews">Usage guide</a></td>
 </tr></table>
 
@@ -46,6 +46,7 @@ Screenshots show the extension on demo pages with example scores. Select a scree
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | One place for platform badges | [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0) |
 | Released | Douban Film support shipped | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
 | Pull request | Pick Bilibili subtitles by language | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
 | Help wanted | Support public article pages | [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [Xiaohongshu](https://github.com/Sibozhu/ZhiHuman/issues/68) |
@@ -64,7 +65,7 @@ Every channel except the macOS desktop app runs the model in the browser. The fi
 
 1. In Chrome 121 or newer, open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio), select **Add to Chrome**, and confirm.
 2. A welcome page opens after installation: select **打开侧边栏并下载** (Open the side panel and download). You can also open **ZhiHuman** from the Chrome toolbar's extensions menu and select **下载模型** (Download model) in the side panel.
-3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. To highlight flagged sentences, turn on **在网页中高亮** (Highlight on the page) in the side panel. Then expand a scored answer (阅读全文) or click its badge. To score Zhihu only while the side panel is open, turn off **侧边栏关闭时也检测** (Also check with the side panel closed).
+3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. To highlight flagged sentences, turn on **在网页中高亮** (Highlight on the page) in the side panel. Then expand a scored answer (阅读全文) or click its badge. To score Zhihu only while the side panel is open, turn off **关闭侧边栏后继续检测** (Also check with the side panel closed).
 
 Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [Manual ZIP installation (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
@@ -131,12 +132,15 @@ For a PDF on your computer, click **打开 PDF** under the text box or drop the 
 
 Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the video's subtitles and scores them: a Chinese track the uploader provided if there is one, otherwise Bilibili's AI subtitles (automatic speech recognition). Chinese subtitles that Bilibili machine-translated from another language are not checked: machine-translated text is AI-written whoever spoke. For a video in several parts, the part being shown is checked. Click a flagged passage to take the video there.
 
+- **Chrome cover badges**. Open **自动标记** (Automatic badges) in the side panel, enable **哔哩哔哩** and grant access to the main site, creator spaces and search. If you enabled badges in an earlier version, use the extra permission button below the switch. Visible videos are checked in turn using the beginning of their subtitles. All tabs share one rate limit.
 - Only videos with subtitles can be checked. Bilibili gives subtitles to logged-in users only; when you are not logged in, the side panel asks you to log in first.
 - Bilibili's AI subtitles have no punctuation, so their results are given per passage (about 80 to 300 characters); punctuated uploaded subtitles are scored per sentence. Nothing is highlighted on the page.
 - Only the subtitle text is checked: a video read from an AI-written script is more likely to show AI signals; unscripted speech usually does not. Recognition errors in AI subtitles affect the result.
 - Select text on a video page (the description, for example) and check the page to score only that text.
 
 ## Browse Zhihu answers
+
+In Chrome, open **自动标记** (Automatic badges) and select **授权专栏文章页** under Zhihu to enable badges next to column titles. Long answers show a preview before the score for the analyzed portion arrives.
 
 The Chrome extension and Tampermonkey show a badge per Zhihu answer. The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
 
@@ -148,9 +152,9 @@ The percentage is the share of checked text covered by flagged sentences. Use th
 
 After preparing the model, open a Douban film, short-comment, or review list page. Comments on screen are checked first. Open a review to see its badge beside the title. If the review text matches, the detail page reuses the list result.
 
-Reviews longer than 6,000 characters get a preliminary score that updates once the full review has been checked. Text under 200 letters or digits is marked **字数不足** (Too short). Use **检测当前页面** (Check current page) in the sidebar for book reviews, music reviews, and public group posts.
+Reviews over 6,000 characters (2,400 when another visible review is waiting) get a preliminary score that updates once the full review has been checked. Text under 200 letters or digits is marked **字数不足** (Too short). Use **检测当前页面** (Check current page) in the sidebar for book reviews, music reviews, and public group posts.
 
-The sidebar settings let you turn off **豆瓣电影评论旁的检测标记** (Douban film review badges) and see how long detection took under **检测速度** (Detection speed). When updating to v0.18.0, Chrome may prompt you to allow access to `movie.douban.com`.
+The sidebar settings let you turn off **自动标记 → 豆瓣电影** (Douban film review badges) and see how long detection took under **检测速度** (Detection speed). When updating to v0.18.0, Chrome may prompt you to allow access to `movie.douban.com`.
 
 ## Allowlist and false positives
 

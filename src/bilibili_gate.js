@@ -13,8 +13,12 @@
 // The same when the record cannot be written (`save` returns false): what cannot be remembered is not handed out
 // again at every start. While running, time is counted on `mono`, a clock that the system's clock being set does not
 // move; the wall clock (`now`) only dates what is saved, for the time the host was not running.
-export function makeGate({ gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now(), mono = now } = {}) {
+export function makeGate({ accelerate = () => false, gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now(), mono = now } = {}) {
   const ports = new Set(), waiters = [];
+  // The production host opts in. Keep burst size and refusal backoff. Never award faster
+  // refill while the host is asleep, storage is failing or the site is cautious.
+  let successes = 0;
+  const pace = () => successes >= 3 && !frail && now() >= cautious && accelerate() ? 0.8 : 1;
   let holder = null, lastStart = -Infinity, before = -Infinity, timer = null;
   const rec = load();
   // Nothing remembered: one read to begin with, the allowance fills from there.
@@ -28,14 +32,18 @@ export function makeGate({ gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs
   const pause = () => (now() < until ? { until, why, kind } : null);
   const room = () => (frail || now() < cautious ? 1 : Math.max(1, burst));
   const persist = () => { frail = save({ until, why, kind, next, tokens, at, cautious }) === false; if (frail) tokens = Math.min(tokens, 1); };
-  function refill() { const m = mono(); tokens = Math.max(0, Math.min(room(), tokens + Math.max(0, m - atMono) / gapMs)); atMono = m; at = now(); }
+  function refill() { const m = mono(); tokens = Math.max(0, Math.min(room(), tokens + Math.max(0, m - atMono) / (gapMs * pace()))); atMono = m; at = now(); }
   // What filled up while the host was not running, by the wall clock, once. Then the record is written, which tells whether it can be.
   tokens = Math.max(0, Math.min(room(), tokens + Math.max(0, now() - at) / gapMs)); at = now();
   persist();
   if (frail) tokens = 0; // nothing can be remembered: each start waits a gap before its first read
 
-  function release(used) {
+  function release(used, success = false) {
     if (!holder) return;
+    if (used) {
+      refill();
+      successes = success && now() >= cautious && !frail ? Math.min(successes + 1, 3) : 0;
+    }
     clearTimeout(holder.timer); holder = null;
     if (!used) { lastStart = before; refill(); tokens = Math.min(room(), tokens + 1); persist(); } // a slot handed back unused costs nothing
     grant();
@@ -46,7 +54,7 @@ export function makeGate({ gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs
     const p = pause();
     if (p) { for (const w of waiters.splice(0)) tell(w.port, { type: "gate", id: w.id, paused: p }); return; }
     refill();
-    const wait = Math.max(lastStart + Math.min(burstGapMs, gapMs) - mono(), tokens >= 1 ? 0 : Math.ceil((1 - tokens) * gapMs));
+    const wait = Math.max(lastStart + Math.min(burstGapMs, gapMs) * pace() - mono(), tokens >= 1 ? 0 : Math.ceil((1 - tokens) * gapMs * pace()));
     if (wait > 0) { timer = setTimeout(grant, wait); return; }
     const w = waiters.shift();
     // A page that never reports back (closed mid-read, crashed) gives the slot up after a while.
@@ -75,7 +83,7 @@ export function makeGate({ gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs
           persist();
           for (const p of ports) tell(p, { type: "gate-paused", until, why, kind });
         } else if (!m.unused && next !== pauseMs) { next = pauseMs; persist(); }
-        release(!m.unused);
+        release(!m.unused, !m.refused && m.success === true);
         return true;
       }
       if (m?.type === "gate-resume") {

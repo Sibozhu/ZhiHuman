@@ -48,6 +48,11 @@ const isExpanded = (card) => !card.querySelector(".RichContent.is-collapsed, .Co
 
 // Ask the page helper for the full content, with the rendered answer or excerpt as a fallback.
 function readCard(card, max = MAX_CHARS) {
+  if (card.matches(".Post-Main, .Post-content")) {
+    const body = card.querySelector(".Post-RichText");
+    if (!body?.textContent.trim()) return null;
+    return { ...clip(paragraphsOf(body.innerHTML), max), scope: "full", via: "dom" };
+  }
   let found = null;
   const on = (ev) => { try { found = JSON.parse(ev.detail); } catch { found = null; } };
   card.addEventListener("zhai:got", on, { once: true });
@@ -77,7 +82,8 @@ const BADGE = "zhai-badge";
 const ANSWER_BADGE_ROW = "zhai-answer-badge-row";
 
 function badgeHost(card) {
-  if (questionRoute(location.pathname) && card.matches(ANSWER_CARDS)) {
+  if (card.matches(".Post-Main, .Post-content")) return card.querySelector(".Post-Title");
+  if ((questionRoute(location.pathname) && card.matches(ANSWER_CARDS)) || !card.querySelector(".ContentItem-title")) {
     let row = card.querySelector(`:scope > .${ANSWER_BADGE_ROW}`);
     if (!row) {
       row = document.createElement("div");
@@ -94,7 +100,13 @@ function badgeHost(card) {
 
 function pageCards() {
   if (questionRoute(location.pathname)) return document.querySelectorAll(ANSWER_CARDS);
-  return [...document.querySelectorAll(FEED_CARDS)].filter((card) => card.querySelector(".ContentItem-title"));
+  if (location.hostname === "zhuanlan.zhihu.com") {
+    const post = document.querySelector(".Post-RichText")?.closest(".Post-Main, .Post-content");
+    const host = post?.querySelector(".Post-Title") ? post : post?.closest(".Post-Main");
+    return host?.querySelector(".Post-Title") ? [host] : [];
+  }
+  return [...document.querySelectorAll(FEED_CARDS)].filter(card =>
+    !card.parentElement.closest(FEED_CARDS) && card.querySelector('.ContentItem-title, .RichContent-inner, [itemprop="text"], .RichText.ztext'));
 }
 
 function badgeOf(card) {
@@ -112,7 +124,7 @@ function badgeOf(card) {
   }
   if (b.parentElement !== host) {
     const previous = b.parentElement;
-    host.prepend(b);
+    if (host.matches(".Post-Title")) host.append(b); else host.prepend(b);
     if (previous?.classList.contains(ANSWER_BADGE_ROW)) previous.remove();
   }
   return b;
@@ -131,7 +143,10 @@ function paint(card, st) {
   const shown = pressed && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
   b.dataset.hlShown = shown;
   let pctWeak = 0, pctStrong = 0, label = "", tip = "";
-  if (st.state === "done") {
+  if (st.state === "running" && st.partial) {
+    label = `预览 ${st.partial.pct}% AI`;
+    tip = "仅根据开头片段估算，正在检测其余文字。";
+  } else if (st.state === "done") {
     const r = st.result;
     pctStrong = (100 * r.strongChars) / Math.max(1, r.chars); pctWeak = (100 * (r.weakChars + r.strongChars)) / Math.max(1, r.chars);
     label = `${r.pct}% AI`;
@@ -201,7 +216,7 @@ function connect(openPort) {
       repaintIdle();
       reportSoon();
     }
-    else if (m.type === "hold") { const st = states.get(m.key); if (st && (st.state === "queued" || st.state === "running")) { dropMarks(m.key); setState(m.key, { ...st, state: "idle", hl: null, pending: null }); if (!waiting.includes(m.key)) waiting.push(m.key); } }
+    else if (m.type === "hold") { const st = states.get(m.key); if (st && (st.state === "queued" || st.state === "running")) { dropMarks(m.key); setState(m.key, { ...st, partial: null, state: "idle", hl: null, pending: null }); if (!waiting.includes(m.key)) waiting.push(m.key); } }
     else if (m.type === "detail") {
       // The sentences the reader asked for, scored over more of the text than the badge first covered.
       const st = states.get(m.key); if (!st) return;
@@ -215,11 +230,24 @@ function connect(openPort) {
       const st = states.get(m.key);
       if (st) { setState(m.key, { ...st, ...(m.mode === "verified" ? { state: "verified" } : {}), allow: { mode: m.mode, text: m.text, link: m.link } }); if (m.mode === "verified") pump(); }
     }
+    else if (m.type === "partial-final") {
+      const st = states.get(m.key);
+      if (st?.partial) setState(m.key, { ...st, state: "error", tip: "后续检测中断，未获得完整结果" });
+      pump();
+    }
     else if (m.type === "result") {
       const st = states.get(m.key);
-      if (st) {
-        setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result });
-        highlightExpanded(m.key, states.get(m.key));
+      if (st && m.partial) {
+        setState(m.key, { ...st, state: "running", partial: m.result, sentAt: Date.now() });
+      } else if (st) {
+        setState(m.key, { ...st, partial: null, state: "done", level: m.result.level, result: m.result });
+        // Expansion may have happened while an excerpt was still in flight.
+        const opened = st.scope === "excerpt" && [...(cards.get(m.key) ?? [])].find(card => card.isConnected && isExpanded(card));
+        if (opened) {
+          states.delete(m.key);
+          prepare(opened);
+          if (st.want) onExpanded(opened);
+        } else highlightExpanded(m.key, states.get(m.key));
       }
       pump();
     }
@@ -236,38 +264,49 @@ function repaintIdle() {
 }
 // A request the panel never answered (it was reloaded, or the message was lost) must not block the two slots for ever.
 const ANSWER_MS = 120000;
-setInterval(() => {
+const retryTimer = setInterval(() => {
   let freed = false; const now = Date.now();
   for (const [key, st] of states) if ((st.state === "queued" || st.state === "running") && now - (st.sentAt ?? now) > ANSWER_MS) {
-    setState(key, { ...st, state: "idle" }); if (!waiting.includes(key)) waiting.push(key); freed = true;
+    setState(key, { ...st, partial: null, state: "idle" }); if (!waiting.includes(key)) waiting.push(key); freed = true;
   }
   if (freed || waiting.length) pump();
 }, 5000);
 
 // Unfinished items go back to idle (panel closed or feature switched off); finished ones keep their result.
 function idleAll() {
-  for (const [key, st] of states) if (st.state === "queued" || st.state === "running") { setState(key, { ...st, state: "idle" }); if (!waiting.includes(key)) waiting.push(key); }
+  for (const [key, st] of states) if (st.state === "queued" || st.state === "running") { setState(key, { ...st, partial: null, state: "idle" }); if (!waiting.includes(key)) waiting.push(key); }
 }
 
-// At most two texts are with the panel at a time; the next one is whichever waiting card is closest to the
-// middle of the viewport, so fast scrolling does not leave the visible cards behind a long backlog.
+// Keep at most two first results outstanding and bound the backlog of previews.
 const MAX_OUT = 2;
 function distance(key) {
-  let best = Infinity; const mid = innerHeight / 2;
-  for (const el of cards.get(key) ?? []) { if (!el.isConnected) continue; const r = el.getBoundingClientRect(); best = Math.min(best, Math.abs((r.top + Math.min(r.bottom, r.top + 200)) / 2 - mid)); }
+  let best = Infinity;
+  for (const el of cards.get(key) ?? []) {
+    if (!el.isConnected) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.height || !r.width || r.bottom < -600 || r.top > innerHeight + 1200) continue;
+    // Visible cards first, in reading order. Prefetch the closest off-screen ones next.
+    best = Math.min(best, r.bottom < 0 ? innerHeight - r.bottom : Math.max(0, r.top));
+  }
   return best;
 }
 function pump() {
   if (!port) { if (waiting.length) tryConnect(); return; }
-  if (!enabled) return;
-  let out = 0; for (const st of states.values()) if (st.state === "queued" || st.state === "running") out++;
+  if (!enabled || document.hidden) return;
+  let out = 0, previews = 0;
+  for (const st of states.values()) {
+    if (st.state === "running" && st.partial) previews++;
+    else if (st.state === "queued" || st.state === "running") out++;
+  }
+  if (previews >= 4) return;
   while (out < MAX_OUT && waiting.length) {
-    let bi = 0, bd = Infinity;
-    for (let i = 0; i < waiting.length; i++) { const d = distance(waiting[i]); if (d <= bd) { bd = d; bi = i; } }
+    let bi = -1, bd = Infinity;
+    for (let i = 0; i < waiting.length; i++) { const d = distance(waiting[i]); if (d < bd) { bd = d; bi = i; } }
+    if (bi < 0) break;
     const key = waiting.splice(bi, 1)[0], st = states.get(key);
     if (!st || st.state !== "idle") continue;
     setState(key, { ...st, state: "queued", sentAt: Date.now() });
-    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta }); out++; } catch { setState(key, { ...st, state: "idle" }); waiting.push(key); return; }
+    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta }); out++; } catch { setState(key, { ...st, partial: null, state: "idle" }); waiting.push(key); return; }
   }
 }
 
@@ -284,7 +323,7 @@ function prepare(card) {
     return;
   }
   setState(key, { ...base, state: "idle" });
-  waiting.push(key); pump();
+  waiting.push(key); queueMicrotask(pump);
 }
 
 // Read a card's text only when it comes near the viewport.
@@ -294,9 +333,10 @@ const near = new IntersectionObserver((entries) => {
 
 const wasCollapsed = new Map(); // item key -> whether its card was collapsed at the last scan (the page may swap the element)
 function adopt(card) {
-  const host = badgeHost(card);
   const key = keyOf(card);
   if (!key) return;
+  const host = badgeHost(card);
+  if (!host) return;
   // Membership is checked in the map itself, not by the attribute: the page can detach a card while it
   // re-renders (expanding does) and put the same element back, attribute and all, after a scan dropped it.
   let changed = card.dataset.zhaiKey !== key;
@@ -320,7 +360,25 @@ let scanTimer = null;
 function scan() {
   scanTimer = null;
   for (const card of pageCards()) adopt(card);
-  for (const [key, set] of cards) { for (const el of set) if (!el.isConnected) set.delete(el); if (!set.size) cards.delete(key); }
+  for (const [key, set] of cards) {
+    for (const el of set) if (!el.isConnected) { near.unobserve(el); set.delete(el); }
+    if (!set.size) {
+      cards.delete(key);
+      const st = states.get(key);
+      if (st && (st.state === "queued" || st.state === "running") && !st.pending) {
+        try { port?.postMessage({ type: "score-withdraw", key }); } catch { /* port closed */ }
+        states.delete(key);
+      }
+      const i = waiting.indexOf(key);
+      if (i >= 0) { waiting.splice(i, 1); states.delete(key); }
+    }
+  }
+  if (states.size > 256) for (const [key, st] of states) {
+    if (!cards.has(key) && !["queued", "running"].includes(st.state)) {
+      dropMarks(key); states.delete(key); wasCollapsed.delete(key);
+    }
+    if (states.size <= 192) break;
+  }
   // The page re-renders cards and the reader expands them: keep requested highlights on the current text.
   for (const [key, st] of states) if (st.hl && st.flagged && st.state === "done") applyMarks(key);
   reportSoon();
@@ -357,7 +415,7 @@ function setHighlightsVisible(visible) {
 function applyMarks(key) {
   const st = states.get(key), before = marks.get(key);
   if (!highlightsVisible || !st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
-  const roots = [...(cards.get(key) ?? [])].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
+  const roots = [...(cards.get(key) ?? [])].filter((card) => card.isConnected).map((card) => card.querySelector(".Post-RichText, .RichContent") ?? card);
   const indexes = roots.map((root) => textIndex(root)), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
   // Nothing to redo while the same text nodes are still in place. Comparing the text alone is not enough:
   // React mounts the expanded body more than once, with the same text in new nodes, and a live Range whose
@@ -454,7 +512,7 @@ function badgeEvent(e) {
     return;
   }
   if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
-  const card = b.closest(".ContentItem");
+  const card = b.closest("[data-zhai-key]");
   if (!card) return;
   e.preventDefault(); e.stopPropagation(); // the badge sits inside the title link's heading
   onBadge(card);
@@ -468,16 +526,41 @@ function tryConnect(force = false) {
   lastTry = Date.now();
   if (!hooks.wake) { connect(openPortFn); return; }
   waking = true;
-  Promise.resolve().then(() => hooks.wake()).catch(() => {}).then(() => { waking = false; connect(openPortFn); });
+  Promise.resolve().then(() => hooks.wake()).catch(() => {}).then(() => { waking = false; if (openPortFn) connect(openPortFn); });
 }
 
 // hooks.wake(): make sure the model's host exists before connecting. hooks.openPanel(): show the panel.
 export function startZhihuFeed(openPort, options = {}) {
   openPortFn = openPort; hooks = options;
-  new MutationObserver(() => { if (scanTimer == null) scanTimer = setTimeout(scan, 300); }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+  const observer = new MutationObserver(records => {
+    if (scanTimer != null) return;
+    const own = ".zhai-badge, .zhai-answer-badge-row";
+    if (records.some(r => !(r.target.parentElement?.closest(own) || r.target.closest?.(own)) &&
+        (r.type === "characterData" || r.removedNodes.length || [...r.addedNodes].some(n => !n.matches?.(own)))))
+      scanTimer = setTimeout(scan, 80);
+  });
+  observer.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+  let frame = null;
+  const resume = () => {
+    if (waiting.length && frame == null) frame = requestAnimationFrame(() => { frame = null; pump(); });
+  };
+  document.addEventListener("visibilitychange", resume);
+  document.addEventListener("scroll", resume, { passive: true });
   document.addEventListener("click", badgeEvent, true);
   document.addEventListener("keydown", badgeEvent, true);
   const reconnect = () => tryConnect(true);
+  reconnect.stop = () => {
+    clearInterval(retryTimer); observer.disconnect(); near.disconnect(); clearTimeout(scanTimer); clearTimeout(reportTimer);
+    if (frame != null) cancelAnimationFrame(frame);
+    document.removeEventListener("visibilitychange", resume);
+    document.removeEventListener("scroll", resume);
+    document.removeEventListener("click", badgeEvent, true);
+    document.removeEventListener("keydown", badgeEvent, true);
+    openPortFn = null; enabled = false;
+    const old = port; port = null; old?.disconnect();
+    for (const key of marks.keys()) dropMarks(key);
+    document.querySelectorAll(".zhai-badge, .zhai-answer-badge-row").forEach(el => el.remove());
+  };
   scan(); reconnect();
   return reconnect;
 }

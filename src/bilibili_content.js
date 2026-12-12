@@ -1,4 +1,4 @@
-// The content script on www.bilibili.com. It is not in the manifest: the side panel registers it when the reader
+// The content script on supported Bilibili sites. It is not in the manifest: the side panel registers it when the reader
 // turns the cover badges on and grants access to the site, and takes it away again when they are turned off.
 import { startBilibiliFeed } from "./bilibili_feed.js";
 import { ext } from "./ext.js";
