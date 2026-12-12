@@ -176,7 +176,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       else enqueue(bvid);
     } else if (m.type === "unknown") enqueue(bvid);
     else if (m.type === "hold") { hold(bvid); finish(); }
-    else if (m.type === "running") { if (videos.get(bvid)?.state === "scoring") set(bvid, "running", "检测中", "正在检测字幕…"); }
+    else if (m.type === "running") { if (videos.get(bvid)?.state === "scoring") set(bvid, "running", "…", "正在检测字幕…"); }
     else if (m.type === "allow" && m.mode === "verified") finish();
     else if (m.type === "partial-final") settlePartial(bvid);
     // Asked what is known about a video whose first stretch has been scored (its card was redrawn meanwhile).
@@ -194,7 +194,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (paused()) { showPause(); return; }
     // A cache miss is not permission to fetch a cover we are still scrolling past.
     if (!inView(v) || !visible()) { v.state = "idle"; return; }
-    set(bvid, "queued", "排队", "排队读取字幕。为了不打扰 B站,每几秒只读取一个视频。");
+    set(bvid, "queued", "…", "排队读取字幕。为了不打扰 B站,每几秒只读取一个视频。");
     v.queuedAt = performance.now();
     queue.push(bvid); pump();
   }
@@ -228,7 +228,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   const keep = (bvid, clip, url) => { kept.delete(bvid); kept.set(bvid, { clip, url }); if (kept.size > 8) kept.delete(kept.keys().next().value); };
   // Hands a video that has been read to the model's queue. False: the pump stops here.
   async function hand(bvid, v, clip, url, timing = null) {
-    set(bvid, "scoring", "检测中", "字幕已读取,等待模型检测…");
+    set(bvid, "scoring", "…", "字幕已读取,等待模型检测…");
     while (pending.length >= Math.max(1, L.AHEAD) && !stopped) await pending[0];
     if (stopped) return false;
     if (halted) { halted = false; keep(bvid, clip, url); hold(bvid); return false; }
@@ -283,7 +283,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
           if (halted) { halted = false; break; }
           continue;
         }
-        set(bvid, "reading", "读取中", "正在读取这个视频的字幕…");
+        set(bvid, "reading", "…", "正在读取这个视频的字幕…");
         readCount++;
         const url = `https://www.bilibili.com/video/${bvid}/`;
         const r = await read(url, undefined, shared);
@@ -326,6 +326,8 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (batch.size) peek(batch);
   }, { threshold: 0.6 });
 
+  // Other installs share this DOM. A live badge answers the probe, a cloned or orphaned node cannot.
+  const probe = "zhb-badge-live";
   const mine = (b) => videos.get(b.dataset.bvid)?.badges.has(b) === true;
   function attach(host, bvid, kind) {
     // Adding a child before Vue adopts the server HTML can make Bilibili replace the whole player page.
@@ -333,6 +335,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     const b = doc.createElement("span");
     b.className = BADGE; b.dataset.bvid = bvid; b.dataset.kind = kind; b.dataset.seen = "0";
     b.setAttribute("role", "status");
+    b.addEventListener(probe, ev => { if (!stopped && mine(b)) ev.preventDefault(); });
     b.addEventListener("click", (ev) => {
       // Only a badge that offers something on a click takes it; otherwise the click is the cover's.
       const v = videos.get(bvid);
@@ -377,28 +380,37 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     return found;
   }
 
-  function scan() {
+  function scan(removed) {
     if (stopped) return;
     const targets = covers();
     // Badges that are no longer right: left by an earlier copy of this script, or on a link that now leads elsewhere.
     for (const b of doc.querySelectorAll(`.${BADGE}`)) {
-      if (!mine(b) || b.closest(NO_BADGES)) { detach(b); continue; }
+      if (!mine(b)) {
+        if (b.dispatchEvent(new Event(probe, { cancelable: true }))) detach(b);
+        continue;
+      }
+      if (b.closest(NO_BADGES)) { detach(b); continue; }
       if (b.dataset.kind === "cover" && targets.get(b.parentElement) !== b.dataset.bvid) detach(b);
     }
     for (const [host, bvid] of targets) {
-      if (!host.querySelector(`:scope > .${BADGE}`)) attach(host, bvid, "cover");
+      if (host.querySelector(`:scope > .${BADGE}`)) continue;
+      // A preview can replace all children. Keep the original badge and dwell timer
+      // only when this cover still points to the same video.
+      const prior = removed?.get(host);
+      if (prior?.dataset.bvid === bvid) host.append(prior);
+      else attach(host, bvid, "cover");
     }
     // The video being watched, including watch-later and playlist URLs.
     const here = doc.location.hostname === "www.bilibili.com" && bilibiliVideo(doc.location.href)?.bvid;
     const title = here ? doc.querySelector("h1.video-title, .video-info-title h1, #viewbox_report h1") : null;
     const old = doc.querySelector(`.${BADGE}[data-kind="title"]`);
-    if (old && (old.dataset.bvid !== here || !title || old.previousElementSibling !== title)) detach(old);
+    if (old && mine(old) && (old.dataset.bvid !== here || !title || old.previousElementSibling !== title)) detach(old);
     if (title && !doc.querySelector(`.${BADGE}[data-kind="title"]`)) attach(title, here, "title");
     // A cover that is in view and still unasked (the host was not reachable the first time).
     if (enabled && !paused()) for (const [bvid, v] of videos) if (v.state === "idle") consider(bvid);
     // Badges whose card left the page.
     for (const [bvid, v] of videos) {
-      for (const b of v.badges) if (!b.isConnected) v.badges.delete(b);
+      for (const b of v.badges) if (!b.isConnected) detach(b);
       if (!v.badges.size && !["reading", "scoring", "running"].includes(v.state)) { videos.delete(bvid); const i = queue.indexOf(bvid); if (i >= 0) queue.splice(i, 1); }
     }
   }
@@ -408,7 +420,20 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   // Our own writes to the badges are not news.
   const ours = (n) => (n?.nodeType === 1 ? n.classList.contains(BADGE) : n?.parentElement?.classList.contains(BADGE) === true);
   const news = (m) => !ours(m.target) && (m.type === "attributes" || ![...m.addedNodes, ...m.removedNodes].every(ours));
-  const mutations = new MutationObserver((list) => { if (list.some(news)) soon(); });
+  const mutations = new MutationObserver((list) => {
+    let changedLink = false, removed;
+    for (const m of list) {
+      const host = m.target;
+      if (m.attributeName === "href" && host.closest(".zhb-host, .upload-video-card")) changedLink = true;
+      if (!m.removedNodes.length || !host.classList?.contains("zhb-host") || !host.isConnected) continue;
+      for (const b of m.removedNodes) {
+        if (b.nodeType === 1 && !b.isConnected && mine(b)) (removed ??= new Map()).set(host, b);
+      }
+    }
+    // Repair before paint. Unrelated page changes still use the throttled scan.
+    if (changedLink || removed) scan(removed);
+    else if (list.some(news)) soon();
+  });
   mutations.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["href", "data-server-rendered"] });
   const interval = setInterval(scan, 3000); // the address can change without the page changing (the next part of a video)
   // A tab in the background reads nothing: what was queued goes back, and is looked at again when the tab returns.
@@ -426,7 +451,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       for (const [, done] of waiting) done({ type: "hold" });
       for (const [, done] of slots) done({});
       waiting.clear(); slots.clear();
-      for (const b of doc.querySelectorAll(`.${BADGE}`)) { b.parentElement?.classList.remove("zhb-host"); b.remove(); }
+      for (const v of videos.values()) for (const b of v.badges) detach(b);
       videos.clear(); queue.length = 0;
       const p = port; port = null; try { p?.disconnect(); } catch { /* gone */ }
     },

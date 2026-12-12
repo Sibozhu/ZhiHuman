@@ -9,9 +9,7 @@
 }
 .zhb-host > .zhb-badge { position: absolute; left: 6px; top: 6px; z-index: 5; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
 .zhb-badge[data-kind="title"] { margin: 4px 0 0; vertical-align: middle; }
-.zhb-badge[data-state="idle"], .zhb-badge[data-state="queued"], .zhb-badge[data-state="hold"], .zhb-badge[data-state="skip"] { opacity: .75; }
-.zhb-badge[data-state="idle"] { opacity: .5; }
-.zhb-badge[data-state="reading"], .zhb-badge[data-state="scoring"], .zhb-badge[data-state="running"] { --zhb-fg: #1d4f9c; }
+.zhb-badge[data-state="hold"], .zhb-badge[data-state="skip"] { opacity: .75; }
 .zhb-badge[data-state="paused"], .zhb-badge[data-state="error"] { --zhb-fg: #8a5200; --zhb-bg: #fff6e2; --zhb-bd: #ecc98a; cursor: pointer; }
 .zhb-badge[data-state="partial"] { opacity: .8; border-style: dashed; }
 .zhb-badge[data-level="ai"] { --zhb-fg: #b3261e; --zhb-bg: #fdeceb; --zhb-bd: #e9a59f; }
