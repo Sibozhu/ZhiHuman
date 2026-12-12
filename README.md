@@ -1,51 +1,59 @@
-<div align="center">
-  <img src="static/icons/icon128.png" width="76" height="76" alt="人乎图标">
-  <h1>人乎</h1>
-  <p><strong>在本机查看文字的 AI 写作信号。</strong></p>
-</div>
+![人乎 · ZhiHuman · 在原页面查看 AI 写作信号。](site/hero/readme-zh.svg)
 
-<p align="center">
-  <strong>核心贡献者</strong>（按 GitHub 用户名的字母顺序排列）<br>
-  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
-</p>
-
-<p align="center">
-  <a href="https://sibozhu.github.io/ZhiHuman/">项目网站</a> ·
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本记录</a> ·
-  <a href="ROADMAP.md">路线图</a> ·
-  <a href="README.en.md">English</a>
-</p>
-
-<p align="center">
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><strong>从 Chrome 商店安装</strong></a> ·
+<p>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/badge/从_Chrome_商店安装-254de4?style=for-the-badge" alt="从 Chrome 商店安装"></a> ·
   <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install">手动安装 ZIP</a>
   <br>
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Chrome 应用商店当前版本"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT"></a>
 </p>
 
-<p align="center">
+<p>
   <a href="#firefox">Firefox 安装</a> ·
   <a href="#油猴">油猴安装</a> ·
   <a href="#dsh-web">DSH Web 安装</a> ·
   <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS 安装</a>
 </p>
 
+<p>
+  <a href="https://sibozhu.github.io/ZhiHuman/">项目网站</a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本记录</a> ·
+  <a href="#平台与语种进展">认领任务</a> ·
+  <a href="ROADMAP.md">路线图</a> ·
+  <a href="README.en.md">English</a>
+</p>
+
+<p>
+  <strong>核心贡献者</strong>（按 GitHub 用户名的字母顺序排列）<br>
+  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
+</p>
+
+**首次下载约 653 MB · 200 字起 · 本机推理**
+
+三个静态圆点表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。
+
 <!-- roadmap:begin -->
 ## 已适配的平台
 
-<table><tr>
-<td width="33%"><a href="docs/assets/zhihu-preview.webp"><img src="docs/assets/zhihu-preview.webp" width="280" alt="示例问题页的回答旁显示检测标签"></a><br><strong>知乎</strong><br>回答逐条标记，长文先出预览。Chrome 授权后支持专栏文章页。<br><a href="#在知乎使用">使用说明</a></td>
-<td width="33%"><a href="docs/assets/bilibili-preview.webp"><img src="docs/assets/bilibili-preview.webp" width="280" alt="B 站测试页面的视频封面上显示示例字幕分数"></a><br><strong>B 站</strong><br>检测中文字幕。Chrome 支持首页、个人空间和搜索页等视频封面。<br><a href="#在-b站视频上使用">使用说明</a></td>
-<td width="33%"><a href="docs/assets/douban-preview.webp"><img src="docs/assets/douban-preview.webp" width="280" alt="豆瓣电影测试页面的长评旁显示示例分数，短评显示字数不足"></a><br><strong>豆瓣电影</strong><br>作品页、短评页和影评列表逐条标记，单篇影评的标题旁也有标签。<br><a href="#在豆瓣使用">使用说明</a></td>
-</tr></table>
+下图为界面重绘，内容与分数均为示例。点击图片可放大。
 
-截图来自扩展的演示页面，分数为示例。点击图片可查看原图。
+**知乎**　回答逐条标记，长文先出预览。Chrome 授权后支持专栏文章页。 [使用说明](#在知乎使用)
+
+[![知乎问题页的分数在关注按钮下方](docs/assets/zhihu-preview.webp)](docs/assets/zhihu-preview.webp)
+
+**B 站**　检测中文字幕。Chrome 支持首页、个人空间和搜索页等视频封面。 [使用说明](#在-b站视频上使用)
+
+[![封面左上角显示字幕分数或处理中的圆点](docs/assets/bilibili-preview.webp)](docs/assets/bilibili-preview.webp)
+
+**豆瓣电影**　作品页、短评页和影评列表逐条标记，单篇影评的标题旁也有标签。 [使用说明](#在豆瓣使用)
+
+[![豆瓣影评标题旁显示分数，短评显示字数不足](docs/assets/douban-preview.webp)](docs/assets/douban-preview.webp)
 
 ## 平台与语种进展
 
 | 状态 | 条目 | 进展 |
 | --- | --- | --- |
+| 已发布 | 三站标签稳定性改进 | [v0.19.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.1) |
 | 已发布 | 平台标记集中管理 | [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0) |
 | 已发布 | 豆瓣电影已适配 | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
 | 已提 PR | B 站按语言选字幕 | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
@@ -100,25 +108,9 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 
 [DSH Web 完整指南与安装包](https://sibozhu.github.io/ZhiHuman/install/dsh/)
 
-> **英文检测暂时关闭。** 当前模型在英文上误报偏高（大语言模型出现之前的英文论文也会被大面积标记），所以主要不是中文的文字目前不检测，改进后会重新开放。下面两节里的 OpenReview 和 arXiv 例子多为英文，现在会提示「英文检测暂时关闭」；中文的讨论页和 PDF 照常检测。
-
 ### macOS 桌面版
 
-菜单栏里的小组件，用来检测浏览器以外的文字：微信、备忘录、Word、PDF 阅读器里选中的内容，或者屏幕上不能复制的文字。用的是同一个模型，检测全部在这台 Mac 上完成，文字不会上传；英文检测同样暂时关闭。
-
-[下载安装包（Apple 芯片 / Intel）](https://sibozhu.github.io/ZhiHuman/install/macos/#download)。打开 `.dmg`，把**人乎**拖进**应用程序**。
-
-| 需要什么 | 说明 |
-| --- | --- |
-| 系统 | 需要 macOS 13 或更新版本，Apple 芯片和 Intel 的 Mac 都可以 |
-| 下载与空间 | 模型约 653 MB，下载后在本机转换，期间需要约 1.3 GB 可用空间。装过浏览器扩展并下载过模型的话直接用那一份，不再下载 |
-| 两项权限，都可以不开 | **辅助功能**：直接读取其他应用里选中的文字，不开时快捷键改为检测剪贴板。**屏幕录制**（新版系统里叫「录屏与系统录音」）：框选屏幕上的文字。粘贴文字或拖入 .txt / .md 文件不需要权限 |
-| 第一次打开要放行一次 | 桌面版没有付费的 Apple 开发者签名，也没有经过 Apple 公证，macOS 第一次会拦下。在**系统设置 → 隐私与安全性**里点**仍要打开**即可，步骤见下面的指南。源码是公开的 |
-
-- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>：检测选中的文字，结果弹在鼠标旁边。
-- <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd>：框选屏幕上的一块区域，在本机识别出文字再检测。
-
-[macOS 完整指南（安装、放行、授权、更新和卸载）](https://sibozhu.github.io/ZhiHuman/install/macos/) · [desktop/README.md](desktop/README.md)
+下载 DMG，将「人乎」拖入「应用程序」。支持 macOS 13 及以上版本，可检测选区、截图和粘贴的文字。首次打开请阅读[安装及权限说明](https://sibozhu.github.io/ZhiHuman/install/macos/)。
 
 ## 在讨论页使用
 
@@ -145,8 +137,6 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 ## 在知乎使用
 
 Chrome 中点侧边栏的**自动标记**，即可管理三个平台。知乎专栏需要单独授权，点知乎下的**授权专栏文章页**后，文章标题旁也会显示标记。分块检测时先显示初步分数，随后更新为本次检测范围的分数。
-
-新版自动标记中，「…」表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。
 
 Chrome 扩展和油猴都按回答逐条标记。首页和搜索结果的标签位于标题右侧，窄卡片会自动换行。问题页的标签在各回答的作者区下方靠右显示。继续滚动时，新加载的回答会逐条进入检测队列。
 
@@ -178,7 +168,7 @@ Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十�
 
 - 检测文字和结果留在浏览器。Chrome 扩展优先使用 WebGPU，可用时通过 GPU 运行，其他情况下使用 WASM 在 CPU 上运行。
 - 检测 PDF 时，扩展向 PDF 所在的网站再请求一次这个文件（和浏览器打开它时的请求相同），在侧边栏里解析，不发往别处。
-- 检测 B站视频时，扩展在视频页面里向 B站请求这个视频的信息和字幕（和播放器打开字幕时的请求相同，带着你在 B站的登录），字幕只在侧边栏里检测，不发往别处。
+- 检测 B站视频时，扩展在视频页面里向 B站请求这个视频的信息和字幕（和播放器打开字幕时的请求相同，带着你在 B站的登录），字幕在本机检测，开启封面标记后也可在后台检测。
 - 模型下载可在 Hugging Face 和魔搭之间选择并续传。浏览器对下载文件做 SHA-256 校验。可从侧边栏底部删除模型。
 - 扩展自带白名单，并每天最多下载一次最新名单。匹配在本机完成。点击预填的白名单申请会把检测页的网址和标题传给 GitHub。
 - 点击图标会授权扩展读取当前页面。知乎和豆瓣电影的标记分别使用 `www.zhihu.com` 和 `movie.douban.com` 的站点权限。豆瓣电影列表只限速请求公开影评，省略站点凭据和来源页地址。
@@ -187,21 +177,7 @@ Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十�
 
 ## 从源码构建
 
-使用 Node.js 22.12 或更新版本。
-
-```bash
-npm ci
-npm run build
-npm test
-```
-
-`npm run build` 生成可加载的 `dist/`，`npm run build:firefox` 生成 Firefox 用的 `dist-firefox/`（侧边栏用 `sidebar_action`，后台是事件页，检测模型运行在后台页面里），白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
-
-遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
-
-更换检测模型时，将新文件发布到 Hugging Face 和魔搭，再更新 `models_ms/` 里的 `model_manifest.json`（各文件的大小、SHA-256 和固定版本的下载地址）、计算图和自检参考。已安装的用户升级后只重新下载哈希有变化的文件，新文件校验通过后才替换旧文件。
-
-运行 `npm run integrations` 可重新生成官网推理页面、油猴脚本和 DSH 安装包。发新版时先更新 `integrations/dsh/package.json` 里的接入版本，再将生成的 `docs/` 提交到项目仓库。
+[开发、测试与打包指南](BUILD.md)
 
 ## 许可证
 

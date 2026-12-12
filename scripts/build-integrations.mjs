@@ -17,7 +17,7 @@ try {
   const downloads = join(scratch, "downloads");
   const dsh = join(scratch, "dsh");
   const { version } = JSON.parse(readFileSync(join(root, "integrations/dsh/package.json"), "utf8"));
-  const userscriptVersion = "0.2.4"; // Updated independently of the DSH package.
+  const userscriptVersion = "0.2.5"; // Updated independently of the DSH package.
   const scriptUrl = new URL("downloads/zhihuman-zhihu.user.js", siteUrl).href;
   const metadata = `// ==UserScript==
 // @name         人乎 · ZhiHuman

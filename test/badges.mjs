@@ -52,11 +52,21 @@ try {
     await a('signal("enabled",{enabled:true})');
     const measure = () => p.$eval(selector, el => [el.textContent, el.offsetWidth, getComputedStyle(el).opacity, el.getAnimations({subtree:true}).length]);
     const queued = await measure();
-    assert.equal(queued[0], "…");
+    assert.equal(queued[0], "");
+    assert.ok(await p.$eval(selector, el => {
+      const dots = window.queuedDots = el.querySelector("[data-zh-dots]");
+      const center = node => {
+        const r = node.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2];
+      };
+      return dots?.children.length === 3 && el.getAttribute("aria-label") &&
+        center(el).every((x, i) => Math.abs(x - center(dots)[i]) < 1);
+    }));
     assert.equal(queued[3], 0);
     await b('signal("running")');
     await wait("running");
     assert.deepEqual(await measure(), queued);
+    assert.ok(await p.evaluate(() => window.queuedDots.isConnected));
     await b('signal("result",{partial:true,result:{pct:37,chars:220,level:"some"}})');
     assert.equal((await measure())[0], "37% AI…");
     assert.ok(await p.$eval(selector, async node => {

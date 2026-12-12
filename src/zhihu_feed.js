@@ -1,4 +1,4 @@
-import { badgeOwner, previewLabel, PROCESSING } from "./badges.js";
+import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs elsewhere (the extension's background page, or the hosted detector frame) and is reached
 // through a port. Clicking a scored badge highlights that card's flagged sentences; clicking an idle one
@@ -172,8 +172,8 @@ function paint(card, st) {
   else if (st.state === "error") { label = "出错"; tip = st.tip ?? "检测失败"; }
   b.dataset.processing = label === PROCESSING ? "true" : "false";
   weak.style.width = `${pctWeak}%`; strong.style.width = `${pctStrong}%`;
-  if (num.textContent !== label) num.textContent = label;
-  b.title = tip; b.setAttribute("aria-label", `AI 检测:${label}。${tip}`);
+  paintLabel(num, label);
+  b.title = tip; b.setAttribute("aria-label", label === PROCESSING ? tip : `AI 检测:${label}。${tip}`);
 }
 
 // ---- scheduling ----

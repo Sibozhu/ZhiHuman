@@ -22,6 +22,19 @@ if (dialog?.showModal) {
       image.src = link.href;
       image.alt = link.querySelector("img").alt;
       dialog.showModal();
+      dialog.scrollLeft = link.href.endsWith("zhihu-preview.webp") ? dialog.scrollWidth : 0;
     });
   }
+}
+
+for (const gallery of document.querySelectorAll(".gallery")) {
+  const tabs = gallery.querySelectorAll("[data-example]");
+  const panels = gallery.querySelectorAll("[data-panel]");
+  function select(tab) {
+    for (const button of tabs) button.setAttribute("aria-pressed", String(button === tab));
+    for (const panel of panels) panel.hidden = panel.dataset.panel !== tab.dataset.example;
+  }
+  for (const tab of tabs) tab.addEventListener("click", () => select(tab));
+  gallery.querySelector(".example-tabs").hidden = false;
+  select(tabs[0]);
 }

@@ -2,6 +2,7 @@
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
+  min-height: 20px;
   box-sizing: border-box;
   margin-inline: 0.55em 0.15em;
   padding: 0.08em 0.55em;

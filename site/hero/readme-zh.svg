@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="206" viewBox="0 0 900 206" font-family="system-ui, sans-serif">
+  <rect width="900" height="206" rx="15" fill="#172a52"/>
+  <g transform="translate(38 32) scale(.37)">
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#1d4f9c"/>
+  <rect x="24" y="30" width="80" height="14" rx="7" fill="#ffffff"/>
+  <rect x="24" y="57" width="56" height="14" rx="7" fill="#ffc400"/>
+  <rect x="24" y="84" width="40" height="14" rx="7" fill="#ffffff"/>
+  <path d="M94 62 C96 76 100 80 114 82 C100 84 96 88 94 102 C92 88 88 84 74 82 C88 80 92 76 94 62 Z" fill="#ffc400"/>
+</g>
+  <text x="99" y="68" font-size="35" font-weight="700" fill="white">人乎 · ZhiHuman</text>
+  <g font-size="21" fill="#cee0ff"><text x="42" y="122">读回答，刷视频，看影评。</text><text x="42" y="156">在原页面查看 AI 写作信号。</text></g>
+  <g transform="translate(493 38) rotate(-3 174 66)" fill="#172a52">
+    <rect x="7" y="8" width="365" height="131" rx="12" fill="#537bff"/>
+    <rect width="365" height="131" rx="12" fill="white"/>
+    <text x="22" y="32" font-size="15">示例回答</text>
+    <text x="22" y="65" font-size="20" font-weight="bold">你在哪一刻喜欢上了海边？</text>
+    <text x="22" y="100" font-size="15" fill="#52617a">青屿来信 · 渡口的傍晚</text>
+    <rect x="255" y="80" width="88" height="30" rx="15" fill="#fdeceb"/>
+    <text x="299" y="101" font-size="16" text-anchor="middle" fill="#b3261e">83% AI</text>
+  </g>
+</svg>
