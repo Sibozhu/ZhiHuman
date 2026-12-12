@@ -1,36 +1,42 @@
-![人乎 · ZhiHuman · 在原页面查看 AI 写作信号。](site/hero/readme-zh.svg)
-
-<p>
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/badge/从_Chrome_商店安装-254de4?style=for-the-badge" alt="从 Chrome 商店安装"></a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install">手动安装 ZIP</a>
-  <br>
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Chrome 应用商店当前版本"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT"></a>
+<p align="center">
+  <a href="https://sibozhu.github.io/ZhiHuman/"><img src="site/hero/readme-zh.svg" alt="人乎 · ZhiHuman · 在原页面查看 AI 写作信号。"></a>
 </p>
 
-<p>
-  <a href="#firefox">Firefox 安装</a> ·
-  <a href="#油猴">油猴安装</a> ·
-  <a href="#dsh-web">DSH Web 安装</a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS 安装</a>
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square" alt="Chrome 商店版本"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
-<p>
-  <a href="https://sibozhu.github.io/ZhiHuman/">项目网站</a> ·
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本记录</a> ·
+<p align="center">
+  <strong>本机推理</strong>　·　200 字起　·　首次下载约 653 MB
+</p>
+
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="site/hero/chrome-zh.svg" alt="Chrome 商店安装"></a>&nbsp;
+  <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install"><img src="site/hero/zip-zh.svg" alt="手动安装 ZIP"></a>
+</p>
+
+<p align="center">
+  <a href="#firefox">Firefox</a> ·
+  <a href="#油猴">油猴</a> ·
+  <a href="#dsh-web">DSH&nbsp;Web</a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS</a>
+</p>
+
+---
+
+<p align="center">
+  <a href="https://sibozhu.github.io/ZhiHuman/">官网</a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本</a> ·
   <a href="#平台与语种进展">认领任务</a> ·
   <a href="ROADMAP.md">路线图</a> ·
   <a href="README.en.md">English</a>
 </p>
 
-<p>
-  <strong>核心贡献者</strong>（按 GitHub 用户名的字母顺序排列）<br>
-  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
+<p align="center">
+  <sub><strong>核心贡献者</strong> · 按 GitHub 用户名字母顺序排列</sub><br>
+  <sub><a href="https://github.com/LC1332">@LC1332</a> &nbsp; <a href="https://github.com/saltyfishtree">@saltyfishtree</a> &nbsp; <a href="https://github.com/Sibozhu">@Sibozhu</a> &nbsp; <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a></sub>
 </p>
-
-**首次下载约 653 MB · 200 字起 · 本机推理**
-
-三个静态圆点表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。
 
 <!-- roadmap:begin -->
 ## 已适配的平台
@@ -48,6 +54,8 @@
 **豆瓣电影**　作品页、短评页和影评列表逐条标记，单篇影评的标题旁也有标签。 [使用说明](#在豆瓣使用)
 
 [![豆瓣影评标题旁显示分数，短评显示字数不足](docs/assets/douban-preview.webp)](docs/assets/douban-preview.webp)
+
+**怎么看标签？** 三个圆点表示处理中，悬停可看进度。`67% AI…` 是初步分数，还会更新。`仅开头 67% AI` 表示检测中断，分数只覆盖开头。
 
 ## 平台与语种进展
 
