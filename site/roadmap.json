@@ -39,14 +39,14 @@
       "width": 1280,
       "height": 632,
       "zh": {
-        "name": "豆瓣（电影、读书、音乐）",
-        "scope": "作品页、短评页和长评列表逐条标记，单篇影评、书评和乐评的标题旁也有标签。",
+        "name": "豆瓣作品与社区",
+        "scope": "电影、读书、音乐、游戏和舞台剧逐条看评论。社区长文在页面内显示分数。",
         "guide": "在豆瓣使用",
         "alt": "豆瓣影评标题旁显示分数，短评显示字数不足"
       },
       "en": {
-        "name": "Douban Movies, Books & Music",
-        "scope": "See badges on individual comments and reviews on title pages and lists, and next to the title of an open review.",
+        "name": "Douban reviews and community posts",
+        "scope": "Check movie, book, music, game and theatre reviews, plus supported community posts.",
         "guide": "browse-douban-reviews",
         "alt": "A score next to a film review and a short comment marked too short"
       }
@@ -121,8 +121,7 @@
     { "name": "聚宽", "scope": "公开策略帖。先补充中国大陆环境的页面样本，再验证正文提取与标记位置。", "issue": 65 },
     { "name": "博客园", "scope": "公开技术博客。参考掘金和 CSDN 的正文提取与标签体验。" },
     { "name": "微信公众号", "scope": "已有侧栏正文检测，候选任务是增强单篇文章的检测体验。" },
-    { "name": "豆瓣公开小组长帖", "scope": "已有侧栏正文检测，调研在小组列表上逐条标记。" },
-    { "name": "豆瓣游戏与舞台剧", "scope": "分别验证游戏评论和剧评列表、详情页与公开全文读取，排除攻略、演出信息和讨论区。" },
+    { "name": "豆瓣社区兼容性", "scope": "补充公开小组、日记、广播和混合列表的页面样本，检查折叠正文、引文过滤和不同登录状态的展示。" },
     { "name": "雪球", "scope": "评估公开长帖的正文提取与投资分析文体上的误报。" },
     { "name": "什么值得买", "scope": "调研公开长评测和折叠正文的读取方式。" }
   ]
