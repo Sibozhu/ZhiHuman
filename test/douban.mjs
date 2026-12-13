@@ -11,7 +11,7 @@ const member = '<div id="db-global-nav"><div class="top-nav-info">我的账号</
 const comments = '<div id="comments">这是另一位读者的文字。' + "回复".repeat(200) + '</div>';
 const review = (text, nav = guest, extra = "") => `${nav}<div id="content"><h1><span property="v:summary">测试长评</span></h1><div id="link-report">
   <div class="review-content">${extra}<p id="opening">${text}</p></div></div>${comments}</div>`;
-const foldedReview = (localBody) => `${guest}<div id="content"><h1>折叠的影评</h1><div id="link-report">
+const foldedReview = (localBody) => `${guest}<div id="content"><h1>折叠的长评</h1><div id="link-report">
   <div class="short-content">${opening}</div><button id="unfold">展开全文</button>
   <div class="review-content" hidden><p>${localBody}</p></div></div>${comments}</div>`;
 const topic = (nav) => `${nav}<div id="content"><h1>测试主帖</h1><div class="topic-doc">
@@ -112,7 +112,7 @@ try {
     window.originalTitleBadge = title.querySelector(".zh-douban-badge");
     const next = title.cloneNode(true);
     next.style.width = "180px";
-    next.firstElementChild.textContent = "这条很长的影评标题用来确认换行之后标题文字和检测标签还是可以一起阅读";
+    next.firstElementChild.textContent = "这条很长的长评标题用来确认换行之后标题文字和检测标签还是可以一起阅读";
     title.replaceWith(next);
   });
   await page.waitForFunction((selector) => document.querySelector(selector) === window.originalTitleBadge
@@ -135,6 +135,7 @@ try {
 
   for (const [url, label] of [[book, "豆瓣书评正文"], [music, "豆瓣乐评正文"], [group, "豆瓣小组主帖正文"]]) {
     await visit(url);
+    if (url !== group) await waitForBadge("done");
     await waitForResult(label);
     assert.equal(await analysed(), body);
     if (url === book) assert.equal(await panel.$eval("#sum-report", (a) => a.hidden), true);
@@ -172,7 +173,7 @@ try {
   console.log("Detail badges recognise local folded bodies, wait for unloaded text, and enforce the 200-character threshold.");
 
   await visit(list);
-  await waitForNotice("检测标记显示在豆瓣电影的每条短评和影评旁");
+  await waitForNotice("检测标记显示在豆瓣的每条短评和长评旁");
   await visit(privateGroup);
   await waitForNotice("当前无法确认主帖公开");
   await page.$eval("#topic-text", (el) => getSelection().selectAllChildren(el));

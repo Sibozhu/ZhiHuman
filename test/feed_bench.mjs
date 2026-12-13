@@ -29,7 +29,7 @@ try {
           : `<div class="review-item"><h2><a href="/review/10${i}/">影评</a></h2><div class="short-content">摘要</div></div>`).join("");
         const result = {pct:42,level:"some",chars:260};
         let listener, first;
-        const host = {postMessage:m=>queueMicrotask(()=>listener(m))};
+        const host = {sender:{url:location.href},postMessage:m=>queueMicrotask(()=>listener(m))};
         gate.attach(host);
         const connect = () => {
           host.postMessage({type:"hello",enabled:true});

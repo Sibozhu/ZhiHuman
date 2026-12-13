@@ -69,7 +69,7 @@ export const engineName = (s) => (s.backend === "webgpu" ? `显卡${s.half ? "(�
 
 // What limited the batch, in a sentence a reader can act on.
 export function verdict(s, site) {
-  const read = site === "douban" ? "读取影评" : "读取字幕";
+  const read = site === "douban" ? "读取长评" : "读取字幕";
   if (s.reused === s.count) return "这一批沿用了已有结果。";
   if (s.count < 3) return "条数太少,看不出快慢受什么限制。";
   if (s.loadMs >= 0.5 * s.wallMs) return "这一批大部分时间花在加载模型上,只有刚启动后的第一批会这样。";

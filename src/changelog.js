@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.20.0", date: "2026-12-13", kind: "feature", items: [
+    { text: "豆瓣读书和音乐也能逐条标记短评与长评。打开书评、乐评或影评时，标题旁会显示检测结果。" },
+    { text: "如浏览器提示，请允许访问 book.douban.com 和 music.douban.com。三个板块共用「自动标记 → 豆瓣」开关。" },
+  ] },
   { version: "0.19.4", date: "2026-12-12", kind: "fix", items: [
     { text: "知乎、B 站和豆瓣的三个圆点从排队开始就持续起伏，读取与检测切换时动画不中断。悬停可查看具体阶段。" },
     { text: "开启系统「减少动态效果」后仍显示静态圆点。" },

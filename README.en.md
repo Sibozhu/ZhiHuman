@@ -51,7 +51,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 [![Video covers show a subtitle score and three processing dots](docs/assets/bilibili-preview.webp)](docs/assets/bilibili-preview.webp)
 
-**Douban Film**　See badges on comments and reviews in film pages and lists, or beside a review title when you open it. [Usage guide](#browse-douban-film-reviews)
+**Douban Movies, Books & Music**　See badges on individual comments and reviews on title pages and lists, and next to the title of an open review. [Usage guide](#browse-douban-reviews)
 
 [![A score next to a film review and a short comment marked too short](docs/assets/douban-preview.webp)](docs/assets/douban-preview.webp)
 
@@ -148,13 +148,13 @@ Checking requires at least **200 letters or digits**, including Han characters. 
 
 The percentage is the share of checked text covered by flagged sentences. Use the result as a reading aid. The model can miss AI writing and flag human writing. In the Chrome extension, select an answer's text and check the page to see sentence-level details.
 
-## Browse Douban film reviews
+## Browse Douban reviews
 
-After preparing the model, open a Douban film, short-comment, or review list page. Comments on screen are checked first. Open a review to see its badge beside the title. If the review text matches, the detail page reuses the list result.
+After preparing the model, open a movie, book or album on Douban, or its comments or reviews page. Comments on screen are checked first. Open a review to see its badge beside the title. If the review text matches, the detail page reuses the list result.
 
-Reviews over 6,000 characters (2,400 when another visible review is waiting) get a preliminary score that updates once the full review has been checked. Text under 200 letters or digits is marked **字数不足** (Too short). Use **检测当前页面** (Check current page) in the sidebar for book reviews, music reviews, and public group posts.
+Reviews over 6,000 characters (2,400 when another visible review is waiting) get a preliminary score that updates once the full review has been checked. Text under 200 letters or digits is marked **字数不足** (Too short). For folded reviews, the extension requests public text from the same Douban section at a limited rate. If access is restricted, requests to that section pause. Public group posts still require **检测当前页面** (Check current page) in the sidebar.
 
-The sidebar settings let you turn off **自动标记 → 豆瓣电影** (Douban film review badges) and see how long detection took under **检测速度** (Detection speed). When updating to v0.18.0, Chrome may prompt you to allow access to `movie.douban.com`.
+The sidebar settings let you turn off **自动标记 → 豆瓣** (Douban badges) and see how long detection took under **检测速度** (Detection speed). When updating to v0.20.0, your browser may ask for access to `book.douban.com` and `music.douban.com`.
 
 ## Allowlist and false positives
 
@@ -171,7 +171,7 @@ If you have evidence of a false positive, [submit an allowlist request](https://
 - The extension includes the allowlist and downloads updates at most once a day. Matching happens locally. Opening the prefilled review form sends the detected page URL and title to GitHub.
 - To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
 - To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). Subtitles are processed locally, including in the background when cover badges are enabled.
-- The toolbar action grants access to the current page. Badges use site access for `www.zhihu.com` and `movie.douban.com`. Requests for public film reviews go directly to Douban at a limited rate, with credentials and the referring URL omitted.
+- The toolbar action grants access to the current page. Badges use site access for `www.zhihu.com`, `movie.douban.com`, `book.douban.com` and `music.douban.com`. Requests for public reviews go directly to Douban at a limited rate, with credentials and the referring URL omitted.
 
 [Privacy policy (Chinese)](https://sibozhu.github.io/ZhiHuman/privacy/)
 

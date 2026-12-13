@@ -1,5 +1,5 @@
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
-import { doubanFilmReviewUrl, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanFilmWork } from "./douban.js";
+import { doubanReviewUrl, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
 import { linesFromBlocks } from "./page_text.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 
@@ -100,7 +100,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       ({ label, tip, state } = outcome);
     } else if (row.expand) {
       state = "hold"; label = "展开后检测";
-      tip = "展开豆瓣影评正文后会自动检测。";
+      tip = "展开豆瓣长评正文后会自动检测。";
     } else if (row.deferred && input?.chars < MIN_TEXT_CHARS) {
       state = "read"; label = "暂缓读取";
       tip = "豆瓣暂时限制了公开长评的读取。可以继续浏览，暂停结束后会自动重试队列中的长评。";
@@ -117,7 +117,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     } else if (!input) {
       state = reading?.url === row.url && reading.controller ? "reading" : "read";
       label = PROCESSING;
-      tip = state === "reading" ? "正在读取公开影评全文。" : "等待读取公开影评全文。";
+      tip = state === "reading" ? "正在读取公开长评全文。" : "等待读取公开长评全文。";
     } else {
       state = "queued";
       if (scoring?.key === row.key && scoring.running) state = "running";
@@ -195,8 +195,8 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   function scan() {
     if (reason === "off") { for (const row of rows.values()) row.badge.remove(); return; }
     const content = doc.querySelector("#content") ?? doc.body, seen = new Set();
-    if (doubanFilmReviewUrl(doc.URL)) scanReview(content, seen);
-    else if (isDoubanFilmWork(doc.URL)) scanCards(doc.querySelector("#content .article") ?? content, seen);
+    if (doubanReviewUrl(doc.URL)) scanReview(content, seen);
+    else if (isDoubanWork(doc.URL)) scanCards(doc.querySelector("#content .article") ?? content, seen);
     for (const [card, row] of rows) if (!seen.has(card)) { row.badge.remove(); rows.delete(card); }
     for (const row of rows.values()) paint(row);
   }

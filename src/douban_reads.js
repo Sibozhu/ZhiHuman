@@ -1,9 +1,26 @@
 import { makeGate } from "./bilibili_gate.js";
-import { doubanFilmReviewUrl } from "./douban.js";
+import { DOUBAN_ORIGINS, doubanReviewUrl } from "./douban.js";
 
 // The tab that gets the slot makes the anonymous request. Other tabs waiting for the same review get its reply.
 export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) {
-  const gate = makeGate({ burst: 1, gapMs: 2500, burstGapMs: 2500, ...options, holdMs });
+  // One global request budget, but a refusal only blocks reads on the origin that returned it.
+  // Existing single-origin pause records refer to movie.douban.com.
+  const { load, save, pauseMs = 300_000, pauseMaxMs = 3_600_000 } = options;
+  const wall = options.now ?? Date.now;
+  const saved = load?.();
+  const pauses = new Map(DOUBAN_ORIGINS.map(origin => [origin, saved?.pauses?.[origin] ??
+    (origin === "https://movie.douban.com" && saved?.until ? { until: saved.until, why: saved.why, kind: saved.kind, next: saved.next } : null)]));
+  const clients = new Set();
+  function originOf(port) {
+    const url = port.sender?.url ?? port.sender?.tab?.url;
+    try { return new URL(url).origin; } catch { return null; }
+  }
+  const paused = origin => pauses.get(origin)?.until > wall() ? pauses.get(origin) : null;
+  const gate = makeGate({
+    burst: 1, gapMs: 2500, burstGapMs: 2500, ...options, holdMs,
+    load: () => saved && { ...saved, until: 0, next: pauseMs },
+    save: state => save?.({ ...state, pauses: Object.fromEntries(pauses) }),
+  });
   // Short-lived, bounded, in-memory reuse of successful anonymous full reads only.
   // Never keep private-window text or a failed/partial response. The DOM still wins on expansion.
   const recent = new Map(), now = options.mono ?? options.now ?? Date.now;
@@ -41,6 +58,9 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
 
   function join(port, id, url) {
     if (byPort.has(port)) return;
+    const origin = new URL(url).origin;
+    const pause = paused(origin);
+    if (pause) { send(port, { type: "read-result", id, paused: pause }); return; }
     const key = `${port.sender?.tab?.incognito === true ? "private" : "normal"}|${url}`;
     const cached = recent.get(key);
     if (cached && cached.expires > now()) {
@@ -50,7 +70,7 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
     let flight = flights.get(key);
     const first = !flight;
     if (first) {
-      flight = { key, owner: port, members: new Map(), granted: false, timer: null };
+      flight = { key, origin, owner: port, members: new Map(), granted: false, timer: null };
       flight.ticket = { postMessage(slot) {
         if (!slot.go) { finish(flight, { paused: slot.paused }); return; }
         flight.granted = true;
@@ -65,16 +85,17 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
   }
 
   return {
-    attach(port) { gate.attach(port); },
-    hello: gate.hello,
+    attach(port) { clients.add(port); },
+    hello: port => ({ pause: paused(originOf(port)) }),
     disconnect(port) {
       const flight = byPort.get(port);
       if (flight) withdraw(port, flight);
-      gate.disconnect(port);
+      clients.delete(port);
     },
     message(port, m) {
       if (m?.type === "slot") {
-        const url = doubanFilmReviewUrl(m.url);
+        const origin = originOf(port);
+        const url = origin && doubanReviewUrl(m.url, origin);
         if (url) join(port, m.id, url);
         else send(port, { type: "read-result", id: m.id, reply: {} });
         return true;
@@ -86,7 +107,24 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
         if (flight.owner !== port || !flight.granted) return true;
         if (!m.retry && !m.refused && !m.reply?.refused && port.sender?.tab?.incognito !== true) remember(flight.key, m.reply);
         finish(flight, { reply: m.reply, retry: m.retry });
-        gate.message(flight.ticket, { ...m, success: !m.retry && !m.reply?.refused && m.reply?.input?.scope === "full" });
+        const { origin } = flight;
+        const refused = !m.retry && (m.refused || m.reply?.refused);
+        const success = !m.retry && !refused && m.reply?.input?.scope === "full";
+        const persistPause = success && pauses.get(origin) != null;
+        if (refused) {
+          const delay = pauses.get(origin)?.next ?? pauseMs;
+          const pause = { until: wall() + delay, next: Math.min(pauseMaxMs, delay * 2),
+            why: "豆瓣暂时无法读取公开长评", kind: m.kind === "errors" ? "errors" : "refused" };
+          pauses.set(origin, pause);
+          for (const client of clients) if (originOf(client) === origin) send(client, { type: "gate-paused", ...pause });
+          // Cancel queued same-origin reads before releasing the shared slot.
+          for (const waiting of flights.values()) {
+            if (waiting.origin !== origin) continue;
+            gate.disconnect(waiting.ticket);
+            finish(waiting, { paused: pause });
+          }
+        } else if (success) pauses.set(origin, null);
+        gate.message(flight.ticket, { type: "slot-done", caution: Boolean(refused), persistPause, success });
         if (port.sender?.tab?.incognito !== true) onRead?.(!m.retry && m.reply?.refused === true);
         return true;
       }

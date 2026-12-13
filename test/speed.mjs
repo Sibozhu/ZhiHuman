@@ -71,7 +71,7 @@ const rec = (at, over = {}) => ({ site: "bili", at, chars: 2400, chunks: 3, toke
   assert.equal(s.firstMs, 800); assert.equal(s.completedIn5s, 2); assert.equal(s.reused, 1);
   assert.equal(s.slotMs, 3000); assert.equal(s.readMs, 500);
   assert.equal(s.inferMs, 600); assert.equal(s.inferSumMs, 1200); assert.equal(s.charsPerSec, 4000);
-  assert.match(verdict(s, "douban"), /读取影评/);
+  assert.match(verdict(s, "douban"), /读取长评/);
   assert.match(exportText([shared], "1", { total: 3, refused: 1 }), /读取 3 次，遭拒或限流 1 次/);
   ok("Douban reports first-five-second results and shared waits without charging reused results as inference time");
 }

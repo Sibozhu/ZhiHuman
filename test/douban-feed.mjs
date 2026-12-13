@@ -96,17 +96,17 @@ try {
 
   const reads = [], unexpected = [];
   let overlapped;
-  async function newPage() {
+  async function newPage(site = origin) {
     const page = await browser.newPage();
     await page.setViewport({ width: 900, height: 800 });
     await page.setRequestInterception(true);
     page.on("request", async (request) => {
       const url = new URL(request.url());
-      if (url.origin === origin && docs.has(url.pathname) && request.isNavigationRequest()) {
+      if (url.origin === site && docs.has(url.pathname) && request.isNavigationRequest()) {
         await request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: wrap(docs.get(url.pathname)) });
-      } else if (url.origin === origin && details.has(url.pathname) && !request.isNavigationRequest()) {
+      } else if (url.origin === site && details.has(url.pathname) && !request.isNavigationRequest()) {
         reads.push({ url: url.href, at: Date.now(), headers: request.headers() });
-        if (url.pathname === "/j/review/102/full") overlapped = await page.$eval("#first .zh-douban-badge", b => [b.dataset.state, b.textContent]);
+        if (site === origin && url.pathname === "/j/review/102/full") overlapped = await page.$eval("#first .zh-douban-badge", b => [b.dataset.state, b.textContent]);
         await request.respond(details.get(url.pathname));
       } else {
         if (url.pathname !== "/favicon.ico") unexpected.push(url.href);
@@ -244,6 +244,37 @@ try {
   await reviewPage.waitForNetworkIdle();
   assert.equal(await reviewPage.$(".zh-douban-badge"), null);
   console.log("Douban short-comment pages support the side-panel switch. Unrelated subject pages are skipped.");
+
+  // Film is still paused. Both other origins must be usable, even with the same IDs.
+  for (const host of ["book", "music"]) {
+    const site = `https://${host}.douban.com`;
+    const other = host === "book" ? "music" : "book";
+    const section = await newPage(site);
+    const route = host === "book" ? "/subject/1041482/" : "/subject/1406522/";
+    const entry = comment("brief", "甲".repeat(199)) +
+      review("public", site + "/review/102/?from=work", preview, { rid: "102", extra: '<div class="full-content" hidden></div>' }) +
+      review("wrong", `https://${other}.douban.com/review/102/`, preview, { rid: "102" }) +
+      review("embedded", "/review/106/", preview, { extra: hiddenFull("乙".repeat(220)) });
+    docs.set(route, entry);
+    docs.set(route + "comments/", comment("enough", "甲".repeat(200)));
+    docs.set(route + "reviews/", review("id-only", null, preview, { rid: "102" }));
+    await browser.defaultBrowserContext().setCookie({ name: "fixture_session", value: "private", domain: new URL(site).hostname, path: "/", secure: true });
+    const before = reads.length;
+    await section.goto(site + route);
+    await waitForLabel(section, "brief", "字数不足");
+    await waitForLabel(section, "public", "100% AI");
+    await waitForLabel(section, "wrong", "展开后检测");
+    await waitForLabel(section, "embedded", "100% AI");
+    await section.goto(site + route + "comments/?start=20");
+    await waitForLabel(section, "enough", "0% AI");
+    await section.goto(site + route + "reviews/?sort=time");
+    await waitForLabel(section, "id-only", "100% AI");
+    assert.deepEqual(reads.slice(before).map(r => r.url), [site + "/j/review/102/full"]);
+    assert.ok(!reads[before].headers.cookie && !reads[before].headers.referer);
+    await section.close();
+  }
+  assert.deepEqual(unexpected, []);
+  console.log("Book and music works, lists and short comments use only their own anonymous reads while film is paused.");
 } finally {
   await browser.close();
   rmSync(scratch, { recursive: true, force: true });

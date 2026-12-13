@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>人乎（ZhiHuman） · 在本机查看 AI 写作信号</title>
-<meta name="description" content="人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣电影。">
+<meta name="description" content="人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣（电影、读书、音乐）。">
 <meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
@@ -22,14 +22,14 @@
 <section class="wrap home-hero" id="other-installs" aria-label="安装方式">
   <div class="product">
     <div>
-      <strong>知乎　 /　 B 站　 /　 豆瓣电影</strong>
+      <strong>知乎　 /　 B 站　 /　 豆瓣（电影、读书、音乐）</strong>
       <h1>边读边看<br>AI 写作信号<span>。</span></h1>
       <p class="lead">中文文本在本机检测，正文无需上传。<br>首次下载约 653 MB 模型，不足 200 字时跳过。</p>
       <div class="home-actions"><a class="btn primary" href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio" target="_blank" rel="noopener">从 Chrome 商店安装 <span class="arrow" aria-hidden="true">→</span></a><a href="#progress" class="btn">认领任务 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　<a class="channel-version" href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.4" target="_blank" rel="noopener">GitHub v0.19.4</a></p>
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　<a class="channel-version" href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.20.0" target="_blank" rel="noopener">GitHub v0.20.0</a></p>
     </div>
     <div class="gallery" id="platforms">
-    <div class="example-tabs" hidden><button type="button" data-example="0" aria-pressed="true">知乎</button><button type="button" data-example="1" aria-pressed="false">B 站</button><button type="button" data-example="2" aria-pressed="false">豆瓣电影</button></div>
+    <div class="example-tabs" hidden><button type="button" data-example="0" aria-pressed="true">知乎</button><button type="button" data-example="1" aria-pressed="false">B 站</button><button type="button" data-example="2" aria-pressed="false">豆瓣（电影、读书、音乐）</button></div>
     <div data-panel="0">
       <a class="platform-shot" href="assets/zhihu-preview.webp" aria-label="放大知乎示例图" data-shot>
         <img src="assets/zhihu-preview.webp" width="1280" height="632" alt="知乎问题页的分数在关注按钮下方">
@@ -43,7 +43,7 @@
       <p>封面左上角显示字幕分数或处理中的圆点。</p>
     </div>
     <div data-panel="2">
-      <a class="platform-shot" href="assets/douban-preview.webp" aria-label="放大豆瓣电影示例图" data-shot>
+      <a class="platform-shot" href="assets/douban-preview.webp" aria-label="放大豆瓣（电影、读书、音乐）示例图" data-shot>
         <img src="assets/douban-preview.webp" width="1280" height="632" alt="豆瓣影评标题旁显示分数，短评显示字数不足">
       </a>
       <p>豆瓣影评标题旁显示分数，短评显示字数不足。</p>
@@ -73,7 +73,7 @@
   <p>安装后打开侧边栏，下载模型。在「自动标记」管理平台并按需授权。将鼠标移到三个圆点上可查看处理阶段。</p>
   <div class="platform-grid"><article class="platform-card platform-copy"><h3>知乎</h3><p>回答逐条标记，长文先出预览。Chrome 授权后支持专栏文章页。</p>
     <a href="https://github.com/Sibozhu/ZhiHuman/blob/main/README.md#%E5%9C%A8%E7%9F%A5%E4%B9%8E%E4%BD%BF%E7%94%A8" target="_blank" rel="noopener">详细指南 ↗</a></article><article class="platform-card platform-copy"><h3>B 站</h3><p>检测中文字幕。Chrome 支持首页、个人空间和搜索页等视频封面。</p>
-    <a href="https://github.com/Sibozhu/ZhiHuman/blob/main/README.md#%E5%9C%A8-b%E7%AB%99%E8%A7%86%E9%A2%91%E4%B8%8A%E4%BD%BF%E7%94%A8" target="_blank" rel="noopener">详细指南 ↗</a></article><article class="platform-card platform-copy"><h3>豆瓣电影</h3><p>作品页、短评页和影评列表逐条标记，单篇影评的标题旁也有标签。</p>
+    <a href="https://github.com/Sibozhu/ZhiHuman/blob/main/README.md#%E5%9C%A8-b%E7%AB%99%E8%A7%86%E9%A2%91%E4%B8%8A%E4%BD%BF%E7%94%A8" target="_blank" rel="noopener">详细指南 ↗</a></article><article class="platform-card platform-copy"><h3>豆瓣（电影、读书、音乐）</h3><p>作品页、短评页和长评列表逐条标记，单篇影评、书评和乐评的标题旁也有标签。</p>
     <a href="https://github.com/Sibozhu/ZhiHuman/blob/main/README.md#%E5%9C%A8%E8%B1%86%E7%93%A3%E4%BD%BF%E7%94%A8" target="_blank" rel="noopener">详细指南 ↗</a></article></div>
 </section>
 

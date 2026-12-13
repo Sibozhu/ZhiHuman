@@ -2,13 +2,14 @@ import { linesFromBlocks } from "./page_text.js";
 
 const GROUP_TOPIC = /^\/group\/topic\/\d+\/?$/;
 const REVIEW = /^\/review\/\d+\/?$/;
-const FILM_SUBJECT = /^\/subject\/\d+(?:\/(?:comments|reviews))?\/?$/;
-export const DOUBAN_FILM_ORIGIN = "https://movie.douban.com";
+const SUBJECT = /^\/subject\/\d+(?:\/(?:comments|reviews))?\/?$/;
 const REVIEW_LABELS = new Map([
   ["movie.douban.com", "豆瓣影视长评正文"],
   ["book.douban.com", "豆瓣书评正文"],
   ["music.douban.com", "豆瓣乐评正文"],
 ]);
+export const DOUBAN_ORIGINS = [...REVIEW_LABELS.keys()].map(host => "https://" + host);
+export const DOUBAN_MATCHES = DOUBAN_ORIGINS.flatMap(origin => [origin + "/subject/*", origin + "/review/*"]);
 const TOPIC_BODIES = [".topic-doc .topic-richtext", "#link-report .topic-richtext", ".topic-doc #link-report"];
 const REVIEW_BODIES = ["#link-report .review-content", "[itemprop='reviewBody']", ".review-content"];
 const FULL_BODIES = [".full-content [itemprop='reviewBody']", ".full-content .review-content", ".full-content", ...REVIEW_BODIES];
@@ -28,17 +29,18 @@ export function isDoubanPage(url) {
   return (protocol === "https:" || protocol === "http:") && (hostname === "douban.com" || hostname.endsWith(".douban.com"));
 }
 
-export function isDoubanFilmWork(url) {
+export function isDoubanWork(url) {
   if (!url) return false;
   const { origin, pathname } = new URL(url);
-  return origin === DOUBAN_FILM_ORIGIN && FILM_SUBJECT.test(pathname);
+  return DOUBAN_ORIGINS.includes(origin) && SUBJECT.test(pathname);
 }
 
-export function doubanFilmReviewUrl(href) {
+export function doubanReviewUrl(href, pageOrigin) {
   if (!href) return null;
   try {
-    const { origin, pathname } = new URL(href, DOUBAN_FILM_ORIGIN);
-    return origin === DOUBAN_FILM_ORIGIN && REVIEW.test(pathname) ? origin + pathname.replace(/\/?$/, "/") : null;
+    const { origin, pathname, username, password } = new URL(href, pageOrigin);
+    if (username || password || !DOUBAN_ORIGINS.includes(origin) || (pageOrigin && origin !== pageOrigin)) return null;
+    return REVIEW.test(pathname) ? origin + pathname.replace(/\/?$/, "/") : null;
   } catch { return null; }
 }
 
@@ -46,11 +48,13 @@ export function doubanReviewLinks(card, heading, preview) {
   const href = heading?.querySelector("a[href*='/review/']")?.getAttribute("href");
   const marker = preview?.closest("[data-rid]");
   const dataId = (card.contains(marker ?? null) ? marker.dataset.rid : null) ?? card.dataset.cid;
-  const url = doubanFilmReviewUrl(href ?? (/^\d+$/.test(dataId ?? "") ? `/review/${dataId}/` : null));
+  // Do not follow a cross-site review link or default an ID-only card to the film host.
+  const origin = new URL(card.ownerDocument.URL).origin;
+  const url = doubanReviewUrl(href ?? (/^\d+$/.test(dataId ?? "") ? `/review/${dataId}/` : null), origin);
   if (!url) return { url: null, expandUrl: null };
   const id = new URL(url).pathname.split("/")[2];
   const hasExpand = preview?.matches(".short-content") && (dataId === id || preview.querySelector(EXPAND_LINKS));
-  return { url, expandUrl: hasExpand ? `${DOUBAN_FILM_ORIGIN}/j/review/${id}/full` : null };
+  return { url, expandUrl: hasExpand ? `${origin}/j/review/${id}/full` : null };
 }
 
 function hidden(el, inheritedVisibility = null) {
@@ -123,7 +127,7 @@ export function doubanTarget(doc) {
   const { hostname, pathname, origin } = new URL(doc.URL);
   const topic = hostname === "www.douban.com" && GROUP_TOPIC.test(pathname);
   const label = topic ? "豆瓣小组主帖正文" : REVIEW.test(pathname) && REVIEW_LABELS.get(hostname);
-  if (!label) return { status: isDoubanFilmWork(doc.URL) ? "feed" : "select" };
+  if (!label) return { status: isDoubanWork(doc.URL) ? "feed" : "select" };
 
   // An actual signed-out view can establish that a group topic is readable without membership access.
   const guest = [...doc.querySelectorAll(SIGN_IN)].some(doubanVisible);

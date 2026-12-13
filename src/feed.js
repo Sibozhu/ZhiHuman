@@ -207,7 +207,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     if (port.name !== name) return;
     ports.add(port); gate?.attach(port);
     const load = ++loads, quiet = port.sender?.tab?.incognito === true; // for the speed records: which page load, and none for private windows
-    send(port, { type: "hello", ...settings(), ...gate?.hello() });
+    send(port, { type: "hello", ...settings(), ...gate?.hello(port) });
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
       if (gate?.message(port, m)) return;
