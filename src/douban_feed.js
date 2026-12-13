@@ -1,6 +1,6 @@
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
-import { extraCards } from "./douban_cards.js";
-import { publicText, publicUrl, route, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
+import { extraCards, communityCards } from "./douban_cards.js";
+import { restricted, guestView, publicText, publicUrl, route, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
 import { linesFromBlocks } from "./page_text.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 
@@ -71,6 +71,9 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   const finishing = new Map();
   let port = null, connecting = false, stopped = false, serial = 0, frame = 0, retry = 0, pauseTimer = 0, needsScan = false;
   let reason = "starting", enabled = false, pausedUntil = 0, reads = 0, readErrors = 0, reading = null, scoring = null;
+  const pageKind = route(doc.URL);
+  const community = ["group", "stream", "doulist", "event", "topic", "diary"].includes(pageKind);
+  const readLimit = community ? 12 : MAX_READS;
   const inView = () => doc.visibilityState === "visible";
 
   function paint(row) {
@@ -101,20 +104,21 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       ({ label, tip, state } = outcome);
     } else if (row.expand) {
       state = "hold"; label = "展开后检测";
-      tip = "展开豆瓣长评正文后会自动检测。";
+      tip = "展开豆瓣正文后会自动检测。";
     } else if (row.deferred && input?.chars < MIN_TEXT_CHARS) {
       state = "read"; label = "暂缓读取";
-      tip = "豆瓣暂时限制了公开正文的读取。可以继续浏览，暂停结束后会自动重试队列中的长评。";
+      tip = "豆瓣暂时限制了公开正文的读取。可以继续浏览，暂停结束后会自动重试队列中的内容。";
     } else if (input && input.chars < MIN_TEXT_CHARS) {
       state = "short";
-      label = input.scope === "excerpt" ? "展开后检测" : SHORT_TEXT_LABEL;
+      const open = community || ["profile", "search"].includes(pageKind);
+      label = input.scope === "excerpt" ? open ? "打开后检测" : "展开后检测" : SHORT_TEXT_LABEL;
       tip = input.scope === "excerpt"
-        ? `${pausedUntil > Date.now() ? "已暂停读取公开正文。" : ""}当前摘要 ${input.chars} 字。展开全文后可检测。`
+        ? `${pausedUntil > Date.now() ? "已暂停读取公开正文。" : ""}当前摘要 ${input.chars} 字。打开公开全文后可检测。`
         : shortTextMessage(input.chars);
     } else if (!enabled) {
       state = "hold";
       label = reason === "model" ? "待下载模型" : reason === "panel" ? "等待侧栏" : "准备检测";
-      tip = reason === "model" ? "在人乎侧栏下载模型后，评论会自动检测。" : "人乎会在模型可用时检测这一条。";
+      tip = reason === "model" ? "在人乎侧栏下载模型后，内容会自动检测。" : "人乎会在模型可用时检测这一条。";
     } else if (!input) {
       state = reading?.url === row.url && reading.controller ? "reading" : "read";
       label = PROCESSING;
@@ -154,7 +158,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   }
 
   function scanReview(content, seen) {
-    const heading = content.querySelector("h1");
+    const heading = content.querySelector("h1, .note-header h3, .note-title");
     if (!heading || !doubanVisible(heading)) return;
     const { root, status, wrapper, url } = doubanTarget(doc);
     const folded = status === "expand";
@@ -179,7 +183,8 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       const previewNode = review ? card.querySelector(modern ? ".short-content" : ".review-content") : null;
       const preview = bodyText(previewNode);
       const complete = !review && card.querySelector(".info p .full, .comment-content .full");
-      const local = complete?.textContent?.trim() ? linesFromBlocks(complete, doubanTextFilter).join("\n") : modern ? doubanReviewText(card, { readFolded: Boolean(previewNode || card.querySelector(".full-content")) }) : bodyText(body);
+      const local = complete?.textContent?.trim() ? linesFromBlocks(complete, doubanTextFilter).join("\n")
+        : modern ? doubanReviewText(card, { readFolded: Boolean(previewNode || card.querySelector(".full-content")) }) : bodyText(body);
       const { url, expandUrl } = review ? doubanReviewLinks(card, heading, previewNode) : { url: null, expandUrl: null };
       if (!body && !local && !preview && !url) continue;
       addCard(seen, card, heading, local, preview, url, expandUrl, review ? "excerpt" : "full");
@@ -190,7 +195,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     seen.add(card);
     const row = rowFor(card, heading ?? card);
     const fetched = url ? reviews.get(url) : null;
-    const pending = url && !local && (!fetched || fetched.fallback) && (reads < MAX_READS || reading?.url === url);
+    const pending = url && !local && (!fetched || fetched.fallback) && (reads < readLimit || reading?.url === url);
     row.deferred = pending && pausedUntil > Date.now();
     row.request = pending && !row.deferred ? (fetched?.fallback ? url : expandUrl ?? url) : null;
     const input = local ? formatInput(local, "full") : fetched?.input ?? (row.request ? null : formatInput(preview, scope));
@@ -201,21 +206,25 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
 
   function scanExtra(content, seen, kind) {
     const origin = new URL(doc.URL).origin;
-    for (const { card, anchor, body, excerpt, href } of extraCards(content, kind)) {
-      if (!card || !anchor || seen.has(card) || !doubanVisible(anchor)) continue;
+    if (restricted(content) || (kind === "topic" && !guestView(doc))) return;
+    const sources = [communityCards(content, kind)];
+    if (isDoubanWork(doc.URL)) sources.unshift(extraCards(content, kind));
+    for (const source of sources) for (const { card, anchor, body, excerpt, href, longOnly } of source) {
+      if (!card || !anchor || seen.has(card) || !doubanVisible(anchor) || card.closest("form, [contenteditable=true]")) continue;
       const url = publicUrl(href, origin);
       const local = bodyText(body), preview = bodyText(excerpt);
+      if (longOnly && countTextChars(local || preview) < MIN_TEXT_CHARS) continue;
       if (local || preview || url) addCard(seen, card, anchor, local, preview, url, null, "excerpt");
     }
   }
 
   function scan() {
-    if (reason === "off") { for (const row of rows.values()) row.badge.remove(); return; }
+    if (reason === "off") { for (const row of rows.values()) row.badge.remove(); rows.clear(); reviews.clear(); return; }
     const content = doc.querySelector("#content") ?? doc.body, seen = new Set();
     const kind = route(doc.URL);
     if (publicUrl(doc.URL)) scanReview(content, seen);
     if (isDoubanWork(doc.URL)) scanCards(doc.querySelector("#content .article") ?? content, seen);
-    if (isDoubanWork(doc.URL)) scanExtra(content, seen, kind);
+    if (kind && (community || isDoubanWork(doc.URL))) scanExtra(content, seen, kind);
     for (const [card, row] of rows) if (!seen.has(card)) { row.badge.remove(); rows.delete(card); }
     for (const row of rows.values()) paint(row);
   }
@@ -252,7 +261,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   function nextRead({ visible, next }) {
     const ready = (row) => row?.prefetched && waitingForScore(row) && row.key !== scoring?.key;
     if (visible.some(ready)) return null;
-    return visible.find((row) => row.request) ?? (next?.request && !ready(next) ? next : null);
+    return visible.find((row) => row.request) ?? (!community && next?.request && !ready(next) ? next : null);
   }
 
   function readTiming(row) {
@@ -324,7 +333,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       if (near.has(row)) row.queuedAt ??= now;
       else if (row !== scoring?.row && row.url !== reading?.url) row.queuedAt = null;
     }
-    const score = visible.find(waitingForScore) ?? visible.find(waitingForResume)
+    const score = visible.find(row => row.detail && waitingForScore(row)) ?? visible.find(waitingForScore) ?? visible.find(waitingForResume)
       ?? (!visible.some((row) => row.request) && waitingForScore(next) ? next : null);
     if (score?.key !== scoring?.key) withdrawScore();
     if (port && !scoring && score) {
@@ -334,9 +343,11 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
           competing: visible.some(other => other !== score && waitingForScore(other)) } });
     }
     const row = nextRead(view);
+    if (reading?.controller && !visible.some(item => item.url === reading.url && item.request === reading.request)
+      && next?.url !== reading.url) reading.controller.abort("inactive");
     if (row?.url !== reading?.url || row?.request !== reading?.request) withdrawRead();
     // Keep at most one downloaded review ready ahead of inference, with a single shared site read slot.
-    if (!port || reading || pausedUntil > Date.now() || reads >= MAX_READS) return;
+    if (!port || reading || pausedUntil > Date.now() || reads >= readLimit) return;
     if (row) {
       reading = { id: ++serial, url: row.url, request: row.request, askedAt: now, controller: null };
       post({ type: "slot", id: reading.id, url: row.url });
@@ -362,7 +373,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     try { reply = await readPublicReview(doc, task, controller.signal); } catch { /* Reader can still open the review. */ }
     finally { clearTimeout(timeout); }
     if (reading !== task || port !== connection) return;
-    const cancelled = controller.signal.reason === "inactive";
+    const cancelled = controller.signal.reason === "inactive" && !reply.refused;
     task.finishedAt = performance.now();
     if (!cancelled) readErrors = reply.input || reply.fallback ? 0 : readErrors + 1;
     const refused = !cancelled && (reply.refused || readErrors >= 3);
@@ -375,7 +386,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (!task || task.id !== message.id) return;
     reading = null;
     if (message.paused) setPause(message.paused.until);
-    if (message.reply && !message.retry) {
+    if (message.reply && !message.retry && reason !== "off") {
       const earlier = reviews.get(task.url)?.timing, end = task.finishedAt ?? performance.now();
       const slotMs = (task.startedAt ?? end) - task.askedAt;
       const readMs = task.startedAt == null ? null : end - task.startedAt;
@@ -384,7 +395,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       // A successful read changes only cards still waiting for this URL. Re-extract the
       // page only on DOM changes, fallback, pause or the page limit, not on every reply.
       const fetched = reviews.get(task.url);
-      if (fetched.input && !needsScan && !message.paused && reads < MAX_READS) {
+      if (fetched.input && !needsScan && !message.paused && reads < readLimit) {
         for (const row of rows.values()) {
           if (row.url !== task.url || !row.request) continue;
           row.request = null;
@@ -466,7 +477,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   });
   const owner = badgeOwner(doc, "douban", active => {
     if (active) {
-      observer.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "style"] });
+      observer.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "style", "href", "data-private", "data-visibility", "data-collapsed"] });
       schedule();
     } else {
       observer.disconnect();

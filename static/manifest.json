@@ -102,7 +102,14 @@
         "https://www.douban.com/search*",
         "https://www.douban.com/reviews*",
         "https://www.douban.com/game/*",
-        "https://www.douban.com/location/drama/*"
+        "https://www.douban.com/location/drama/*",
+        "https://www.douban.com/group/*",
+        "https://www.douban.com/note/*",
+        "https://www.douban.com/topic/*",
+        "https://www.douban.com/event/*",
+        "https://www.douban.com/doulist/*",
+        "https://www.douban.com/",
+        "https://www.douban.com/?*"
       ],
       "js": ["douban_feed.js"],
       "css": ["douban_feed.css"],

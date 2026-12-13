@@ -114,7 +114,7 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
         if (refused) {
           const delay = pauses.get(origin)?.next ?? pauseMs;
           const pause = { until: wall() + delay, next: Math.min(pauseMaxMs, delay * 2),
-            why: "豆瓣暂时无法读取公开长评", kind: m.kind === "errors" ? "errors" : "refused" };
+            why: "豆瓣暂时无法读取公开正文", kind: m.kind === "errors" ? "errors" : "refused" };
           pauses.set(origin, pause);
           for (const client of clients) if (originOf(client) === origin) send(client, { type: "gate-paused", ...pause });
           // Cancel queued same-origin reads before releasing the shared slot.

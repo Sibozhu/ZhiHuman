@@ -2,7 +2,7 @@ import { doubanReviewUrl, isDoubanWork, route } from "./douban_routes.js";
 export * from "./douban_routes.js";
 import { linesFromBlocks } from "./page_text.js";
 
-const GROUP_TOPIC = /^\/group\/topic\/\d+\/?$/;
+
 const REVIEW_LABELS = new Map([
   ["movie.douban.com", "豆瓣影视长评正文"],
   ["book.douban.com", "豆瓣书评正文"],
@@ -11,15 +11,31 @@ const REVIEW_LABELS = new Map([
 const ANNOTATION_BODIES = ["pre#link-report", "#link-report .note-content", ".annotation-content"];
 export function publicText(fragment, url) {
   if (/）攻略\s*$/.test(fragment.querySelector("title")?.textContent ?? "")) return "";
-  if (route(url) !== "annotation") return doubanReviewText(fragment, { readFolded: true });
-  const bodies = fragment.querySelectorAll(ANNOTATION_BODIES.join(","));
-  return bodies.length === 1 ? linesFromBlocks(bodies[0], doubanTextFilter).join("\n") : "";
+  const kind = route(url);
+  if (kind === "review" || kind === "drama") return doubanReviewText(fragment, { readFolded: true });
+  if (restricted(fragment)) return "";
+  for (const selector of bodiesFor(kind)) {
+    const bodies = [...fragment.querySelectorAll(selector)].filter(el => !el.closest(OMIT));
+    if (!bodies.length) continue;
+    if (bodies.length !== 1 || hasCollapsedBody(bodies[0], bodies[0]) || hidden(bodies[0])) return "";
+    return linesFromBlocks(bodies[0], doubanTextFilter).join("\n");
+  }
+  return "";
 }
 const TOPIC_BODIES = [".topic-doc .topic-richtext", "#link-report .topic-richtext", ".topic-doc #link-report"];
 const REVIEW_BODIES = ["#link-report .review-content", "[itemprop='reviewBody']", ".review-content"];
+const DIARY_BODIES = ["#link-report .note-content", ".note .note-content", ".note .note", "#link-report.note", ".note #link-report", "#link-report"];
+function bodiesFor(kind) {
+  if (kind === "topic") return TOPIC_BODIES;
+  if (kind === "annotation") return ANNOTATION_BODIES;
+  if (kind === "diary") return DIARY_BODIES;
+  return REVIEW_BODIES;
+}
+export const restricted = root => !!root.querySelector(".group-private, .private-group, .topic-private, .note-private, .login-wall, [data-private='true'], [data-visibility='private'], [data-visibility='friends']");
+export const guestView = doc => [...doc.querySelectorAll(SIGN_IN)].some(doubanVisible);
 const FULL_BODIES = [".full-content [itemprop='reviewBody']", ".full-content .review-content", ".full-content", ...REVIEW_BODIES];
 const REPLIES = "#comments, #popular-comments, .comment-list, .review-comments, .comment-item, .reply-doc, .reply-content";
-const QUOTES = "blockquote, .quote, .reply-quote, .quoted, .quote-content, .blockquote, .reading-note .pl, .review-short a.pl, pre#link-report figure, .reading-note figure";
+const QUOTES = "blockquote, .quote, .reply-quote, .quoted, .quote-content, .blockquote, .reading-note .pl, .review-short a.pl, pre#link-report figure, .reading-note figure, .reply-quote-content, .quote-text, .reshared, .reshare, .status-ref, .doulist-item blockquote.comment > span:first-child, .note-author, .note-copyright, .note-ft";
 const EXPAND_LINKS = "a.unfold, .unfold a, a.expand, .expand a";
 const OMIT = `${REPLIES}, ${QUOTES}, .review-list, .related-reviews, .spoiler-tip, .copyright-notice, .zh-douban-badge, ${EXPAND_LINKS}, `
   + "script, style, noscript, template, nav, header, footer, button, [role='button'], input, textarea, figcaption, .post-author, .topic-author";
@@ -116,19 +132,19 @@ export function doubanReviewText(root, { readFolded = false, fragment = false, o
 export function doubanTarget(doc) {
   if (!isDoubanPage(doc.URL)) return null;
   const { hostname, pathname, origin } = new URL(doc.URL);
-  const topic = hostname === "www.douban.com" && GROUP_TOPIC.test(pathname);
-  const kind = route(doc.URL);
+  const kind = route(doc.URL), topic = kind === "topic";
   if (kind === "review" && /）攻略\s*$/.test(doc.title)) return { status: "select" };
-  const label = topic ? "豆瓣小组主帖正文" : kind === "annotation" ? "豆瓣读书笔记"
+  const label = kind === "diary" ? "豆瓣日记正文" : topic ? "豆瓣小组主帖正文" : kind === "annotation" ? "豆瓣读书笔记"
     : kind === "drama" ? "豆瓣剧评正文" : kind === "review" && (REVIEW_LABELS.get(hostname) ?? "豆瓣长评正文");
   if (!label) return { status: isDoubanWork(doc.URL) ? "feed" : "select" };
 
   // An actual signed-out view can establish that a group topic is readable without membership access.
-  const guest = [...doc.querySelectorAll(SIGN_IN)].some(doubanVisible);
-  if (topic && !guest) return { status: "group-access" };
+  const guest = guestView(doc);
+  if (kind === "diary" && restricted(doc)) return { status: "select" };
+  if (topic && (!guest || restricted(doc))) return { status: "group-access" };
 
   let root = null, foundHidden = false;
-  for (const selector of topic ? TOPIC_BODIES : kind === "annotation" ? ANNOTATION_BODIES : REVIEW_BODIES) {
+  for (const selector of bodiesFor(kind)) {
     const candidates = [...doc.querySelectorAll(selector)].filter((el) => !el.closest(OMIT));
     const shown = candidates.filter(doubanVisible);
     if (shown.length > 1) return { status: "missing" };
