@@ -273,6 +273,42 @@ try {
     assert.ok(!reads[before].headers.cookie && !reads[before].headers.referer);
     await section.close();
   }
+  const www = "https://www.douban.com";
+  const fixture = (body) => ({ status: 200, contentType: "text/html; charset=utf-8", body: wrap(body) });
+  const open = async (site, path, body) => {
+    docs.set(path, body);
+    const tab = await newPage(site);
+    tab.setDefaultTimeout(5000);
+    await tab.goto(site + path);
+    return tab;
+  };
+  const long = "乙".repeat(210);
+  details.set("/review/345/", fixture(reviewBody(long)));
+  details.set("/location/drama/review/345/", fixture(reviewBody("甲".repeat(210))));
+  const start = reads.length;
+  const game = await open(www, "/game/12/", '<section class="game-content">' + review("guide", "/review/123/", preview) + '</section>' +
+    '<section id="reviews-wrapper" class="game-content">' + review("critique", "/review/345/", preview) + '</section>' +
+    '<li class="comment-item" id="gameShort"><div class="info"><div class="user-info">玩家</div><p><span class="short">短</span><span hidden class="full">' + long + '</span></p></div></li>');
+  await waitForLabel(game,"critique","100% AI");
+  await waitForLabel(game,"gameShort","100% AI");
+  assert.equal(await game.$("#guide .zh-douban-badge"),null);
+  await game.close();
+  const drama = await open(www,"/location/drama/12/reviews",review("drama","/location/drama/review/345/",preview));
+  await waitForLabel(drama,"drama","0% AI");
+  await drama.close();
+  const bookHost = "https://book.douban.com";
+  details.set("/annotation/123/",fixture('<pre id="link-report"><figure>'+long+'</figure>甲</pre>'));
+  const note = await open(bookHost,"/subject/45/annotation",'<li id="ann"><h3><a href="/annotation/123/">笔记</a></h3><div class="reading-note"><div class="short">甲</div></div></li>');
+  await waitForLabel(note,"ann","字数不足");
+  await note.close();
+  const profile = await open(www,"/people/test/",'<ul id="entry"><li class="pl2 clst"><a href="https://book.douban.com/review/123/">标题</a></li><li class="clst"><div class="review-short">'+long+'</div></li></ul>');
+  await waitForLabel(profile,"entry","摘要 100% AI");
+  await profile.close();
+  const search = await open(www,"/search",'<div class="result" id="entry"><div class="content"><h3><a href="/review/345/">标题</a></h3><p>摘要</p></div></div>');
+  await waitForLabel(search,"entry","100% AI");
+  await search.close();
+  assert.deepEqual(reads.slice(start).map(r => r.url),[www+"/review/345/",www+"/location/drama/review/345/",bookHost+"/annotation/123/"]);
+  console.log("Game guides excluded, drama and game IDs separated, excerpts scoped, annotation quotes excluded.");
   assert.deepEqual(unexpected, []);
   console.log("Book and music works, lists and short comments use only their own anonymous reads while film is paused.");
 } finally {

@@ -1,5 +1,6 @@
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
-import { doubanReviewUrl, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
+import { extraCards } from "./douban_cards.js";
+import { publicText, publicUrl, route, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
 import { linesFromBlocks } from "./page_text.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 
@@ -14,12 +15,12 @@ const ACCESS_LIMIT = /安全验证|访问受限|异常访问|访问异常|登录
 
 const bodyText = (el) => el && doubanVisible(el) ? linesFromBlocks(el, doubanTextFilter).join("\n") : "";
 
-function parseReviewHtml(doc, html, fragment = false) {
+function parseReviewHtml(doc, html, url, fragment = false) {
   const template = doc.createElement("template");
   template.innerHTML = html;
   const limited = ACCESS_LIMIT.test(template.content.querySelector("title")?.textContent ?? "");
   if (fragment && limited) return { refused: true };
-  const text = doubanReviewText(template.content, { readFolded: true, fragment });
+  const text = fragment ? doubanReviewText(template.content, { readFolded: true, fragment }) : publicText(template.content, url);
   if (text) return { input: formatInput(text, "full") };
   return limited ? { refused: true } : {};
 }
@@ -49,15 +50,15 @@ async function readPublicReview(doc, task, signal) {
     html += decoder.decode(value, { stream: true });
   }
   html += decoder.decode();
-  if (!expand) return parseReviewHtml(doc, html);
+  if (!expand) return parseReviewHtml(doc, html, task.url);
   let payload;
-  try { payload = JSON.parse(html); } catch { return parseReviewHtml(doc, html); }
+  try { payload = JSON.parse(html); } catch { return parseReviewHtml(doc, html, task.url); }
   const note = [payload?.error, payload?.message, payload?.msg].filter((value) => typeof value === "string").join(" ");
   if (REFUSED.has(Number(payload?.status ?? payload?.code)) || ACCESS_LIMIT.test(note)) {
     return { refused: true };
   }
   if (typeof payload?.html !== "string") return {};
-  const parsed = parseReviewHtml(doc, payload.html, true);
+  const parsed = parseReviewHtml(doc, payload.html, task.url, true);
   return parsed.input || parsed.refused ? parsed : { fallback: true };
 }
 
@@ -93,7 +94,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       } else {
         state = "done";
         label = `${excerpt ? "摘要 " : ""}${pct}% AI`;
-        tip = `已检测${excerpt ? "列表摘要" : "这条评论的正文"}（${input.chars} 字）。`;
+        tip = `已检测${excerpt ? "列表摘要" : "这条内容的正文"}（${input.chars} 字）。`;
       }
       tip += "百分比是已检测文字中的 AI 写作信号占比。";
     } else if (outcome?.label) {
@@ -103,12 +104,12 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       tip = "展开豆瓣长评正文后会自动检测。";
     } else if (row.deferred && input?.chars < MIN_TEXT_CHARS) {
       state = "read"; label = "暂缓读取";
-      tip = "豆瓣暂时限制了公开长评的读取。可以继续浏览，暂停结束后会自动重试队列中的长评。";
+      tip = "豆瓣暂时限制了公开正文的读取。可以继续浏览，暂停结束后会自动重试队列中的长评。";
     } else if (input && input.chars < MIN_TEXT_CHARS) {
       state = "short";
       label = input.scope === "excerpt" ? "展开后检测" : SHORT_TEXT_LABEL;
       tip = input.scope === "excerpt"
-        ? `${pausedUntil > Date.now() ? "已暂停读取公开长评。" : ""}当前摘要 ${input.chars} 字。展开全文后可检测。`
+        ? `${pausedUntil > Date.now() ? "已暂停读取公开正文。" : ""}当前摘要 ${input.chars} 字。展开全文后可检测。`
         : shortTextMessage(input.chars);
     } else if (!enabled) {
       state = "hold";
@@ -117,12 +118,12 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     } else if (!input) {
       state = reading?.url === row.url && reading.controller ? "reading" : "read";
       label = PROCESSING;
-      tip = state === "reading" ? "正在读取公开长评全文。" : "等待读取公开长评全文。";
+      tip = state === "reading" ? "正在读取公开正文全文。" : "等待读取公开正文全文。";
     } else {
       state = "queued";
       if (scoring?.key === row.key && scoring.running) state = "running";
       label = PROCESSING;
-      tip = state === "running" ? "正在本地检测这条评论。" : "等待本地检测。";
+      tip = state === "running" ? "正在本地检测这条内容。" : "等待本地检测。";
     }
     paintLabel(badge, label);
     badge.title = tip;
@@ -169,34 +170,52 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
 
   function scanCards(content, seen) {
     for (const card of content.querySelectorAll(CARDS)) {
+      if (card.closest(".game-content:not(#reviews-wrapper), .discussion, .guide-list")) continue;
       const review = card.matches(REVIEWS);
       if (card.parentElement?.closest(CARDS) || !doubanVisible(card)) continue;
-      const heading = review ? card.querySelector("h2, h3") : card.querySelector(".comment-info") ?? card.querySelector("h3");
+      const heading = review ? card.querySelector("h2, h3") : card.querySelector(".comment-info, .user-info") ?? card.querySelector("h3");
       const modern = card.matches(".review-item");
       const body = review ? null : card.querySelector(".short") ?? card.querySelector(".comment-content, .comment p");
       const previewNode = review ? card.querySelector(modern ? ".short-content" : ".review-content") : null;
       const preview = bodyText(previewNode);
-      const local = modern ? doubanReviewText(card, { readFolded: Boolean(previewNode || card.querySelector(".full-content")) }) : bodyText(body);
+      const complete = !review && card.querySelector(".info p .full, .comment-content .full");
+      const local = complete?.textContent?.trim() ? linesFromBlocks(complete, doubanTextFilter).join("\n") : modern ? doubanReviewText(card, { readFolded: Boolean(previewNode || card.querySelector(".full-content")) }) : bodyText(body);
       const { url, expandUrl } = review ? doubanReviewLinks(card, heading, previewNode) : { url: null, expandUrl: null };
       if (!body && !local && !preview && !url) continue;
-      seen.add(card);
-      const row = rowFor(card, heading ?? card);
-      const fetched = url ? reviews.get(url) : null;
-      const pending = url && !local && (!fetched || fetched.fallback) && (reads < MAX_READS || reading?.url === url);
-      row.deferred = pending && pausedUntil > Date.now();
-      row.request = pending && !row.deferred ? (fetched?.fallback ? url : expandUrl ?? url) : null;
-      const input = local ? formatInput(local, "full") : fetched?.input ?? (row.request ? null : formatInput(preview, review ? "excerpt" : "full"));
-      setInput(row, url, input);
-      row.prefetched = !local && Boolean(fetched?.input);
-      row.readTiming = !local ? fetched?.timing : null;
+      addCard(seen, card, heading, local, preview, url, expandUrl, review ? "excerpt" : "full");
+    }
+  }
+
+  function addCard(seen, card, heading, local, preview, url, expandUrl, scope) {
+    seen.add(card);
+    const row = rowFor(card, heading ?? card);
+    const fetched = url ? reviews.get(url) : null;
+    const pending = url && !local && (!fetched || fetched.fallback) && (reads < MAX_READS || reading?.url === url);
+    row.deferred = pending && pausedUntil > Date.now();
+    row.request = pending && !row.deferred ? (fetched?.fallback ? url : expandUrl ?? url) : null;
+    const input = local ? formatInput(local, "full") : fetched?.input ?? (row.request ? null : formatInput(preview, scope));
+    setInput(row, url, input);
+    row.prefetched = !local && Boolean(fetched?.input);
+    row.readTiming = !local ? fetched?.timing : null;
+  }
+
+  function scanExtra(content, seen, kind) {
+    const origin = new URL(doc.URL).origin;
+    for (const { card, anchor, body, excerpt, href } of extraCards(content, kind)) {
+      if (!card || !anchor || seen.has(card) || !doubanVisible(anchor)) continue;
+      const url = publicUrl(href, origin);
+      const local = bodyText(body), preview = bodyText(excerpt);
+      if (local || preview || url) addCard(seen, card, anchor, local, preview, url, null, "excerpt");
     }
   }
 
   function scan() {
     if (reason === "off") { for (const row of rows.values()) row.badge.remove(); return; }
     const content = doc.querySelector("#content") ?? doc.body, seen = new Set();
-    if (doubanReviewUrl(doc.URL)) scanReview(content, seen);
-    else if (isDoubanWork(doc.URL)) scanCards(doc.querySelector("#content .article") ?? content, seen);
+    const kind = route(doc.URL);
+    if (publicUrl(doc.URL)) scanReview(content, seen);
+    if (isDoubanWork(doc.URL)) scanCards(doc.querySelector("#content .article") ?? content, seen);
+    if (isDoubanWork(doc.URL)) scanExtra(content, seen, kind);
     for (const [card, row] of rows) if (!seen.has(card)) { row.badge.remove(); rows.delete(card); }
     for (const row of rows.values()) paint(row);
   }
@@ -348,7 +367,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (!cancelled) readErrors = reply.input || reply.fallback ? 0 : readErrors + 1;
     const refused = !cancelled && (reply.refused || readErrors >= 3);
     post({ type: "slot-done", id: task.id, reply, retry: cancelled,
-      ...(refused ? { refused: "豆瓣暂时无法读取公开长评", kind: reply.refused ? "refused" : "errors" } : {}) });
+      ...(refused ? { refused: "豆瓣暂时无法读取公开正文", kind: reply.refused ? "refused" : "errors" } : {}) });
   }
 
   function readResult(message) {

@@ -24,7 +24,7 @@ const DEFAULT_CHUNK = 800;
 const platforms = [
   { id: "feed", name: "知乎", icon: "知", note: "回答 · 文章", extra: "column-access", action: "授权专栏文章页" },
   { id: "bili", name: "哔哩哔哩", icon: "哔", note: "登录后读取字幕，需授权主站、个人空间和搜索页。", extra: "bili-extend", action: "补齐个人空间和搜索页授权" },
-  { id: "douban", name: "豆瓣", icon: "豆", note: "电影 · 读书 · 音乐，按需读取公开长评。" },
+  { id: "douban", name: "豆瓣", icon: "豆", note: "电影、读书、音乐、游戏和舞台剧。" },
 ];
 for (const { id, name, icon, note, extra, action } of platforms) {
   const row = document.createElement("div");
@@ -68,7 +68,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
   set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
-    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。豆瓣电影、读书和音乐的评论标记会逐条读取浏览到的公开长评全文，请求不带登录凭证。上述检测均在本机进行。");
+    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。豆瓣会逐条读取同一站点的公开长评和读书笔记，请求不带登录凭证。上述检测均在本机进行。");
   const foot = document.getElementById("foot-allow");
   if (foot) {
     const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";

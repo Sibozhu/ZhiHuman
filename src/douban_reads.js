@@ -1,5 +1,5 @@
 import { makeGate } from "./bilibili_gate.js";
-import { DOUBAN_ORIGINS, doubanReviewUrl } from "./douban.js";
+import { DOUBAN_ORIGINS, publicUrl } from "./douban.js";
 
 // The tab that gets the slot makes the anonymous request. Other tabs waiting for the same review get its reply.
 export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) {
@@ -95,7 +95,7 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
     message(port, m) {
       if (m?.type === "slot") {
         const origin = originOf(port);
-        const url = origin && doubanReviewUrl(m.url, origin);
+        const url = origin && publicUrl(m.url, origin);
         if (url) join(port, m.id, url);
         else send(port, { type: "read-result", id: m.id, reply: {} });
         return true;

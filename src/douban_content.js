@@ -1,8 +1,8 @@
-import { doubanReviewUrl, isDoubanWork } from "./douban.js";
+import { route } from "./douban.js";
 import { startDoubanFeed } from "./douban_feed.js";
 import { ext } from "./ext.js";
 
-if ((isDoubanWork(location.href) || doubanReviewUrl(location.href)) && !globalThis.__zhDoubanFeed) {
+if (route(location.href) && !globalThis.__zhDoubanFeed) {
   const alive = () => Boolean(ext.runtime?.id);
   const feed = globalThis.__zhDoubanFeed = startDoubanFeed(() => {
     if (!alive()) { queueMicrotask(() => feed.stop()); return null; }
