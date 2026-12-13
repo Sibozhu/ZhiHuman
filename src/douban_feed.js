@@ -18,38 +18,47 @@ const bodyText = (el) => el && doubanVisible(el) ? linesFromBlocks(el, doubanTex
 function parseReviewHtml(doc, html, url, fragment = false) {
   const template = doc.createElement("template");
   template.innerHTML = html;
-  const limited = ACCESS_LIMIT.test(template.content.querySelector("title")?.textContent ?? "");
-  if (fragment && limited) return { refused: true };
+  const title = template.content.querySelector("title")?.textContent.trim() ?? "";
+  if (fragment && ACCESS_LIMIT.test(title)) return { refused: true };
+  if (route(url) === "topic" && title === "没有访问权限") return { unavailable: true };
   const text = fragment ? doubanReviewText(template.content, { readFolded: true, fragment }) : publicText(template.content, url);
   if (text) return { input: formatInput(text, "full") };
-  return limited ? { refused: true } : {};
+  return ACCESS_LIMIT.test(title) ? { refused: true } : {};
 }
 
 async function readPublicReview(doc, task, signal) {
   const expand = task.request !== task.url;
   const response = await fetch(task.request, { credentials: "omit", redirect: "manual", cache: "no-store", referrerPolicy: "no-referrer", signal });
-  if (response.type === "opaqueredirect" || REFUSED.has(response.status) || (response.status >= 300 && response.status < 400)) {
+  // Douban sometimes returns a guest-only denial for one topic. Only
+  // its explicit permission page is item-local. Unrecognised 403s still back off.
+  const topic403 = response.status === 403 && route(task.url) === "topic";
+  if (response.type === "opaqueredirect" || (!topic403 && REFUSED.has(response.status)) || (response.status >= 300 && response.status < 400)) {
     await response.body?.cancel();
     return { refused: true };
   }
   const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   const expectedType = mime === "text/html" || (expand && (mime === "application/json" || mime === "text/plain"));
-  if (!response.ok || !expectedType || Number(response.headers.get("content-length")) > MAX_HTML) {
+  const unreadable = topic403 ? { refused: true } : {};
+  if ((!response.ok && !topic403) || !expectedType || Number(response.headers.get("content-length")) > MAX_HTML) {
     await response.body?.cancel();
-    return expand && UNAVAILABLE.has(response.status) ? { fallback: true } : {};
+    return expand && UNAVAILABLE.has(response.status) ? { fallback: true } : unreadable;
   }
   const reader = response.body?.getReader();
-  if (!reader) return {};
+  if (!reader) return unreadable;
   const decoder = new TextDecoder();
   let bytes = 0, html = "";
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > MAX_HTML) { await reader.cancel(); return {}; }
+    if (bytes > MAX_HTML) { await reader.cancel(); return unreadable; }
     html += decoder.decode(value, { stream: true });
   }
   html += decoder.decode();
+  if (topic403) {
+    const denied = /<title>\s*没有访问权限\s*<\/title>/i.test(html) && html.includes("你没有权限访问这个页面");
+    return denied ? { unavailable: true } : unreadable;
+  }
   if (!expand) return parseReviewHtml(doc, html, task.url);
   let payload;
   try { payload = JSON.parse(html); } catch { return parseReviewHtml(doc, html, task.url); }
@@ -105,9 +114,13 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     } else if (row.expand) {
       state = "hold"; label = "展开后检测";
       tip = "展开豆瓣正文后会自动检测。";
+    } else if (row.unavailable && input?.chars < MIN_TEXT_CHARS) {
+      state = "hold"; label = "全文不可用";
+      tip = "这篇帖子不允许访客读取，已跳过。可打开后手动选择有权查看的文字。";
     } else if (row.deferred && input?.chars < MIN_TEXT_CHARS) {
       state = "read"; label = "暂缓读取";
-      tip = "豆瓣暂时限制了公开正文的读取。可以继续浏览，暂停结束后会自动重试队列中的内容。";
+      const resume = new Date(pausedUntil).toLocaleTimeString("zh-CN", { hour12: false });
+      tip = `读取受限或连续失败，预计 ${resume} 恢复。仍可检测页面已有的正文。`;
     } else if (input && input.chars < MIN_TEXT_CHARS) {
       state = "short";
       const open = community || ["profile", "search"].includes(pageKind);
@@ -122,7 +135,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     } else if (!input) {
       state = reading?.url === row.url && reading.controller ? "reading" : "read";
       label = PROCESSING;
-      tip = state === "reading" ? "正在读取公开正文全文。" : "等待读取公开正文全文。";
+      tip = state === "reading" ? "正在读取公开全文。" : "等待读取公开全文。";
     } else {
       state = "queued";
       if (scoring?.key === row.key && scoring.running) state = "running";
@@ -174,7 +187,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
 
   function scanCards(content, seen) {
     for (const card of content.querySelectorAll(CARDS)) {
-      if (card.closest(".game-content:not(#reviews-wrapper), .discussion, .guide-list")) continue;
+      if (card.closest(".discussion")) continue;
       const review = card.matches(REVIEWS);
       if (card.parentElement?.closest(CARDS) || !doubanVisible(card)) continue;
       const heading = review ? card.querySelector("h2, h3") : card.querySelector(".comment-info, .user-info") ?? card.querySelector("h3");
@@ -196,6 +209,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     const row = rowFor(card, heading ?? card);
     const fetched = url ? reviews.get(url) : null;
     const pending = url && !local && (!fetched || fetched.fallback) && (reads < readLimit || reading?.url === url);
+    row.unavailable = !local && fetched?.unavailable;
     row.deferred = pending && pausedUntil > Date.now();
     row.request = pending && !row.deferred ? (fetched?.fallback ? url : expandUrl ?? url) : null;
     const input = local ? formatInput(local, "full") : fetched?.input ?? (row.request ? null : formatInput(preview, scope));
@@ -375,7 +389,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (reading !== task || port !== connection) return;
     const cancelled = controller.signal.reason === "inactive" && !reply.refused;
     task.finishedAt = performance.now();
-    if (!cancelled) readErrors = reply.input || reply.fallback ? 0 : readErrors + 1;
+    if (!cancelled) readErrors = reply.input || reply.fallback || reply.unavailable ? 0 : readErrors + 1;
     const refused = !cancelled && (reply.refused || readErrors >= 3);
     post({ type: "slot-done", id: task.id, reply, retry: cancelled,
       ...(refused ? { refused: "豆瓣暂时无法读取公开正文", kind: reply.refused ? "refused" : "errors" } : {}) });

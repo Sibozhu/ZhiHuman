@@ -13,24 +13,24 @@ export const DOUBAN_MATCHES = sites.flatMap(host => {
 
 export function route(url) {
   if (!url) return "";
-  const { origin, hostname, pathname: path, searchParams } = new URL(url);
+  const { origin, hostname, pathname: path } = new URL(url);
   if (!DOUBAN_ORIGINS.includes(origin)) return "";
   if (/^\/review\/\d+\/?$/.test(path)) return "review";
   if (hostname === BOOK && /^\/annotation\/\d+\/?$/.test(path)) return "annotation";
   if (hostname === WWW) {
     if (/^\/group\/topic\/\d+\/?$/.test(path)) return "topic";
-    if (/^\/group\/(?:[\w.-]+(?:\/(?:discussion|discuss|topics))?\/?)?$/.test(path)) return "group";
+    if (/^\/group\/(?:[\w.-]+(?:\/(?:discussion|discuss|topics|search))?\/?)?$/.test(path)) return "group";
     if (/^\/note\/\d+\/?$/.test(path)) return "diary";
     if (/^\/event\/\d+\/?$/.test(path)) return "event";
     if (/^\/doulist\/\d+\/?$/.test(path)) return "doulist";
     if (path === "/" || /^\/(?:topic\/\d+|people\/[^/]+\/(?:statuses(?:\/\d+)?|notes))\/?$/.test(path)) return "stream";
     if (/^\/location\/drama\/review\/\d+\/?$/.test(path)) return "drama";
     if (/^\/(?:game|location\/drama)\/\d+(?:\/(?:comments|reviews))?\/?$/.test(path))
-      return searchParams.get("rtype") === "G" ? "" : "work";
+      return "work";
   } else if (/^\/subject\/\d+(?:\/(?:comments|reviews)|\/annotation)?\/?$/.test(path)) return "work";
   if (/^\/(?:reviews?|review\/(?:best|latest|new|recent|popular|hot))\/?$/.test(path)) return "chart";
   if (/^\/people\/[^/]+(?:\/(?:reviews?|annotation|annotations))?\/?$/.test(path)) return "profile";
-  if (/^\/search\/?$/.test(path)) return "search";
+  if (/^\/search(?:\/(?:review|topic|note|group))?\/?$/.test(path)) return "search";
   return "";
 }
 

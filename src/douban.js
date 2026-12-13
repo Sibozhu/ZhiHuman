@@ -2,7 +2,6 @@ import { doubanReviewUrl, isDoubanWork, route } from "./douban_routes.js";
 export * from "./douban_routes.js";
 import { linesFromBlocks } from "./page_text.js";
 
-
 const REVIEW_LABELS = new Map([
   ["movie.douban.com", "豆瓣影视长评正文"],
   ["book.douban.com", "豆瓣书评正文"],
@@ -10,7 +9,6 @@ const REVIEW_LABELS = new Map([
 ]);
 const ANNOTATION_BODIES = ["pre#link-report", "#link-report .note-content", ".annotation-content"];
 export function publicText(fragment, url) {
-  if (/）攻略\s*$/.test(fragment.querySelector("title")?.textContent ?? "")) return "";
   const kind = route(url);
   if (kind === "review" || kind === "drama") return doubanReviewText(fragment, { readFolded: true });
   if (restricted(fragment)) return "";
@@ -133,8 +131,8 @@ export function doubanTarget(doc) {
   if (!isDoubanPage(doc.URL)) return null;
   const { hostname, pathname, origin } = new URL(doc.URL);
   const kind = route(doc.URL), topic = kind === "topic";
-  if (kind === "review" && /）攻略\s*$/.test(doc.title)) return { status: "select" };
-  const label = kind === "diary" ? "豆瓣日记正文" : topic ? "豆瓣小组主帖正文" : kind === "annotation" ? "豆瓣读书笔记"
+  const label = kind === "review" && /）攻略\s*$/.test(doc.title) ? "豆瓣游戏攻略正文"
+    : kind === "diary" ? "豆瓣日记正文" : topic ? "豆瓣小组主帖正文" : kind === "annotation" ? "豆瓣读书笔记"
     : kind === "drama" ? "豆瓣剧评正文" : kind === "review" && (REVIEW_LABELS.get(hostname) ?? "豆瓣长评正文");
   if (!label) return { status: isDoubanWork(doc.URL) ? "feed" : "select" };
 

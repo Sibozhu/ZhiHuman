@@ -286,13 +286,17 @@ try {
   details.set("/review/345/", fixture(reviewBody(long)));
   details.set("/location/drama/review/345/", fixture(reviewBody("甲".repeat(210))));
   const start = reads.length;
+  details.set("/review/123/",fixture("<title>示例（游戏）攻略</title>"+reviewBody(long)));
   const game = await open(www, "/game/12/", '<section class="game-content">' + review("guide", "/review/123/", preview) + '</section>' +
     '<section id="reviews-wrapper" class="game-content">' + review("critique", "/review/345/", preview) + '</section>' +
     '<li class="comment-item" id="gameShort"><div class="info"><div class="user-info">玩家</div><p><span class="short">短</span><span hidden class="full">' + long + '</span></p></div></li>');
   await waitForLabel(game,"critique","100% AI");
   await waitForLabel(game,"gameShort","100% AI");
-  assert.equal(await game.$("#guide .zh-douban-badge"),null);
+  await waitForLabel(game,"guide","100% AI");
   await game.close();
+  const guide = await open(www,"/review/123/",'<title>示例（游戏）攻略</title><h1 id="gameTitle">攻略</h1>'+reviewBody(long));
+  await waitForLabel(guide,"gameTitle","100% AI");
+  await guide.close();
   const drama = await open(www,"/location/drama/12/reviews",review("drama","/location/drama/review/345/",preview));
   await waitForLabel(drama,"drama","0% AI");
   await drama.close();
@@ -306,9 +310,17 @@ try {
   await profile.close();
   const search = await open(www,"/search",'<div class="result" id="entry"><div class="content"><h3><a href="/review/345/">标题</a></h3><p>摘要</p></div></div>');
   await waitForLabel(search,"entry","100% AI");
+  await search.evaluate((text) => {
+    document.querySelector("#content").innerHTML = '<div id="search-result-root"><div class="DouWeb-SR-subject-card">作品标题</div><div id="modern" class="DouWeb-SR-base-layout"><div class="DouWeb-SR-article-preview-content"><span class="DouWeb-SR-article-preview-title"><a href="/doubanapp/dispatch?uri=%2Freview%2F123">攻略</a></span><span class="DouWeb-SR-article-preview-abstract">摘要</span></div></div><div class="DouWeb-SR-base-layout" id="status"><span class="DouWeb-SR-article-preview-abstract">'+text+'</span></div></div>';
+  },long);
+  await waitForLabel(search,"modern","100% AI");
+  await waitForLabel(search,"status","摘要 100% AI");
+  assert.equal(await search.$(".DouWeb-SR-subject-card .zh-douban-badge, .DouWeb-SR-article-preview-content .zh-douban-badge"),null);
+  await search.$eval("#modern a",a=>a.href="/link2/?url=https%3A%2F%2Fwww.douban.com%2Flocation%2Fdrama%2Freview%2F345%2F");
+  await waitForLabel(search,"modern","0% AI");
   await search.close();
-  assert.deepEqual(reads.slice(start).map(r => r.url),[www+"/review/345/",www+"/location/drama/review/345/",bookHost+"/annotation/123/"]);
-  console.log("Game guides excluded, drama and game IDs separated, excerpts scoped, annotation quotes excluded.");
+  assert.deepEqual(reads.slice(start).map(r => r.url),[www+"/review/123/",www+"/review/345/",www+"/location/drama/review/345/",bookHost+"/annotation/123/"]);
+  console.log("Game guides and dynamic search cards included, drama and game IDs separated, excerpts scoped, annotation quotes excluded.");
   const guest = '<div id="db-global-nav"><div class="top-nav-info"><a class="nav-login">登录</a></div></div>';
   const topicBody = '<h1 id="post">标题</h1><div class="topic-doc"><div class="topic-richtext"><blockquote>'+long+'</blockquote>'+"甲".repeat(220)+'</div></div>';
   const reply = '<div class="reply-doc" id="reply"><h4>作者</h4><div class="reply-content"><div class="reply-quote">'+"甲".repeat(300)+'</div>'+long+'</div></div>';
@@ -352,6 +364,12 @@ try {
   await denied.waitForNetworkIdle();
   assert.equal(await denied.$(".zh-douban-badge"),null);
   await denied.close();
+  details.set("/group/topic/915/",{status:403,contentType:"text/html",body:"<title>没有访问权限</title>你没有权限访问这个页面。"});
+  details.set("/group/topic/916/",fixture(guest+topicBody));
+  const mixed = await open(www,"/group/205905/",'<table class="olt">'+[915,916].map(n=>'<tr id="t'+n+'"><td class="title"><a href="/group/topic/'+n+'/">讨论</a></td></tr>').join("")+'</table>');
+  await waitForLabel(mixed,"t915","全文不可用");
+  await waitForLabel(mixed,"t916","0% AI");
+  await mixed.close();
   const refusalStart = reads.length;
   details.set("/group/topic/913/", {status:403,contentType:"text/html",body:wrap(topicBody)});
   const restrictedList = await open(www,"/group/explore/",'<div class="topics">'+[913,914].map(n=>'<div class="channel-item" id="topic'+n+'"><h3><a href="/group/topic/'+n+'/">话题</a></h3></div>').join("")+'</div>');
