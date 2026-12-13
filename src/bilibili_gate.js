@@ -77,12 +77,18 @@ export function makeGate({ accelerate = () => false, gapMs = 2500, burst = 12, b
       if (m?.type === "slot") { waiters.push({ port, id: m.id }); grant(); return true; }
       if (m?.type === "slot-done") {
         if (holder?.port !== port) return true;
-        if (typeof m.refused === "string") {
+        // Douban handles per-origin pauses itself, retaining this shared conservative pace.
+        if (typeof m.refused === "string" || m.caution) {
           cautious = now() + cautionMs; tokens = 0; at = now(); atMono = mono();
+        }
+        if (typeof m.refused === "string") {
           until = now() + next; why = m.refused.slice(0, 80); kind = m.kind === "errors" ? "errors" : "refused"; next = Math.min(pauseMaxMs, next * 2);
           persist();
           for (const p of ports) tell(p, { type: "gate-paused", until, why, kind });
-        } else if (!m.unused && next !== pauseMs) { next = pauseMs; persist(); }
+        } else if (!m.unused && (next !== pauseMs || m.caution || m.persistPause)) {
+          next = pauseMs;
+          persist();
+        }
         release(!m.unused, !m.refused && m.success === true);
         return true;
       }

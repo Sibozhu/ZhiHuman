@@ -96,17 +96,17 @@ try {
 
   const reads = [], unexpected = [];
   let overlapped;
-  async function newPage() {
+  async function newPage(site = origin) {
     const page = await browser.newPage();
     await page.setViewport({ width: 900, height: 800 });
     await page.setRequestInterception(true);
     page.on("request", async (request) => {
       const url = new URL(request.url());
-      if (url.origin === origin && docs.has(url.pathname) && request.isNavigationRequest()) {
+      if (url.origin === site && docs.has(url.pathname) && request.isNavigationRequest()) {
         await request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: wrap(docs.get(url.pathname)) });
-      } else if (url.origin === origin && details.has(url.pathname) && !request.isNavigationRequest()) {
+      } else if (url.origin === site && details.has(url.pathname) && !request.isNavigationRequest()) {
         reads.push({ url: url.href, at: Date.now(), headers: request.headers() });
-        if (url.pathname === "/j/review/102/full") overlapped = await page.$eval("#first .zh-douban-badge", b => [b.dataset.state, b.textContent]);
+        if (site === origin && url.pathname === "/j/review/102/full") overlapped = await page.$eval("#first .zh-douban-badge", b => [b.dataset.state, b.textContent]);
         await request.respond(details.get(url.pathname));
       } else {
         if (url.pathname !== "/favicon.ico") unexpected.push(url.href);
@@ -244,6 +244,141 @@ try {
   await reviewPage.waitForNetworkIdle();
   assert.equal(await reviewPage.$(".zh-douban-badge"), null);
   console.log("Douban short-comment pages support the side-panel switch. Unrelated subject pages are skipped.");
+
+  // Film is still paused. Both other origins must be usable, even with the same IDs.
+  for (const host of ["book", "music"]) {
+    const site = `https://${host}.douban.com`;
+    const other = host === "book" ? "music" : "book";
+    const section = await newPage(site);
+    const route = host === "book" ? "/subject/1041482/" : "/subject/1406522/";
+    const entry = comment("brief", "甲".repeat(199)) +
+      review("public", site + "/review/102/?from=work", preview, { rid: "102", extra: '<div class="full-content" hidden></div>' }) +
+      review("wrong", `https://${other}.douban.com/review/102/`, preview, { rid: "102" }) +
+      review("embedded", "/review/106/", preview, { extra: hiddenFull("乙".repeat(220)) });
+    docs.set(route, entry);
+    docs.set(route + "comments/", comment("enough", "甲".repeat(200)));
+    docs.set(route + "reviews/", review("id-only", null, preview, { rid: "102" }));
+    await browser.defaultBrowserContext().setCookie({ name: "fixture_session", value: "private", domain: new URL(site).hostname, path: "/", secure: true });
+    const before = reads.length;
+    await section.goto(site + route);
+    await waitForLabel(section, "brief", "字数不足");
+    await waitForLabel(section, "public", "100% AI");
+    await waitForLabel(section, "wrong", "展开后检测");
+    await waitForLabel(section, "embedded", "100% AI");
+    await section.goto(site + route + "comments/?start=20");
+    await waitForLabel(section, "enough", "0% AI");
+    await section.goto(site + route + "reviews/?sort=time");
+    await waitForLabel(section, "id-only", "100% AI");
+    assert.deepEqual(reads.slice(before).map(r => r.url), [site + "/j/review/102/full"]);
+    assert.ok(!reads[before].headers.cookie && !reads[before].headers.referer);
+    await section.close();
+  }
+  const www = "https://www.douban.com";
+  const fixture = (body) => ({ status: 200, contentType: "text/html; charset=utf-8", body: wrap(body) });
+  const open = async (site, path, body) => {
+    docs.set(path, body);
+    const tab = await newPage(site);
+    tab.setDefaultTimeout(5000);
+    await tab.goto(site + path);
+    return tab;
+  };
+  const long = "乙".repeat(210);
+  details.set("/review/345/", fixture(reviewBody(long)));
+  details.set("/location/drama/review/345/", fixture(reviewBody("甲".repeat(210))));
+  const start = reads.length;
+  details.set("/review/123/",fixture("<title>示例（游戏）攻略</title>"+reviewBody(long)));
+  const game = await open(www, "/game/12/", '<section class="game-content">' + review("guide", "/review/123/", preview) + '</section>' +
+    '<section id="reviews-wrapper" class="game-content">' + review("critique", "/review/345/", preview) + '</section>' +
+    '<li class="comment-item" id="gameShort"><div class="info"><div class="user-info">玩家</div><p><span class="short">短</span><span hidden class="full">' + long + '</span></p></div></li>');
+  await waitForLabel(game,"critique","100% AI");
+  await waitForLabel(game,"gameShort","100% AI");
+  await waitForLabel(game,"guide","100% AI");
+  await game.close();
+  const guide = await open(www,"/review/123/",'<title>示例（游戏）攻略</title><h1 id="gameTitle">攻略</h1>'+reviewBody(long));
+  await waitForLabel(guide,"gameTitle","100% AI");
+  await guide.close();
+  const drama = await open(www,"/location/drama/12/reviews",review("drama","/location/drama/review/345/",preview));
+  await waitForLabel(drama,"drama","0% AI");
+  await drama.close();
+  const bookHost = "https://book.douban.com";
+  details.set("/annotation/123/",fixture('<pre id="link-report"><figure>'+long+'</figure>甲</pre>'));
+  const note = await open(bookHost,"/subject/45/annotation",'<li id="ann"><h3><a href="/annotation/123/">笔记</a></h3><div class="reading-note"><div class="short">甲</div></div></li>');
+  await waitForLabel(note,"ann","字数不足");
+  await note.close();
+  const profile = await open(www,"/people/test/",'<ul id="entry"><li class="pl2 clst"><a href="https://book.douban.com/review/123/">标题</a></li><li class="clst"><div class="review-short">'+long+'</div></li></ul>');
+  await waitForLabel(profile,"entry","摘要 100% AI");
+  await profile.close();
+  const search = await open(www,"/search",'<div class="result" id="entry"><div class="content"><h3><a href="/review/345/">标题</a></h3><p>摘要</p></div></div>');
+  await waitForLabel(search,"entry","100% AI");
+  await search.evaluate((text) => {
+    document.querySelector("#content").innerHTML = '<div id="search-result-root"><div class="DouWeb-SR-subject-card">作品标题</div><div id="modern" class="DouWeb-SR-base-layout"><div class="DouWeb-SR-article-preview-content"><span class="DouWeb-SR-article-preview-title"><a href="/doubanapp/dispatch?uri=%2Freview%2F123">攻略</a></span><span class="DouWeb-SR-article-preview-abstract">摘要</span></div></div><div class="DouWeb-SR-base-layout" id="status"><span class="DouWeb-SR-article-preview-abstract">'+text+'</span></div></div>';
+  },long);
+  await waitForLabel(search,"modern","100% AI");
+  await waitForLabel(search,"status","摘要 100% AI");
+  assert.equal(await search.$(".DouWeb-SR-subject-card .zh-douban-badge, .DouWeb-SR-article-preview-content .zh-douban-badge"),null);
+  await search.$eval("#modern a",a=>a.href="/link2/?url=https%3A%2F%2Fwww.douban.com%2Flocation%2Fdrama%2Freview%2F345%2F");
+  await waitForLabel(search,"modern","0% AI");
+  await search.close();
+  assert.deepEqual(reads.slice(start).map(r => r.url),[www+"/review/123/",www+"/review/345/",www+"/location/drama/review/345/",bookHost+"/annotation/123/"]);
+  console.log("Game guides and dynamic search cards included, drama and game IDs separated, excerpts scoped, annotation quotes excluded.");
+  const guest = '<div id="db-global-nav"><div class="top-nav-info"><a class="nav-login">登录</a></div></div>';
+  const topicBody = '<h1 id="post">标题</h1><div class="topic-doc"><div class="topic-richtext"><blockquote>'+long+'</blockquote>'+"甲".repeat(220)+'</div></div>';
+  const reply = '<div class="reply-doc" id="reply"><h4>作者</h4><div class="reply-content"><div class="reply-quote">'+"甲".repeat(300)+'</div>'+long+'</div></div>';
+  const small = '<div class="reply-doc" id="small"><p class="reply-content"><span class="quote">'+long+'</span>谢谢</p></div>';
+  const diaryBody = '<h1 id="diary">日记</h1><div id="link-report" class="note">'+long+'</div>';
+  details.set("/group/topic/456/",fixture(guest+topicBody+reply));
+  details.set("/note/456/",fixture(diaryBody));
+  const beforeCommunity = reads.length;
+  const groupPage = await open(www,"/group/demo/discussion",'<table class="olt"><tr id="t"><td class="title"><a href="/group/topic/456/?from=list">讨论</a></td></tr></table>');
+  await waitForLabel(groupPage,"t","0% AI");
+  await groupPage.close();
+  const topicPage = await open(www,"/group/topic/456/",guest+topicBody+reply+small);
+  await waitForLabel(topicPage,"post","0% AI");
+  await waitForLabel(topicPage,"reply","100% AI");
+  assert.equal(await topicPage.$("#small .zh-douban-badge"),null);
+  await topicPage.$eval(".nav-login",el=>el.remove());
+  await topicPage.waitForSelector(".zh-douban-badge",{hidden:true});
+  await topicPage.close();
+  const stream = await open(www,"/",'<div id="di" class="note-item"><h3><a href="/note/456/">日记</a></h3></div>'+
+    '<div id="s" class="status-item"><div class="status-content"><span class="status-text">'+long+'</span></div><div class="reshared"><p class="status-content">'+long+'</p></div></div>');
+  await waitForLabel(stream,"di","100% AI");
+  await waitForLabel(stream,"s","100% AI");
+  assert.equal(await stream.$(".reshared .zh-douban-badge"),null);
+  await stream.$eval(".status-text",el=>el.textContent="甲".repeat(210));
+  await waitForLabel(stream,"s","0% AI");
+  await stream.close();
+  const diag = await open(www,"/note/456/",diaryBody);
+  await waitForLabel(diag,"diary","100% AI");
+  await diag.close();
+  const listPage = await open(www,"/doulist/22/",'<h1 id="intro">豆列</h1><div class="doulist-about">'+long+'</div><div class="doulist-item" id="rec"><div class="title">书名</div><div class="ft"><blockquote class="comment"><span>评语：</span>'+"甲".repeat(200)+'</blockquote></div></div>');
+  await waitForLabel(listPage,"intro","100% AI");
+  await waitForLabel(listPage,"rec","0% AI");
+  await listPage.close();
+  const activity = await open(www,"/event/2/",'<div class="detail-wrapper"><h2 id="event">活动详情</h2><div id="edesc_s">'+long+'</div></div>');
+  await waitForLabel(activity,"event","100% AI");
+  await activity.close();
+  assert.deepEqual(reads.slice(beforeCommunity).map(r=>r.url),[www+"/group/topic/456/",www+"/note/456/"]);
+  assert.ok(reads.slice(beforeCommunity).every(r=>!r.headers.cookie && !r.headers.referer));
+  console.log("Community: public topic reads, guest-only replies, quotes, diary, stream changes, event and doulist.");
+  const denied = await open(www,"/group/hidden/",'<div class="group-private"><table class="olt"><tr><td class="title"><a href="/group/topic/912/">组内</a></td></tr></table></div>');
+  await denied.waitForNetworkIdle();
+  assert.equal(await denied.$(".zh-douban-badge"),null);
+  await denied.close();
+  details.set("/group/topic/915/",{status:403,contentType:"text/html",body:"<title>没有访问权限</title>你没有权限访问这个页面。"});
+  details.set("/group/topic/916/",fixture(guest+topicBody));
+  const mixed = await open(www,"/group/205905/",'<table class="olt">'+[915,916].map(n=>'<tr id="t'+n+'"><td class="title"><a href="/group/topic/'+n+'/">讨论</a></td></tr>').join("")+'</table>');
+  await waitForLabel(mixed,"t915","全文不可用");
+  await waitForLabel(mixed,"t916","0% AI");
+  await mixed.close();
+  const refusalStart = reads.length;
+  details.set("/group/topic/913/", {status:403,contentType:"text/html",body:wrap(topicBody)});
+  const restrictedList = await open(www,"/group/explore/",'<div class="topics">'+[913,914].map(n=>'<div class="channel-item" id="topic'+n+'"><h3><a href="/group/topic/'+n+'/">话题</a></h3></div>').join("")+'</div>');
+  await waitForLabel(restrictedList,"topic914","暂缓读取");
+  assert.deepEqual(reads.slice(refusalStart).map(r=>r.url),[www+"/group/topic/913/"]);
+  await restrictedList.close();
+  console.log("A private list triggers no read. One forbidden public request pauses the remaining topics.");
+  assert.deepEqual(unexpected, []);
+  console.log("Book and music works, lists and short comments use only their own anonymous reads while film is paused.");
 } finally {
   await browser.close();
   rmSync(scratch, { recursive: true, force: true });

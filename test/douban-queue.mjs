@@ -3,11 +3,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { makeDoubanReadGate } from "../src/douban_reads.js";
 import { initFeed } from "../src/feed.js";
 
-function mockPort(incognito = false) {
+function mockPort(incognito = false, url = "https://movie.douban.com/subject/1/") {
   const sent = [];
   let message, disconnect;
   return {
-    name: "douban-feed", sender: { tab: { incognito } }, sent,
+    name: "douban-feed", sender: { url, tab: { incognito } }, sent,
     postMessage: (m) => sent.push(m),
     onMessage: { addListener: (fn) => { message = fn; } },
     onDisconnect: { addListener: (fn) => { disconnect = fn; } },
@@ -219,4 +219,34 @@ const askLong = (port, key) => port.say({ type: "score", key, paragraphs: longTe
   assert.equal(b.sent.at(-1).type, "gate");
   done(gate, b, 6, {});
   console.log("Douban reuses recent full reads without a slot, expires them and excludes private windows and fallbacks.");
+}
+
+{
+  const book = "https://book.douban.com", music = "https://music.douban.com";
+  const a = mockPort(false, book + "/subject/1/"), b = mockPort(false, music + "/subject/1/");
+  const queued = mockPort(false, book + "/subject/2/");
+  let saved;
+  const options = { gapMs: 10, burstGapMs: 10, load: () => saved, save: state => { saved = state; } };
+  const gate = makeDoubanReadGate(options);
+  for (const port of [a, b, queued]) gate.attach(port);
+  slot(gate, a, 1, music + "/review/1/");
+  assert.deepEqual(a.sent.at(-1).reply, {}, "cross-origin slot rejected");
+  slot(gate, a, 2, book + "/review/1/");
+  slot(gate, queued, 3, book + "/review/2/");
+  slot(gate, b, 4, music + "/review/1/");
+  assert.equal(a.sent.at(-1).go, true);
+  assert.equal(b.sent.length, 0, "one request across origins");
+  done(gate, a, 2, { refused: true }, { refused: "限流" });
+  assert.ok(queued.sent.at(-1).paused.until > Date.now());
+  assert.equal(b.sent.length, 0, "the shared gap still applies after refusal");
+  await sleep(35);
+  assert.equal(b.sent.at(-1).go, true);
+  done(gate, b, 4, {});
+  const restarted = makeDoubanReadGate(options);
+  assert.ok(restarted.hello(a).pause);
+  assert.equal(restarted.hello(b).pause, null);
+  const legacy = makeDoubanReadGate({ load: () => ({ until: Date.now() + 60000 }) });
+  assert.ok(legacy.hello(mockPort()).pause);
+  assert.equal(legacy.hello(a).pause, null);
+  console.log("Per-origin backoff survives restart and migration while Douban shares one read budget.");
 }

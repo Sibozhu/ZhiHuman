@@ -7,7 +7,7 @@ import { valid } from "./speed.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN } from "./language.js";
 import { initFeed } from "./feed.js";
 import { makeGate } from "./bilibili_gate.js";
-import { DOUBAN_FILM_ORIGIN, doubanFilmReviewUrl } from "./douban.js";
+import { DOUBAN_MATCHES, doubanReviewUrl } from "./douban.js";
 import { makeDoubanReadGate } from "./douban_reads.js";
 import { Sha256 } from "./sha256.js";
 import { summarizeChunk } from "./score_summary.js";
@@ -179,7 +179,7 @@ const DOUBAN_PREVIEW_CHARS = 6000;
 const doubanReason = () => !flag("douban-feed", true) ? "off" : !modelOk ? "model" : !bgOn() && !panels.size ? "panel" : null;
 const encoder = new TextEncoder();
 const doubanFeed = initFeed({
-  name: "douban-feed", jobPrefix: "douban:", tabsUrl: [`${DOUBAN_FILM_ORIGIN}/subject/*`, `${DOUBAN_FILM_ORIGIN}/review/*`],
+  name: "douban-feed", jobPrefix: "douban:", tabsUrl: DOUBAN_MATCHES,
   onTiming: (rec) => timed("douban", rec),
   // Let the page submit another visible review before starting the remainder.
   restDelayMs: 40,
@@ -191,7 +191,7 @@ const doubanFeed = initFeed({
       broadcast({ t: "douban-reads", reads: doubanReads });
     } }),
   scoreIdentity: (chunks, meta, textType) => new Sha256().update(encoder.encode(JSON.stringify([VERSION, MODEL.name, meta.scope, textType, chunks]))).hex(),
-  allowQuery: (_key, meta) => ({ url: typeof meta.url === "string" ? doubanFilmReviewUrl(meta.url) : null }),
+  allowQuery: (_key, meta) => ({ url: typeof meta.url === "string" ? doubanReviewUrl(meta.url) : null }),
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
   isEnabled: () => doubanReason() == null, disabledReason: doubanReason,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },

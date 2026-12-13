@@ -10,7 +10,7 @@ import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
-import { doubanFilmReviewUrl, isDoubanFilmWork, isDoubanPage } from "./douban.js";
+import { publicUrl, route, isDoubanWork, isDoubanPage } from "./douban.js";
 import { bilibiliVideo, subtitleProblem } from "./bilibili.js";
 import { compareVersions, getSeen, news, setSeen } from "./changelog.js";
 import { clock, paragraphsFromCues, timeAt } from "./subtitles.js";
@@ -24,7 +24,7 @@ const DEFAULT_CHUNK = 800;
 const platforms = [
   { id: "feed", name: "知乎", icon: "知", note: "回答 · 文章", extra: "column-access", action: "授权专栏文章页" },
   { id: "bili", name: "哔哩哔哩", icon: "哔", note: "登录后读取字幕，需授权主站、个人空间和搜索页。", extra: "bili-extend", action: "补齐个人空间和搜索页授权" },
-  { id: "douban", name: "豆瓣电影", icon: "豆", note: "短评 · 长评 · 影评详情，按需读取公开长评。" },
+  { id: "douban", name: "豆瓣", icon: "豆", note: "作品评论、笔记和社区长文。" },
 ];
 for (const { id, name, icon, note, extra, action } of platforms) {
   const row = document.createElement("div");
@@ -68,7 +68,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
   set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
-    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。豆瓣电影的评论标记会逐条读取浏览到的公开影评全文，请求不带登录凭证。上述检测均在本机进行。");
+    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。豆瓣会逐条读取同一站点的公开长评、笔记、日记和小组主帖，请求不带登录凭证。上述检测均在本机进行。");
   const foot = document.getElementById("foot-allow");
   if (foot) {
     const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
@@ -429,7 +429,7 @@ function finish(text, isError = false) {
 const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本",
   paper: "论文正文", pdf: "PDF 正文", "pdf-embed": "网页里嵌入的 PDF", "pdf-file": "本地 PDF 文件", subtitles: "B站视频字幕" };
 const DOUBAN_STATUS = {
-  feed: "这个页面的检测标记显示在豆瓣电影的每条短评和影评旁。你也可以选中文字后单独检测。",
+  feed: "这个页面的检测标记显示在豆瓣的每条短评和长评旁。你也可以选中文字后单独检测。",
   select: "请打开一篇豆瓣长评或小组主帖，也可以选中文字后再检测。",
   "group-access": "当前无法确认主帖公开。你可以选中要检测的文字，或在退出豆瓣登录后打开这个主帖。",
   expand: "请先在豆瓣展开全文，再点「检测当前页面」。",
@@ -809,9 +809,11 @@ async function autoAnalyse(tabId, reloaded) {
   }
   if (isDoubanPage(tab.url)) {
     if (!els.page.disabled) {
-      const detail = Boolean(doubanFilmReviewUrl(tab.url));
+      const detail = Boolean(publicUrl(tab.url));
       beginRun();
-      finish(detail || isDoubanFilmWork(tab.url) ? doubanFeedNotice(detail) : "点「检测当前页面」开始检测豆瓣正文，也可以先选中文字。");
+      if (!detail && route(tab.url) && route(tab.url) !== "work") {
+        finish(doubanFeedEl.checked ? "支持的内容会在页面内逐条标记。也可以选中文字单独检测。" : doubanFeedNotice());
+      } else finish(detail || isDoubanWork(tab.url) ? doubanFeedNotice(detail) : "点「检测当前页面」开始检测豆瓣正文，也可以先选中文字。");
     }
     return;
   }
@@ -1055,8 +1057,8 @@ let feedBg = true; try { feedBg = localStorage.getItem("feed-bg") !== "0"; } cat
 const doubanFeedEl = $("opt-douban");
 try { doubanFeedEl.checked = localStorage.getItem("douban-feed") !== "0"; } catch { /* storage unavailable */ }
 function doubanFeedNotice(detail = false) {
-  if (!doubanFeedEl.checked) return "「平台自动标记」中的豆瓣电影已关闭。";
-  return detail ? "自动检测结果显示在影评标题旁。点「检测当前页面」查看逐句结果。" : DOUBAN_STATUS.feed;
+  if (!doubanFeedEl.checked) return "「平台自动标记」中的豆瓣已关闭。";
+  return detail ? "可检测的正文会在标题旁显示结果。点「检测当前页面」查看逐句结果。" : DOUBAN_STATUS.feed;
 }
 // The background switch serves every kind of badge: it is live while any of them is on.
 const syncBg = () => {
@@ -1218,7 +1220,7 @@ const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stat
 const attachIfLoaded = ({ phase }) => { if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {}); };
 // ---- speed: how long the badges took, from the host's records ----
 let speedLog = [], doubanReads = {};
-const speedSites = [["bili", "B站", "个视频"], ["zhihu", "知乎", "条"], ["douban", "豆瓣", "条评论"]];
+const speedSites = [["bili", "B站", "个视频"], ["zhihu", "知乎", "条"], ["douban", "豆瓣", "条内容"]];
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 function renderSpeed() {
   const box = $("speed"), sites = $("speed-sites"), rows = $("speed-rows"); if (!box) return;
@@ -1240,7 +1242,7 @@ function renderSpeed() {
     if (s.staged) row("全部出现首个标记", secs(s.allFirstMs));
     if (s.lineMs != null) row("在页面里排队(平均)", secs(s.lineMs));
     if (s.slotMs != null) row("等待读取(平均)", secs(s.slotMs));
-    if (s.readMs != null) row(douban ? "读取影评(平均)" : "读取字幕(平均)", secs(s.readMs));
+    if (s.readMs != null) row(douban ? "读取正文(平均)" : "读取字幕(平均)", secs(s.readMs));
     row("排队等模型(平均)", secs(s.queueMs));
     if (s.reused) row("复用检测结果", `${s.reused} 条`);
     if (s.reused < s.count) {

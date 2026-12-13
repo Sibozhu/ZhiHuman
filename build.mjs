@@ -1,3 +1,4 @@
+import { DOUBAN_MATCHES } from "./src/douban_routes.js";
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, cpSync, mkdirSync, rmSync, readdirSync, linkSync, copyFileSync, existsSync, statSync } from "node:fs";
 import { buildIndex, loadEntries, validateAll } from "./scripts/allowlist.mjs";
@@ -34,6 +35,8 @@ await build({ ...common, entryPoints: ["src/worker.js"], outdir: OUT, format: "e
 await build({ ...common, entryPoints: { pdfread: "src/pdf_reader.js" }, outdir: OUT, format: "esm" });
 await build({ ...common, entryPoints: { extract: "src/extract.js", zhihu_main: "src/zhihu_main.js", zhihu_feed: "src/zhihu_content.js", bilibili_main: "src/bilibili_main.js", bilibili_feed: "src/bilibili_content.js", douban_feed: "src/douban_content.js" }, outdir: OUT, format: "iife" });
 cpSync("static", OUT, { recursive: true });
+const douban = JSON.parse(readFileSync("static/manifest.json", "utf8")).content_scripts.find(entry => entry.js.includes("douban_feed.js"));
+if (JSON.stringify(douban.matches) !== JSON.stringify(DOUBAN_MATCHES)) throw new Error("Sync static/manifest.json with DOUBAN_MATCHES");
 // Reuse each site's existing CSS registration, including optional Bilibili access.
 const motion = readFileSync("static/badge-motion.css", "utf8");
 for (const site of ["zhihu", "bilibili", "douban"]) {
