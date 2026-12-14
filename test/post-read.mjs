@@ -15,7 +15,7 @@ const bundle = (entry, globalName) => buildSync({ entryPoints: [entry], bundle: 
 const utc = (...a) => Date.UTC(...a) / 1000;
 
 // ---- 知乎 ----
-const button = (text, cls = "") => `<button class="${cls}"><span>​<svg width="10" height="10"></svg></span>${text}</button>`;
+const button = (text, cls = "") => `<button class="${cls}"><span>\u200b<svg width="10" height="10"></svg></span>${text}</button>`;
 const actions = (...labels) => `<div class="ContentItem-actions">${button(labels[0], "VoteButton VoteButton--up")}${button("", "VoteButton VoteButton--down")}${labels.slice(1).map((l) => button(l)).join("")}</div>`;
 const plain = (id, labels) => `<div class="ContentItem AnswerItem" name="${id}"><h2 class="ContentItem-title"><a href="/question/55/answer/${id}">标题<span class="zhai-badge">12% AI</span></a></h2>
   <div class="AuthorInfo"><a class="UserLink-link" href="//www.zhihu.com/people/some-one">写的人</a></div>${labels ? actions(...labels) : ""}</div>`;
@@ -206,11 +206,18 @@ try {
     log.set(true);
     log.event("zhihu:answer:4", "expanded");
     log.result("answer:4", () => part("4"));
+    // What the reader did while not sharing is not kept for later: a post clicked then, and scored after the
+    // reader agreed, has no "clicked" in its record.
+    log.set(false);
+    log.event("zhihu:answer:6", "clicked");
+    log.result("answer:6", () => part("6"));
+    log.set(true);
+    log.result("answer:6", () => part("6"));
     return out;
   });
   const part = (id, act) => ({ p: "zhihu", t: "answer", id, scope: "full", where: "list", ...(act ? { act } : {}) });
   assert.deepEqual(said, [{ type: "post", key: "answer:1", page: part("1", "expanded") }, { type: "post-act", post: "zhihu:answer:1", act: "clicked" },
-    { type: "post", key: "answer:4", page: part("4", "folded") }, { type: "post", key: "answer:5", page: part("5") }, { type: "post", key: "answer:4", page: part("4", "expanded") }]);
+    { type: "post", key: "answer:4", page: part("4", "folded") }, { type: "post", key: "answer:5", page: part("5") }, { type: "post", key: "answer:4", page: part("4", "expanded") }, { type: "post", key: "answer:6", page: part("6") }]);
   checked++;
   console.log(`Post readers: ${checked} readings in Chrome (zhihu cards, article page and the page's own data; bilibili with and without stat; douban card, page and fetched page). Fixture markup only, never the live sites.`);
 } finally { await browser.close(); }

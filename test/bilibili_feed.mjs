@@ -296,6 +296,7 @@ try {
     await p.evaluate(() => { window.host.enabled = true; window.host.say({ type: "enabled", enabled: true }); });
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
     assert.equal((await reads(p)).length, 3, "the video that was read before the host stopped is not read again");
+    assert.deepEqual(await p.evaluate(() => [window.posts === undefined, window.log.filter((x) => x.t === "post" || x.t === "post-act").length]), [true, 0], "the host did not say post records are on: the page says nothing about posts");
     ok("the host switching off in the middle of a video leaves nothing stuck; switching on again finishes the page");
     { // A text scored in two turns: every cover shows the result of its first stretch, marked as not final, then the whole one.
       const q = await open(HOME, page([1, 2, 3].map(card).join("")), { [id(3)]: "parts" }, { GAP_MS: 50, SCORE_MS: 60, REST_MS: 1500 });

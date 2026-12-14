@@ -27,7 +27,7 @@ try {
     window.posts = []; window.acts = [];
     let listener;
     const port = {
-      onMessage: { addListener(fn) { listener = fn; queueMicrotask(() => fn({ type: "hello", enabled: true, posts: true })); } },
+      onMessage: { addListener(fn) { listener = fn; window.fixtureHost = fn; queueMicrotask(() => fn({ type: "hello", enabled: true, posts: true })); } },
       onDisconnect: { addListener() {} },
       postMessage(message) {
         if (message.type === "post") window.posts.push(message);
@@ -46,7 +46,8 @@ try {
         if (message.key === "answer:201") queueMicrotask(() => listener({ type: "allow", key: message.key, mode: "noted", text: "作者已人工核验,但这篇较新" }));
         const pct = Number(message.key.split(":")[1]) - 200;
         const result = { pct, pAi: 0.3, aiThr: 0.5, chars: 200, weakChars: 2 * pct, strongChars: 0, sents: 5, flagged: 1, strong: 0, level: "clear" };
-        queueMicrotask(() => listener({ type: "result", key: message.key, result }));
+        // A result the host already had is marked as such.
+        queueMicrotask(() => listener({ type: "result", key: message.key, result, ...(window.fixtureCached === message.key ? { cached: true } : {}) }));
       },
     };
     chrome.runtime = { id: "fixture", connect: () => port, onMessage: { addListener() {} } };
@@ -254,6 +255,7 @@ try {
   await wait(600);
   assert.equal((await acts()).length, 3, "the same answer shown in full after its card had left the page was not expanded by the reader");
   console.log("Zhihu reports an expansion only after the reader's own click or key press in that card, and forgets a card that left the page.");
+  const told = await page.evaluate(() => { window.fixtureHost({ type: "enabled", enabled: true, posts: false }); return [window.posts.length, window.acts.length]; });
   await page.evaluate((text) => {
     history.replaceState({}, "", "/people/example/answers");
     window.fixtureScores.length = 0;
@@ -265,6 +267,19 @@ try {
   await page.waitForFunction(() => window.fixtureScores.length === 2);
   assert.deepEqual(await page.evaluate(() => window.fixtureScores.map(m => m.key)), ["answer:1900000000000000001", "article:245"]);
   assert.equal((await extract()).list, 2);
+  // The page's side of "nothing before the yes": the host said post records are off before these two cards came,
+  // so their results made no "post", whatever the host would do with one. Nor does a result the host already
+  // had, once records are on again; a result computed then does.
+  await page.waitForFunction(() => document.querySelectorAll('.zhai-badge[data-state="done"]').length === 2);
+  assert.deepEqual(await page.evaluate(() => [window.posts.length, window.acts.length]), told, "while post records are off, the page says nothing about posts");
+  await page.evaluate((text) => {
+    window.fixtureHost({ type: "enabled", enabled: true, posts: true });
+    window.fixtureCached = "answer:1900000000000000002";
+    for (const id of ["1900000000000000002", "1900000000000000003"])
+      document.body.insertAdjacentHTML("beforeend", `<div class="ContentItem AnswerItem" data-zop='{"type":"answer","itemId":${id}}'><div class="RichContent-inner">${text}</div></div>`);
+  }, answers[0].text);
+  await page.waitForFunction(() => document.querySelectorAll('.zhai-badge[data-state="done"]').length === 4);
+  assert.deepEqual(await page.evaluate((from) => window.posts.slice(from).map((m) => m.key), told[0]), ["answer:1900000000000000003"], "a reused result makes no post; one computed now does");
 
   const column = await browser.newPage();
   await column.setRequestInterception(true);

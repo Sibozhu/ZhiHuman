@@ -124,8 +124,11 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   p.say({ type: "post-act", post: 11, act: "clicked" });
   secret.say({ type: "post-act", post: "zhihu:answer:11", act: "clicked" });
   assert.deepEqual(h.acts, [["zhihu:answer:11", "expanded"]]);
-  // The reader stops sharing: pages are told, and a result that was waiting for its page part is forgotten.
+  // The reader stops sharing: pages are told, and a result that was waiting for its page part is forgotten. Two
+  // results wait. The page part of the first arrives while sharing is off, which uses its facts up either way;
+  // nothing is said about the second until sharing is on again, so only the forgetting stands between it and a record.
   p.say({ type: "score", key: "answer:12", paragraphs: short("j"), meta: {} }); await h.finish();
+  p.say({ type: "score", key: "answer:15", paragraphs: short("m"), meta: {} }); await h.finish();
   h.share(false);
   assert.deepEqual([p.sent.at(-1).type, p.sent.at(-1).posts], ["enabled", false]);
   p.say({ type: "post", key: "answer:12", page: zhihuPage(12) });
@@ -133,6 +136,8 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   h.share(true);
   assert.equal(p.sent.at(-1).posts, true);
   p.say({ type: "post", key: "answer:12", page: zhihuPage(12) });
+  p.say({ type: "post", key: "answer:15", page: zhihuPage(15) });
+  assert.equal(h.records.length, 6, "what was scored before the reader stopped sharing makes no record after sharing is on again");
   p.say({ type: "score", key: "answer:13", paragraphs: short("k"), meta: {} }); await h.finish();
   h.share(false);
   p.say({ type: "score", key: "answer:14", paragraphs: short("l"), meta: {} }); await h.finish();
