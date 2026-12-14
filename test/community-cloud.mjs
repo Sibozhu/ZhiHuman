@@ -147,6 +147,52 @@ function collector(replies = []) {
   assert.notEqual(queue().batch?.id, frozen);
 }
 
+// 4b. Two clocks. The collector's need not agree with this computer's, and this one may have been wrong for a
+// while. Neither may turn "once a day" into "once a minute", hold the queue for months, or keep a batch waiting
+// until the collector has forgotten it.
+{
+  const HORIZON = DAY + 2 * 3600000, real = time;
+  // "limited" until a moment that has already passed here: back off, do not ask again every minute.
+  mem.clear(); mem.set(SHARE, "1");
+  let asked = 0;
+  const past = store.outbox(URL_, async () => (asked++, Response.json({ error: "limited", retryAt: time - 20 * 3600000 })), now);
+  for (let i = 0; i < 5; i++) past.add(300, 50);
+  time = queue().next;
+  const gaps = [];
+  for (let i = 0; i < 12; i++) { await past.flush(); gaps.push(queue().next - time); time = queue().next; }
+  assert.deepEqual([asked, gaps.slice(0, 4), gaps.at(-1)], [12, [120000, 240000, 480000, 960000], 6 * 3600000]);
+  // … and until a moment far ahead: a day and a bit at most.
+  await store.outbox(URL_, async () => Response.json({ error: "limited", retryAt: time + 400 * DAY }), now).flush();
+  assert.equal(queue().next, time + HORIZON);
+
+  // The queue was started while the clock ran a year fast. Once the clock is right, it goes out within a day.
+  mem.clear(); mem.set(SHARE, "1"); time = real + 365 * DAY;
+  const c = collector(), late = store.outbox(URL_, c.send, now);
+  for (let i = 0; i < 5; i++) late.add(300, 50);
+  time = real;
+  late.add(300, 50);
+  await late.flush();
+  assert.deepEqual([c.calls.length, queue().next], [0, real + HORIZON]);
+  time = queue().next;
+  await late.flush();
+  assert.deepEqual([c.calls.length, c.calls[0].detections, c.calls[0].activeDays, queue().batch], [1, 6, 2, undefined], "the day counted after the correction is a day of its own");
+
+  // A batch frozen under a fast clock whose reply was lost is sent again soon, not when that clock said, which
+  // would be after the collector's fourteen days.
+  mem.clear(); mem.set(SHARE, "1"); time = real + 20 * DAY;
+  const d = collector(["lost"]), box = store.outbox(URL_, d.send, now);
+  for (let i = 0; i < 5; i++) box.add(300, 50);
+  time = queue().next;
+  await assert.rejects(box.flush(), /reply lost/);
+  time = real;
+  await box.flush();
+  assert.deepEqual([d.calls.length, queue().next, queue().frozen], [1, real + HORIZON, real]);
+  time = queue().next;
+  await box.flush();
+  assert.deepEqual([d.calls.length, d.calls[1].id, queue().batch, queue().received], [2, d.calls[0].id, undefined, 5]);
+  time = real + 30 * DAY;
+}
+
 // 5. The test build: per-post reports ride along only when switched on, and switching them off withdraws them
 // from this computer without losing or double-counting the batch they were in.
 {

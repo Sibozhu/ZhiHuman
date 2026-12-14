@@ -14,6 +14,8 @@ export const SAMPLE = cloud ? "post-comparison-v1" : "automatic-detail-v1";
 export const SHARE = cloud ? "share-cloud-v4" : "share-counts-v3";
 export const QUEUE = cloud ? "outbox-cloud-v4" : "outbox-v3";
 export const DAY = 86400000;
+// The longest the queue is ever asked to wait: a day, plus the random hour on the first batch.
+const HORIZON = DAY + 2 * 3600000;
 // The collector refuses a batch above these, so counting stops here until the batch has left.
 export const LIMITS = { detections: 2000, chars: 20000000, each: 200000, activeDays: 31, samples: 500 };
 const KEYS = "activeDays,chars,detections,id,install,manual,schema,scores";
@@ -59,6 +61,15 @@ export function outbox(url, send = fetch, now = Date.now) {
   const canSend = () => url && sharing();
   const read = () => JSON.parse(localStorage.getItem(QUEUE) || "null");
   const save = q => localStorage.setItem(QUEUE, JSON.stringify(q));
+  // The times in the queue come from this computer's clock. If the clock was wrong when they were written and has
+  // been put right since, they can lie months ahead: nothing would be sent, and a waiting batch would outlive the
+  // collector's memory of it and be counted twice. Bring them back to what a correct clock could have written.
+  function settle(q, time) {
+    let moved = false;
+    if (q.next > time + HORIZON) { q.next = time + HORIZON; moved = true; }
+    if (q.batch && !(q.frozen <= time)) { q.frozen = time; moved = true; }
+    return moved;
+  }
   function clear() {
     controller?.abort();
     localStorage.removeItem(QUEUE);
@@ -67,7 +78,8 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (!canSend() || !Number.isSafeInteger(chars) || chars < 1 || !Number.isInteger(score) || score < 0 || score > 100) return;
     const time = now(), today = day(new Date(time));
     const q = read() ?? { next: time + (QUICK ? 60000 : DAY + Math.floor(Math.random() * 3600000)), pending: empty() };
-    const a = q.pending, fresh = !q.last || q.last < today;
+    // Any other day than the last one counted, so a date left behind by a wrong clock does not stop the count.
+    const a = q.pending, fresh = q.last !== today;
     if (a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars || chars > LIMITS.each ||
         (fresh && a.activeDays >= LIMITS.activeDays)) return;
     if (manual) a.manual++;
@@ -117,9 +129,12 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (controller) return;
     if (!detailed()) discardDetails();
     const q = read(), time = now();
-    if (!q || time < q.next) return;
+    if (!q) return;
+    let changed = settle(q, time);
     // The collector remembers a batch for 14 days. Stop retrying well before it could be counted again.
-    if (q.batch && time - q.frozen > 7 * DAY) { delete q.batch; delete q.attempt; save(q); }
+    if (q.batch && time - q.frozen > 7 * DAY) { delete q.batch; delete q.attempt; changed = true; }
+    if (changed) save(q);
+    if (time < q.next) return;
     if (!q.batch) {
       if (q.pending.detections < 5) return;
       if (google) {
@@ -154,7 +169,10 @@ export function outbox(url, send = fetch, now = Date.now) {
       if (reply.id === q.batch.id || reply.error === "conflict") return delivered(q.batch.id, reply);
       const saved=read();
       if (saved?.batch?.id!==q.batch.id) return;
-      if (reply.error==="limited" && Number.isSafeInteger(reply.retryAt)) saved.next=Math.max(now()+60000,reply.retryAt+30000);
+      // "limited": this installation already sent a batch today. The collector says when by its own clock, which
+      // need not agree with this one: never sooner than the backoff above, never later than a day from now.
+      if (reply.error==="limited" && Number.isSafeInteger(reply.retryAt))
+        saved.next=Math.min(now()+HORIZON,Math.max(saved.next,reply.retryAt+30000));
       if (reply.error==="quota") saved.next=Math.max(saved.next,now()+3600000);
       // Refused for good: it will never be accepted, so do not keep sending it.
       if (reply.error==="invalid") { delete saved.batch; delete saved.attempt; saved.next=now()+DAY; }

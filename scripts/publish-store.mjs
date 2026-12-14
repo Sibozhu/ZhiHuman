@@ -72,9 +72,18 @@ function describe(status) {
 // The version and permissions of the ZIP, read from the manifest at its root.
 function localPackage() {
   if (!existsSync(ZIP)) fail("release/zhihuman-chrome-web-store.zip is missing. Run: npm run build && python3 scripts/package.py");
-  let manifest;
-  try { manifest = JSON.parse(execFileSync("python3", ["-c", "import sys,zipfile;sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read('manifest.json').decode())", ZIP], { encoding: "utf8" })); }
+  const entry = (name) => JSON.parse(execFileSync("python3", ["-c", "import sys,zipfile;sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())", ZIP, name], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  let manifest, info;
+  try { manifest = entry("manifest.json"); }
   catch { fail("The ZIP has no manifest.json at its root, so the store would reject it."); }
+  // What is uploaded is this file, whatever dist/ holds now: an older ZIP of the same version, made with the other
+  // statistics setting or as a test build, must not go out because packaging was refused later.
+  try { info = entry("build-info.json"); }
+  catch { fail("The ZIP does not say how it was built (no build-info.json). Rebuild and repackage."); }
+  if (info.channel !== "release" || info.postComparison || info.quickFirstBatch) fail("The ZIP is a test build. Rebuild with a plain `npm run build` and repackage.");
+  const intended = process.env.RELEASE_STATS;
+  if (!["on", "off"].includes(intended) || (intended === "on") !== info.statistics)
+    fail(`The ZIP was built ${info.statistics ? "with" : "without"} the statistics collector. Set RELEASE_STATS=on or RELEASE_STATS=off to say which one this release is meant to be; they must agree.`);
   if ((manifest.host_permissions ?? []).includes("<all_urls>")) fail("The ZIP is a test build (it grants every site up front). Rebuild without TEST_GRANT_ALL_SITES.");
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   if (manifest.version !== pkg.version) fail(`The ZIP is v${manifest.version} but package.json is v${pkg.version}. Rebuild and repackage.`);
@@ -86,7 +95,7 @@ function checkSubmittable(status, manifest) {
   const newest = known.sort(compare).at(-1);
   if (newest && compare(manifest.version, newest) <= 0) fail(`The ZIP is v${manifest.version}; the store already has v${newest}. Raise the version in package.json and static/manifest.json.`);
   if (status.submittedItemRevisionStatus?.state === "PENDING_REVIEW") fail("A submission is already in review. Wait for it, or cancel it in the developer dashboard.");
-  console.log(`local ZIP: v${manifest.version}, ${(statSync(ZIP).size / 1e6).toFixed(2)} MB — can be submitted.`);
+  console.log(`local ZIP: v${manifest.version}, statistics ${process.env.RELEASE_STATS}, ${(statSync(ZIP).size / 1e6).toFixed(2)} MB — can be submitted.`);
 }
 
 const [command, ...flags] = process.argv.slice(2);

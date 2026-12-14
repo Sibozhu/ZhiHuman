@@ -18,6 +18,11 @@ if ((DETAIL || QUICK) && !collector) throw Error("PULSE_DETAIL and PULSE_QUICK n
 const CHANNEL = DETAIL || QUICK || process.env.PULSE_TEST === "1" || process.env.TEST_GRANT_ALL_SITES || process.env.MODEL_FILES ? "test" : "release";
 // OUT_DIR: build somewhere else, for tests that need a variant without touching dist/.
 const OUT = process.env.OUT_DIR || (process.env.PULSE_TEST === "1" ? "release/pulse-chrome" : BROWSER === "firefox" ? "dist-firefox" : "dist");
+// The output directory is emptied first. Only ever a previous build, or nothing at all: OUT_DIR=. or OUT_DIR=src
+// must not delete the project.
+const built = (dir) => existsSync(`${dir}/build-info.json`) || existsSync(`${dir}/manifest.json`) && existsSync(`${dir}/ort`);
+if (existsSync(OUT) && !built(OUT) && (!statSync(OUT).isDirectory() || readdirSync(OUT).length))
+  throw Error(`${OUT} exists and is not a previous build of this extension. Choose an empty or new directory.`);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(`${OUT}/ort`, { recursive: true }); mkdirSync(`${OUT}/models`, { recursive: true });
 // MODEL=ms (default): the three-head laya-multilingual model; only its graph is packaged, the weights are downloaded on first use.

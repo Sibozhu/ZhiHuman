@@ -66,6 +66,8 @@ write_zip(out / "zhihuman-chrome-web-store.zip", dist)
 firefox = root / "dist-firefox"
 if (firefox / "manifest.json").is_file():
     ff = json.loads((firefox / "manifest.json").read_text())
-    if ff["version"] != manifest["version"] or "<all_urls>" in ff["host_permissions"]:
+    built = firefox / "build-info.json"
+    if (ff["version"] != manifest["version"] or "<all_urls>" in ff["host_permissions"] or not built.is_file()
+            or json.loads(built.read_text())["channel"] != "release"):
         raise SystemExit("dist-firefox is stale or a test build: run npm run build:firefox again.")
     write_zip(out / "zhihuman-firefox.zip", firefox, firefox)

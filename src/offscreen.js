@@ -26,7 +26,7 @@ function record(source, chars, pct, manual = false) {
     if (endpoint) schedulePulse();
   } catch { /* Statistics must not interrupt inference. */ }
 }
-let scheduled;
+let scheduled, sending = 0;
 function schedulePulse() {
   const q = JSON.parse(localStorage.getItem(QUEUE));
   const when = sharing() && (q?.batch || q?.pending?.detections >= 5) ? q.next : null;
@@ -37,7 +37,14 @@ function schedulePulse() {
   }).catch(()=>{scheduled=undefined;});
 }
 if (endpoint) {
-  const flush = () => outgoing.flush().finally(schedulePulse).catch(() => {});
+  // flush() saves the retry time before its request leaves. The alarm is set from that right away, because this
+  // page may not live to see the reply (the browser quits, the extension updates), and nothing else would wake it.
+  const flush = () => {
+    sending++;
+    const done = outgoing.flush();
+    try { schedulePulse(); } catch { /* an unreadable queue is cleared by flush itself */ }
+    return done.finally(() => { sending--; schedulePulse(); }).catch(() => {});
+  };
   ext.runtime.onMessage.addListener((m,sender)=>{
     if(m?.type==="pulse-due" && !sender.tab) {
       scheduled=undefined;
@@ -301,7 +308,7 @@ const OWN_PAGE = !__FIREFOX__;
 setInterval(() => {
   const idle = Date.now() - lastUse;
   if (worker && phase === "ready" && !panels.size && !feeds.some((site) => site.pending) && idle > UNLOAD_MS) reset("长时间没有检测,已释放模型占用的内存");
-  if (OWN_PAGE && !worker && !panels.size && !feeds.some((site) => site.ports) && idle > CLOSE_MS) window.close();
+  if (OWN_PAGE && !worker && !panels.size && !sending && !feeds.some((site) => site.ports) && idle > CLOSE_MS) window.close();
 }, Math.min(30e3, CLOSE_MS));
 if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feeds.some((site) => site.ports)) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
 
