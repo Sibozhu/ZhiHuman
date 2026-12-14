@@ -165,32 +165,66 @@ export function validBuilds(list) {
 // The collector's check. It is deliberately about shape and size only, not about which platforms and fields
 // exist: a version of the extension that knows a newer platform must not have its batches refused, and what the
 // fold does not understand yet stays in the stored batch until it does.
+//
+// Shape and size are real bounds, though, because whatever passes is stored as it was sent. Free text has two
+// places, a title and an author's name, each one tidy line; everything else is a number, a flag or a short token.
+// Everything validRecord accepts passes (test/post-record.mjs holds the two against each other), with room to
+// grow: twice the title and name the vocabulary allows today, and four keys this version has never heard of.
+export const ACCEPT = { title: 240, name: 80, text: 64, token: 32, unknown: 4, bytes: 2000, before: 9, after: 2 };
 const WORD = /^[a-z][a-z0-9_]{0,15}$/, IDENT = /^[A-Za-z0-9_.:-]{1,64}$/;
-function scalar(v) {
-  return v === true || v === false || whole(v, 0, 1e15) || (typeof v === "string" && v.length >= 1 && v.length <= 240);
+const SHORT = /^[a-z][a-z0-9_-]{0,15}$/, TOKEN = /^[A-Za-z0-9_.:-]{1,32}$/;
+const number = (v) => typeof v === "number" && isFinite(v);
+const flag = (v) => v === true || v === false;
+const short = (v) => typeof v === "string" && SHORT.test(v);
+// What a key this version does not know may hold.
+const loose = (v) => number(v) || flag(v) || (typeof v === "string" && TOKEN.test(v));
+// How many bytes a string takes when stored (UTF-8). Half a surrogate pair counts as the three bytes of U+FFFD.
+function bytes(s) {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c < 0xdc00 && s.charCodeAt(i + 1) >= 0xdc00 && s.charCodeAt(i + 1) < 0xe000) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
 }
-function shallow(o) {
+// A map of up to sixteen named values, each of which `ok` accepts.
+function named(o, ok) {
   const keys = plain(o) ? Object.keys(o) : [];
-  return keys.length >= 1 && keys.length <= 16 && keys.every((k) => WORD.test(k) && scalar(o[k]));
+  return keys.length >= 1 && keys.length <= 16 && keys.every((k) => WORD.test(k) && ok(o[k]));
 }
 export function acceptablePost(r, builds = 1) {
   if (!plain(r)) return false;
   const keys = Object.keys(r);
-  if (keys.length > 24 || !keys.every((k) => WORD.test(k)) || !NEEDED.every((k) => own(r, k))) return false;
+  if (!keys.every((k) => WORD.test(k)) || !NEEDED.every((k) => own(r, k))) return false;
+  if (keys.filter((k) => !KEYS.includes(k)).length > ACCEPT.unknown) return false;
   if (typeof r.p !== "string" || !WORD.test(r.p) || typeof r.t !== "string" || !WORD.test(r.t) || typeof r.id !== "string" || !IDENT.test(r.id)) return false;
   if (!whole(r.s, 0, 100) || !whole(r.c, 1, MAX.chars) || typeof r.fp !== "string" || !/^[0-9a-f]{24}$/.test(r.fp) || !whole(r.day, 10957, 99999)) return false;
+  if (!short(r.scope) || !short(r.where) || (own(r, "act") && !short(r.act))) return false;
   if (own(r, "b") && !whole(r.b, 0, builds - 1)) return false;
-  return keys.every((k) => {
-    const v = r[k];
-    if (scalar(v)) return true;
-    if (Array.isArray(v)) return v.length >= 1 && v.length <= 16 && v.every((s) => typeof s === "string" && WORD.test(s));
-    return shallow(v);
-  });
+  for (const k of ["at", "total", "sents"]) if (own(r, k) && !whole(r[k], 0, 1e15)) return false;
+  if (own(r, "title") && !text(r.title, ACCEPT.title)) return false;
+  if (own(r, "author")) {
+    const a = r.author, names = plain(a) ? Object.keys(a) : [];
+    if (names.length < 1 || names.length > 4 || !names.every((k) => WORD.test(k))) return false;
+    if (!names.every((k) => (k === "id" ? typeof a.id === "string" && IDENT.test(a.id) : k === "name" ? text(a.name, ACCEPT.name) : loose(a[k])))) return false;
+  }
+  if (own(r, "n") && !named(r.n, (v) => whole(v, 0, Number.MAX_SAFE_INTEGER))) return false;
+  if (own(r, "approx") && !(Array.isArray(r.approx) && r.approx.length >= 1 && r.approx.length <= 16 && r.approx.every((s) => typeof s === "string" && WORD.test(s)))) return false;
+  if (own(r, "x") && !named(r.x, (v) => number(v) || flag(v) || text(v, ACCEPT.text))) return false;
+  if (!keys.every((k) => KEYS.includes(k) || loose(r[k]))) return false;
+  return bytes(JSON.stringify(r)) <= ACCEPT.bytes;
 }
-export function acceptablePosts(posts, builds, detections) {
+// `now` (milliseconds) is the moment the batch arrives. With it, a record about a day too far from today is
+// refused as well: later than the two days clocks and zones disagree by, or older than a batch can honestly be.
+// The collector passes it; without it only the shape is checked.
+export function acceptablePosts(posts, builds, detections, now) {
   if (!validBuilds(builds) || !Array.isArray(posts) || posts.length < 1 || posts.length > Math.min(MAX.posts, detections)) return false;
-  const seen = new Set();
-  return posts.every((r) => acceptablePost(r, builds.length) && !seen.has(postKey(r)) && !!seen.add(postKey(r)));
+  const today = typeof now === "number" ? Math.floor(now / 86400000) : null, seen = new Set();
+  return posts.every((r) => acceptablePost(r, builds.length) && (today === null || (r.day <= today + ACCEPT.after && r.day >= today - ACCEPT.before)) &&
+    !seen.has(postKey(r)) && !!seen.add(postKey(r)));
 }
 
 export const postKey = (r) => r.p + ":" + r.t + ":" + r.id;
