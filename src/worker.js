@@ -6,7 +6,7 @@ import { scoreSentences, scoreSentencesAt } from "./sentences.js";
 import { WordPiece } from "./wordpiece.js";
 import { loadModel, loadModelFrom } from "./modelstore.js";
 import { encodeText } from "./encode.js";
-import { chooseTurn, fitsBatch, sameLogits } from "./inference_queue.js";
+import { chooseTurn } from "./inference_queue.js";
 import { textTypeOf } from "./language.js";
 
 const BASE = new URL("./", import.meta.url).href;
@@ -73,43 +73,33 @@ function softmax(a) {
   return out;
 }
 
-async function forwardBatch(sess, rows) {
-  const count = rows.length, width = Math.max(...rows.map(r => r.ids.length));
-  const emb = new Float32Array(count * width * HIDDEN);
-  const attn = new BigInt64Array(count * width), pool = new BigInt64Array(count * width);
-  for (const [row, { ids, head }] of rows.entries()) {
-    const start = row * width;
-    for (let i = 0; i < ids.length; i++) {
-      const src = ids[i] * HIDDEN, dst = (start + i) * HIDDEN;
-      for (let j = 0; j < HIDDEN; j++) emb[dst + j] = halfToFloat[embHalf[src + j]];
-    }
-    attn.fill(1n, start, start + ids.length);
-    pool.fill(1n, start + head, start + ids.length - 1);
+async function forwardSeq(sess, ids, head) {
+  const n = ids.length;
+  const emb = new Float32Array(n * HIDDEN);
+  for (let i = 0; i < n; i++) {
+    const src = ids[i] * HIDDEN, dst = i * HIDDEN;
+    for (let j = 0; j < HIDDEN; j++) emb[dst + j] = halfToFloat[embHalf[src + j]];
   }
+  const attn = new BigInt64Array(n).fill(1n);
+  const pool = new BigInt64Array(n).fill(1n, head, n - 1); // body tokens only: no <bos>, prefix or <eos>
   const feeds = {
-    inputs_embeds: new ort.Tensor("float32", emb, [count, width, HIDDEN]),
-    attention_mask: new ort.Tensor("int64", attn, [count, width]),
-    pooling_mask: new ort.Tensor("int64", pool, [count, width]),
+    inputs_embeds: new ort.Tensor("float32", emb, [1, n, HIDDEN]),
+    attention_mask: new ort.Tensor("int64", attn, [1, n]),
+    pooling_mask: new ort.Tensor("int64", pool, [1, n]),
   };
   let out;
   try {
     out = await sess.run(feeds);
     const binary = out.binary_logits.data, segments = out.segmentation_logits.data, props = out.proportion_logits.data;
-    if (binary.length !== count * 2 || segments.length !== count * width || props.length !== count) throw new Error("模型输出维度不符");
-    return rows.map(({ ids, head }, i) => {
-      const bin = Array.from(binary.subarray(i * 2, i * 2 + 2));
-      const gen = mapping ? Array.from(out.generator_logits.data) : [];
-      const seg = Float32Array.from(segments.subarray(i * width + head, i * width + ids.length - 1));
-      const prop = Number(props[i]);
-      if ((mapping && gen.length !== N_GEN) || ![...bin, ...gen, prop].every(Number.isFinite) || !seg.every(Number.isFinite)) throw new Error("模型输出包含非有限值");
-      return { bin, gen, seg, prop };
-    });
+    if (binary.length !== 2 || segments.length !== n || props.length !== 1) throw new Error("模型输出维度不符");
+    const bin = Array.from(binary);
+    const gen = mapping ? Array.from(out.generator_logits.data) : [];
+    const seg = Float32Array.from(segments.subarray(head, n - 1));
+    const prop = Number(props[0]);
+    if ((mapping && gen.length !== N_GEN) || ![...bin, ...gen, prop].every(Number.isFinite) || !seg.every(Number.isFinite)) throw new Error("模型输出包含非有限值");
+    return { bin, gen, seg, prop };
   } catch (e) { e.backendFailure = true; throw e; }
   finally { for (const t of [...Object.values(feeds), ...Object.values(out ?? {})]) t.dispose?.(); }
-}
-
-async function forwardSeq(sess, ids, head) {
-  return (await forwardBatch(sess, [{ ids, head }]))[0];
 }
 
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
@@ -281,8 +271,6 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources, 
       const chk = await passesSelfCheck(sess);
       if (!chk.ok) throw new Error(`自检未通过(logit 偏差 ${chk.dBin.toFixed(3)} / ${chk.dGen.toFixed(3)} / ${chk.dSeg.toFixed(3)})`);
       session = sess;
-      batchLimit = kind === "laya3" && ep === "webgpu" ? 2 : 1;
-      calibrated.clear();
       backendInfo = { backend: ep, half, threads: ep === "wasm" ? ort.env.wasm.numThreads : null, isolated, selfCheck: chk, loadMs: Math.round(performance.now() - t0), note: failures.join(";") || gpuNote };
       externalData = null; // the session holds its own copy now
       post({ type: "ready", info: backendInfo, aiThreshold: cfg.ai_threshold, tokenThreshold: cfg.token_threshold, strongThreshold: cfg.strong_threshold ?? 0.9,
@@ -296,41 +284,6 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources, 
   throw new Error(failures.join(";") || "没有可用的推理后端");
 }
 
-// Verify each batch size on this device before using its outputs. Return the
-// serial reference for calibration jobs. Never wait for another request.
-let batchLimit = 1;
-const calibrated = new Set();
-
-async function serialLogits(rows) {
-  const result = [];
-  for (const row of rows) result.push(...await forwardBatch(session, [row]));
-  return result;
-}
-
-async function infer(rows) {
-  const count = rows.length;
-  if (count === 1) return forwardBatch(session, rows);
-  if (!calibrated.has(count)) {
-    const start = performance.now();
-    const serial = await serialLogits(rows);
-    const elapsed = performance.now() - start;
-    try {
-      const t = performance.now();
-      const batch = await forwardBatch(session, rows);
-      if (performance.now() - t < elapsed && sameLogits(serial, batch, Math.min(selfCheck.tolerance, 0.01))) {
-        calibrated.add(count);
-        if (count === 2) batchLimit = 4;
-      } else batchLimit = Math.min(batchLimit, count - 1);
-    } catch { batchLimit = 1; }
-    return serial;
-  }
-  try { return await forwardBatch(session, rows); }
-  catch {
-    batchLimit = 1;
-    return serialLogits(rows);
-  }
-}
-
 const queue = [], pending = new Map();
 let busy = false, turn = 0;
 function finish(item, type, fields) {
@@ -341,33 +294,6 @@ function finish(item, type, fields) {
 function fail(item, e) {
   finish(item, "error", { phase: item.msg.type, message: String(e?.message ?? e), fatal: e?.backendFailure === true,
     code: e?.code ?? (e?.cancelled ? "cancelled" : undefined) });
-}
-
-// Pick comparable rows from the same priority tier, one per job first. A long
-// document can fill spare lanes but yields to other jobs between batches.
-function takeRows(first) {
-  const rows = [], lengths = [];
-  const candidates = batchLimit === 1 ? [first] : [first, ...queue.filter(j => j !== first && j.msg.type === "score" && j.priority === first.priority)];
-  for (const item of candidates) {
-    if (rows.length >= batchLimit) break;
-    const { msg, index } = item;
-    const text = msg.chunks[index];
-    let enc;
-    try { enc = item.enc ??= encode(text, textTypeFor(text, msg.textType)); }
-    catch (e) { if (item === first) throw e; continue; }
-    if (rows.length && !fitsBatch(lengths, enc.ids.length, batchLimit)) continue;
-    rows.push({ item, enc, text, index });
-    lengths.push(enc.ids.length);
-  }
-  for (let i = first.index + 1; i < first.msg.chunks.length && rows.length < batchLimit; i++) {
-    const text = first.msg.chunks[i];
-    let enc;
-    try { enc = encode(text, textTypeFor(text, first.msg.textType)); } catch { break; }
-    if (!fitsBatch(lengths, enc.ids.length, batchLimit)) break;
-    rows.push({ item: first, enc, text, index: i });
-    lengths.push(enc.ids.length);
-  }
-  return rows;
 }
 
 async function drain() {
@@ -387,36 +313,27 @@ async function drain() {
         try { await init(msg); } catch (e) { fail(first, e); }
         continue;
       }
-      let jobs = [first];
       const start = performance.now();
       try {
         if (!session) throw new Error("模型尚未加载");
         if (!msg.chunks.length) { queue.splice(queue.indexOf(first), 1); finish(first, "done"); continue; }
-        const rows = kind === "rbt3" ? [{ item: first, text: msg.chunks[first.index], index: first.index }] : takeRows(first);
-        jobs = [...new Set(rows.map(r => r.item))];
-        for (const item of jobs) {
-          queue.splice(queue.indexOf(item), 1);
-          if (item.index === 0 && item.msg.notifyStart) post({ type: "started", job: item.msg.job });
-        }
-        const logits = kind === "rbt3" ? null : await infer(rows.map(r => r.enc));
-        const results = logits ? rows.map(({ text, item, enc }, i) => finishSeq(text, item.msg.wantTokens === true, enc, logits[i]))
-          : [await scoreRbt3(rows[0].text, msg.wantTokens === true)];
-        const ms = Math.round((performance.now() - start) / rows.length);
-        for (const [i, { item, index }] of rows.entries()) {
-          if (!item.cancelled) post({ type: "chunk", job: item.msg.job, index, result: results[i], ms });
-          item.index++; item.enc = null;
-        }
-        for (const item of jobs) {
-          if (item.cancelled) finish(item, "cancelled");
-          else if (item.index === item.msg.chunks.length) finish(item, "done");
-          else { item.since = turn; queue.push(item); }
-        }
+        // One chunk per forward pass; a job with more chunks goes to the back of the queue between them.
+        const text = msg.chunks[first.index];
+        const enc = kind === "rbt3" ? null : encode(text, textTypeFor(text, msg.textType));
+        queue.splice(queue.indexOf(first), 1);
+        if (first.index === 0 && msg.notifyStart) post({ type: "started", job: msg.job });
+        const result = enc ? finishSeq(text, msg.wantTokens === true, enc, await forwardSeq(session, enc.ids, enc.head))
+          : await scoreRbt3(text, msg.wantTokens === true);
+        const ms = Math.round(performance.now() - start);
+        if (!first.cancelled) post({ type: "chunk", job: msg.job, index: first.index, result, ms });
+        first.index++;
+        if (first.cancelled) finish(first, "cancelled");
+        else if (first.index === msg.chunks.length) finish(first, "done");
+        else { first.since = turn; queue.push(first); }
       } catch (e) {
-        for (const item of jobs) {
-          const i = queue.indexOf(item);
-          if (i >= 0) queue.splice(i, 1);
-          fail(item, e);
-        }
+        const i = queue.indexOf(first);
+        if (i >= 0) queue.splice(i, 1);
+        fail(first, e);
       }
     }
   } finally { busy = false; }
