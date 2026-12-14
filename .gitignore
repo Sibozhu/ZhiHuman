@@ -10,3 +10,9 @@
 *.safetensors
 .DS_Store
 /_site/
+
+# Keep private deployment sources and tests out of public builds
+/stats/
+/test/admin-code.mjs
+/test/google-pulse.mjs
+/test/community-browser.mjs

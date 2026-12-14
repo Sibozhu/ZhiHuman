@@ -1,4 +1,3 @@
-import {accessPage} from "../stats/google/page.mjs";
 import {googleEndpoint} from "./pulse-endpoint.mjs";
 // Build the project website for GitHub Pages, including guides and the reviewed allowlist.
 //
@@ -15,8 +14,6 @@ import { CHANGELOG } from "../src/changelog.js";
 import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
-const adminUrl = googleEndpoint(process.env.PULSE_ADMIN);
-if(adminUrl && adminUrl===pulseUrl) throw Error("Separate deployments required");
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
@@ -809,10 +806,6 @@ export function buildSite(out) {
     for (const path of ["detector", "downloads"]) {
       if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
     }
-  }
-  if (adminUrl) {
-    mkdirSync(join(out,"admin"),{recursive:true});
-    writeFileSync(join(out,"admin/index.html"),accessPage(adminUrl,process.env.PULSE_SALT));
   }
   return index;
 }
