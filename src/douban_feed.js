@@ -79,6 +79,10 @@ function formatInput(text, scope) {
 export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   const win = doc.defaultView, rows = new Map(), reviews = new Map(), nonce = crypto.randomUUID();
   const finishing = new Map();
+  // What the last scan read: `region` is the part of the page it searched, `looked` the cards it found there
+  // (also the ones it passed over), `mine` our badges. A change anywhere else cannot alter what a scan finds.
+  const mine = new WeakMap();
+  let region = doc.body, looked = new Set(), around = null;
   let port = null, connecting = false, stopped = false, serial = 0, frame = 0, retry = 0, pauseTimer = 0, needsScan = false;
   let reason = "starting", enabled = false, pausedUntil = 0, reads = 0, readErrors = 0, reading = null, scoring = null;
   const research = observations(m => port?.postMessage(m));
@@ -165,7 +169,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (!row) {
       const badge = doc.createElement("span"); badge.className = BADGE;
       row = { card, badge, key: null, input: null, outcome: null };
-      rows.set(card, row);
+      rows.set(card, row); mine.set(badge, row);
       const again = (e) => { if ((e.type === "click" || e.key === "Enter" || e.key === " ") && tryAgain(row)) { e.preventDefault(); e.stopPropagation(); } };
       badge.addEventListener("click", again); badge.addEventListener("keydown", again);
     }
@@ -198,6 +202,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
 
   function scanCards(content, seen) {
     for (const card of content.querySelectorAll(CARDS)) {
+      looked.add(card);
       if (card.closest(".discussion")) continue;
       const review = card.matches(REVIEWS);
       if (card.parentElement?.closest(CARDS) || !doubanVisible(card)) continue;
@@ -242,6 +247,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     const sources = [communityCards(content, kind)];
     if (isDoubanWork(doc.URL)) sources.unshift(extraCards(content, kind));
     for (const source of sources) for (const { card, anchor, body, excerpt, href, longOnly } of source) {
+      if (card) looked.add(card);
       if (!card || !anchor || seen.has(card) || !doubanVisible(anchor) || card.closest("form, [contenteditable=true]")) continue;
       const url = publicUrl(href, origin);
       const local = bodyText(body), preview = bodyText(excerpt);
@@ -251,9 +257,13 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   }
 
   function scan() {
+    region = doc.body; looked = new Set(); around = null;
     if (reason === "off") { for (const row of rows.values()) row.badge.remove(); rows.clear(); reviews.clear(); return; }
     const content = doc.querySelector("#content") ?? doc.body, seen = new Set();
     const kind = route(doc.URL);
+    // A single post is looked for in the whole document, and so is the sign-in link that tells a guest's view.
+    // Lists are read inside the content column only.
+    if (publicUrl(doc.URL) || kind === "topic") looked.add(doc.body); else region = content;
     if (publicUrl(doc.URL)) scanReview(content, seen);
     if (isDoubanWork(doc.URL)) scanCards(doc.querySelector("#content .article") ?? content, seen);
     if (kind && (community || isDoubanWork(doc.URL))) scanExtra(content, seen, kind);
@@ -519,9 +529,31 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     else { void reconnect(); schedule(); }
   }
 
-  const observer = new win.MutationObserver((changes) => {
-    if (changes.some(({ target }) => !(target.nodeType === 1 ? target : target.parentElement)?.closest(`.${BADGE}`))) schedule();
-  });
+  // Whether a change to the page can alter what a scan finds. Text counts inside a card. So do `style`, `hidden`
+  // and `aria-hidden` on a card, inside it or on something around it: that is how a body is folded or shown.
+  // Elements added or removed, and the other watched attributes (a class or a link can make a card, or mark the
+  // page as restricted), count anywhere in the region. Our own badges never count, unless the page took one away.
+  function matters({ type, target, attributeName, addedNodes, removedNodes }) {
+    const el = target.nodeType === 1 ? target : target.parentElement;
+    if (!el || el.closest(`.${BADGE}`)) return false;
+    const within = () => { for (let node = el; node; node = node.parentElement) if (looked.has(node)) return true; return false; };
+    if (type === "childList") {
+      let text = false;
+      for (const nodes of [addedNodes, removedNodes]) for (const node of nodes) {
+        if (node.nodeType !== 1) text = true;
+        else if (!node.classList.contains(BADGE)) { if (region.contains(el) || node.contains(region)) return true; }
+        else { const row = mine.get(node); if (row && rows.get(row.card) === row && !node.isConnected) return true; }
+      }
+      return text && within();
+    }
+    if (type === "characterData") return within();
+    if (attributeName === "style" || attributeName === "hidden" || attributeName === "aria-hidden") {
+      if (!around) { around = new Set(); for (const card of looked) for (let node = card.parentElement; node && !around.has(node); node = node.parentElement) around.add(node); }
+      return around.has(el) || within();
+    }
+    return region.contains(el) || el.contains(region);
+  }
+  const observer = new win.MutationObserver((changes) => { if (needsScan || changes.some(matters)) schedule(); });
   const owner = badgeOwner(doc, "douban", active => {
     if (active) {
       observer.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "style", "href", "data-private", "data-visibility", "data-collapsed"] });
