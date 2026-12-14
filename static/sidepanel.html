@@ -13,6 +13,12 @@
   <button id="btn-settings" class="icon" aria-label="设置" title="设置">⚙</button>
 </header>
 
+<section id="stats-note" class="ask" hidden>
+  <h2>使用统计已开启</h2>
+  <p>每天最多一次，人乎会把检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给人乎的统计服务，它运行在 Google 的云服务上。用来了解使用量、在官网显示累计数字。不含账号、正文和网址，也不含帖子。每批带一个随机批次号和这个安装的随机编号，只用来认出重复发来的同一批、限制每个安装一天一批。开始计数后至少过一天才发第一批。点“关闭”就不再发送，并删除本机待发的数字和随机编号；以后也能在设置里改。<a id="share-what" class="link stats-what" target="_blank" rel="noopener">具体发什么</a></p>
+  <div class="row"><button id="note-ok" class="primary">知道了</button><button id="note-off">关闭</button></div>
+</section>
+
 <section id="bili-offer" hidden>
   <p id="offer-copy"></p>
   <div class="row"><button id="btn-bili-on" class="primary">开启自动标记</button><button id="btn-bili-no" class="link">暂不开启</button></div>
@@ -99,14 +105,10 @@
   <span class="row"><b id="today"></b>次<span id="week"></span></span>
   <span class="muted" id="all-time"></span>
 </button>
-<section id="stats-note" class="ask" hidden>
-  <h2>匿名使用统计已开启</h2>
-  <p>每天最多一次，人乎会把检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给统计服务，用来了解使用量、在官网显示累计数字。每批带一个随机批次号和这个安装的随机编号，只用来去重、限制每个安装一天一批。不含正文、网址、帖子和账号。开始计数后至少过一天才发第一批。点“关闭”就不再发送，并删除本机待发的数字和随机编号；以后也能在设置里改。<a id="share-what" class="link" target="_blank" rel="noopener">具体发什么</a></p>
-  <div class="row"><button id="note-ok" class="primary">知道了</button><button id="note-off">关闭</button></div>
-</section>
 <section id="posts-ask" class="ask" hidden>
   <h2>再多分享一点：检测过的帖子？</h2>
-  <p>基础统计已经开启，这一项是额外的，默认不分享。同意后，每天那一批里会带上自动检测过的公开帖子：平台、帖子编号、标题、作者（昵称和主页编号）、发布时间，赞、评论、收藏等公开数字，检测分数、字数、一个无法还原出正文的指纹，以及你有没有展开或点开它。用来分析哪类内容的 AI 写作信号多、改进模型。不含正文，不含你的账号，无痕窗口里的不记。这等于让人乎知道你的浏览器里出现过哪些帖子，介意就选“不用”。随时能在设置里关掉，关掉会删除本机还没发出的记录。<a id="posts-what" class="link" target="_blank" rel="noopener">具体发什么</a></p>
+  <p>基础统计已经开启，这一项是额外的，默认不分享。同意后，每天那一批里会带上自动检测过的帖子。主要几项是：平台、帖子编号、标题、作者（昵称和主页编号）、发布时间，赞、评论、收藏等数字，检测分数、字数，一个不能还原出正文的指纹（手里有同一段文字的人能算出同样的指纹），以及你有没有展开或点开它。完整清单见“具体发什么”。用来分析哪类内容的 AI 写作信号多、改进模型。</p>
+  <p>记录长期保存，发出后无法按人撤回，会按作者汇总（只有维护者能看到）。它和基础统计同一批发出，那一批带着这个安装的随机编号；统计服务不把这个编号和帖子记录存在一起。不含正文，无痕窗口里的不记。人乎不读取你的登录账号；如果被检测的是你自己发的帖子，作者一栏就是你。这等于让人乎知道你的浏览器里出现过哪些帖子，介意就选“不用”。随时能在设置里关掉，关掉会删除本机还没发出的记录。<a id="posts-what" class="link stats-what" target="_blank" rel="noopener">具体发什么</a></p>
   <div class="row"><button id="posts-yes">分享帖子信息</button><button id="posts-no">不用</button></div>
 </section>
 <button id="platforms" type="button"><span>自动标记</span><span id="active-sites"></span><span aria-hidden="true">›</span></button>
@@ -114,7 +116,7 @@
 </div>
 
 <div id="footprint" hidden>
-  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted">仅存本机</span></header>
+  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted" id="foot-local">仅存本机</span></header>
   <div class="foot-total"><span class="muted">累计完成检测</span><div><b id="foot-count"></b> 次</div><span id="foot-chars"></span></div>
   <h2>近 7 天 <span id="foot-week-total" class="muted"></span></h2>
   <div id="foot-week"></div>
@@ -131,8 +133,8 @@
   </details>
   <section id="shared" hidden><h2>分享给人乎的统计</h2><p id="shared-state" class="hint"></p><button id="shared-settings" class="link">在设置里更改</button></section>
   <section id="waiting" hidden>
-    <h2>待发送的帖子信息 <span id="waiting-count" class="muted"></span></h2>
-    <p class="hint">这台设备上还没确认送达的记录，一条不少。发出去的就是下面这些，没读到的项不会发送。点开一条能看到全部内容，也能删除。</p>
+    <h2 id="waiting-title" tabindex="-1">待发送的帖子信息 <span id="waiting-count" class="muted"></span></h2>
+    <p class="hint">这台设备上还没确认送达的记录，一条不少。发出去的就是下面这些，没读到的项不会发送。点开一条能看到全部内容，也能删除。标着“已发出，等待确认”的可能已经送达：删除只去掉这台设备上的这一份，已经送达的收不回来。</p>
     <div id="waiting-list"></div>
     <button id="waiting-clear" class="link" hidden>全部删除</button>
   </section>
@@ -148,11 +150,13 @@
 <h3>后台运行</h3>
 <label class="sw"><span>关闭侧边栏后继续检测<small>十分钟没有检测就释放模型占用的内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
 <section id="community" hidden>
-<h3>匿名使用统计</h3>
-<label class="sw"><span>分享基础统计<small>默认开启。每天最多一次，把新增的检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给人乎的统计服务，用于了解使用量和官网的累计数字。不含正文、网址、帖子和账号。每批带一个随机批次号和这个安装的随机编号，只用来去重、限制每个安装一天一批。关闭后不再发送，本机待发的数字和随机编号一起删除；已经计入汇总的数字无法按人撤回。</small></span><input type="checkbox" class="tog" id="share-counts" disabled></label>
+<h3>使用统计与帖子信息</h3>
+<label class="sw"><span>分享基础统计</span><input type="checkbox" class="tog" id="share-counts" aria-describedby="share-counts-about" disabled></label>
+<p id="share-counts-about" class="hint">默认开启。每天最多一次，把新增的检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给人乎的统计服务（运行在 Google 的云服务上），用于了解使用量和官网的累计数字。不含账号、正文和网址，也不含帖子。每批带一个随机批次号和这个安装的随机编号，只用来认出重复发来的同一批、限制每个安装一天一批。关闭后不再发送，本机待发的数字和随机编号一起删除；已经计入汇总的数字无法按人撤回。<a class="link stats-what" target="_blank" rel="noopener">具体发什么</a></p>
 <p id="share-progress" class="hint" hidden></p>
 <div id="posts-row">
-<label class="sw"><span>分享检测过的帖子信息<small>默认关闭，需先开启基础统计。开启后，每天那一批里会带上自动检测过的公开帖子：平台、帖子编号、标题、作者（昵称和主页编号）、发布时间，赞、评论、收藏等公开数字，检测分数、字数、一个无法还原出正文的指纹，以及你有没有展开或点开它。不含正文和你的账号，无痕窗口里的不记。关闭会删除本机还没发出的记录；已经发出的不带安装编号，无法按人撤回。</small></span><input type="checkbox" class="tog" id="share-posts" disabled></label>
+<label class="sw"><span>分享检测过的帖子信息</span><input type="checkbox" class="tog" id="share-posts" aria-describedby="share-posts-about" disabled></label>
+<p id="share-posts-about" class="hint">默认关闭，需先开启基础统计。开启后，每天那一批里会带上自动检测过的帖子。主要几项是：平台、帖子编号、标题、作者（昵称和主页编号）、发布时间，赞、评论、收藏等数字，检测分数、字数，一个不能还原出正文的指纹（手里有同一段文字的人能算出同样的指纹），以及你有没有展开或点开它；完整清单见上面的“具体发什么”。不含正文，无痕窗口里的不记。人乎不读取你的登录账号；如果被检测的是你自己发的帖子，作者一栏就是你。记录长期保存，会按作者汇总（只有维护者能看到）。它和基础统计同一批发出，那一批带着这个安装的随机编号；统计服务不把这个编号和帖子记录存在一起，所以已经送达的无法按人撤回。关闭会删除本机还没发出的记录。</p>
 <p id="posts-progress" class="hint" hidden></p>
 </div>
 </section>
