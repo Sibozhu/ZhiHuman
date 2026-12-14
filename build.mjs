@@ -112,6 +112,9 @@ if (QUICK) {
   writeFileSync(`${OUT}/manifest.json`, JSON.stringify(mf, null, 2));
 }
 // What this build is. scripts/package.py refuses to package anything but a release build, and wants to be told
-// whether statistics are meant to be in it.
-writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, quickFirstBatch: QUICK }));
+// whether statistics are meant to be in it. `countsDefault` says how the counts start in this code ("on": counted
+// until switched off). Earlier code of the same version number asked first and wrote no such field: a build or a
+// ZIP left over from it is refused by scripts/package.py and scripts/publish-store.mjs. Change the value whenever
+// that default changes.
+writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, countsDefault: "on", quickFirstBatch: QUICK }));
 console.log("built", OUT, "browser", BROWSER, "model", MODEL, "| channel", CHANNEL, "| statistics", collector ? "collector configured" : "none");

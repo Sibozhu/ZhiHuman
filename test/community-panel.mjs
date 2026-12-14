@@ -4,9 +4,10 @@
 // model, and the record that ends up waiting in the queue. Nothing is sent: the first batch is a day away and the
 // collector id is made up.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
@@ -70,17 +71,54 @@ try {
   // 2. The store build.
   const info = dir => JSON.parse(readFileSync(join(dir, "build-info.json"), "utf8"));
   const release = build("store", {});
-  assert.deepEqual(info(release), { channel: "release", statistics: true, quickFirstBatch: false });
+  assert.deepEqual(info(release), { channel: "release", statistics: true, countsDefault: "on", quickFirstBatch: false });
+  // What the build tells Chrome the hidden page is for is true of counts that are on until switched off.
+  const background = readFileSync(join(release, "background.js"), "utf8");
+  assert.ok(background.includes("Unless the user has turned anonymous usage statistics off, it also reads the locally stored statistics queue to send the daily batch.") && !/opted in/i.test(background));
   const manifest = JSON.parse(readFileSync(join(release, "manifest.json"), "utf8"));
   assert.ok(!manifest.host_permissions.some(h => h.includes("google")), "the collector needs no host permission");
   assert.ok(manifest.permissions.includes("alarms") && !manifest.version_name && manifest.name === "__MSG_extensionName__");
   // The switch of the retired experiment builds nothing any more; the quick first batch is still a test build.
   const quick = build("quick", { PULSE_QUICK: "1", PULSE_DETAIL: "1" });
-  assert.deepEqual(info(quick), { channel: "test", statistics: true, quickFirstBatch: true });
+  assert.deepEqual(info(quick), { channel: "test", statistics: true, countsDefault: "on", quickFirstBatch: true });
   const qm = JSON.parse(readFileSync(join(quick, "manifest.json"), "utf8"));
   assert.deepEqual([qm.name, qm.version_name], ["人乎 · 测试版", `${version} test (quick first batch)`]);
   assert.throws(() => build("bad", { PULSE_QUICK: "1", PULSE_DEPLOYMENT: "" }), "a quick first batch needs a collector");
   for (const file of ["offscreen.js", "sidepanel.js", "sidepanel.html"]) assert.equal(/PULSE_DETAIL|share-samples|同帖对照/.test(readFileSync(join(quick, file), "utf8")), false, file);
+
+  // 2x. The same version number was built before from code that asked first and counted nothing by default. A
+  // dist/ or a store ZIP left over from it must not be packaged or submitted: both scripts want countsDefault "on".
+  // They run on a copy of the tree (they read dist/ and release/ next to themselves) against a stand-in store.
+  {
+    const tree = join(temp, "tree"), at = (p) => new URL(p, import.meta.url).pathname;
+    mkdirSync(join(tree, "scripts"), { recursive: true });
+    for (const f of ["scripts/package.py", "scripts/publish-store.mjs", "package.json"]) cpSync(at("../" + f), join(tree, f));
+    cpSync(release, join(tree, "dist"), { recursive: true });
+    const run = (cmd, args, env = {}) => new Promise(done => execFile(cmd, args, { cwd: tree, env: { ...process.env, RELEASE_STATS: "on", ...env } }, (error, stdout, stderr) => done({ code: error ? error.code : 0, text: stdout + stderr })));
+    const stamp = (fields) => writeFileSync(join(tree, "dist", "build-info.json"), JSON.stringify(fields));
+    const current = info(release), { countsDefault, ...older } = current;
+    const store = createServer((request, reply) => { reply.setHeader("Content-Type", "application/json"); reply.end("{}"); });
+    await new Promise(r => store.listen(0, "127.0.0.1", r));
+    const cws = { CWS_API_BASE: `http://127.0.0.1:${store.address().port}`, CWS_ACCESS_TOKEN: "t", CWS_PUBLISHER_ID: "p" };
+    try {
+      let packed = await run("python3", ["scripts/package.py"]);
+      assert.deepEqual([packed.code, /zhihuman-chrome-web-store\.zip/.test(packed.text)], [0, true], packed.text);
+      let checked = await run("node", ["scripts/publish-store.mjs", "check"], cws);
+      assert.deepEqual([checked.code, /can be submitted/.test(checked.text)], [0, true], checked.text);
+      // The ZIP is from the earlier code: refused, whatever dist/ holds now.
+      for (const [fields, why] of [[older, "no field"], [{ ...current, countsDefault: "ask" }, "another value"]]) {
+        stamp(fields);
+        packed = await run("python3", ["scripts/package.py"]);
+        assert.deepEqual([packed.code, /built from older code/.test(packed.text)], [1, true], `package.py, ${why}: ${packed.text}`);
+      }
+      // package.py refused, so the good ZIP is still there; now put an older one in its place.
+      stamp(older);
+      execFileSync("python3", ["-c", "import sys,zipfile\nz=zipfile.ZipFile(sys.argv[1],'w')\nfor n in ('manifest.json','build-info.json'): z.write(sys.argv[2]+'/'+n,n)\nz.close()", join(tree, "release", "zhihuman-chrome-web-store.zip"), join(tree, "dist")]);
+      checked = await run("node", ["scripts/publish-store.mjs", "check"], cws);
+      assert.deepEqual([checked.code, /built from older code/.test(checked.text)], [1, true], `publish-store: ${checked.text}`);
+    } finally { store.close(); }
+  }
+  console.log("ok - packaging and the store check refuse a build of this version that did not have the counts on by default");
 
   // 2a. Nobody chose anything: the counts are on, and the panel says so once, first thing, with a way out right
   // there. The question about posts is a separate matter and is not on screen with it: it comes the next time the

@@ -81,6 +81,8 @@ function localPackage() {
   try { info = entry("build-info.json"); }
   catch { fail("The ZIP does not say how it was built (no build-info.json). Rebuild and repackage."); }
   if (info.channel !== "release" || info.quickFirstBatch) fail("The ZIP is a test build. Rebuild with a plain `npm run build` and repackage.");
+  // … nor one built from the earlier code of this version, in which statistics asked first (build.mjs).
+  if (info.countsDefault !== "on") fail("The ZIP was built from older code (statistics that ask first, or another default). Rebuild and repackage.");
   const intended = process.env.RELEASE_STATS;
   if (!["on", "off"].includes(intended) || (intended === "on") !== info.statistics)
     fail(`The ZIP was built ${info.statistics ? "with" : "without"} the statistics collector. Set RELEASE_STATS=on or RELEASE_STATS=off to say which one this release is meant to be; they must agree.`);

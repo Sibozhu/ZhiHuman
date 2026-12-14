@@ -17,6 +17,9 @@ package = json.loads((root / "package.json").read_text(encoding="utf-8"))
 info = json.loads((dist / "build-info.json").read_text(encoding="utf-8"))
 if info["channel"] != "release" or info["quickFirstBatch"] or "version_name" in manifest:
     raise SystemExit("dist/ is a test build. Run a plain `npm run build` (with PULSE_DEPLOYMENT only, if statistics are intended).")
+# The same version number was built before with statistics that asked first. That code wrote no countsDefault.
+if info.get("countsDefault") != "on":
+    raise SystemExit("dist/ was built from older code (statistics that ask first, or another default). Run npm run build again.")
 intended = os.environ.get("RELEASE_STATS")
 if intended not in ("on", "off") or (intended == "on") != info["statistics"]:
     raise SystemExit(f"dist/ was built {'with' if info['statistics'] else 'without'} the statistics collector. "
