@@ -79,6 +79,10 @@ function formatInput(text, scope) {
 export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   const win = doc.defaultView, rows = new Map(), reviews = new Map(), nonce = crypto.randomUUID();
   const finishing = new Map();
+  // What the last scan read: `region` is the part of the page it searched, `looked` the cards it found there
+  // (also the ones it passed over), `mine` our badges. A change anywhere else cannot alter what a scan finds.
+  const mine = new WeakMap();
+  let region = doc.body, looked = new Set(), around = null;
   let port = null, connecting = false, stopped = false, serial = 0, frame = 0, retry = 0, pauseTimer = 0, needsScan = false;
   let reason = "starting", enabled = false, pausedUntil = 0, reads = 0, readErrors = 0, reading = null, scoring = null;
   const research = observations(m => port?.postMessage(m));
@@ -109,7 +113,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
         state = "partial";
         if (outcome.incomplete) state = "incomplete";
         label = previewLabel(pct, outcome.incomplete, excerpt);
-        tip = `初步结果覆盖${excerpt ? "摘要" : "正文"}开头约 ${chars} 字。${outcome.incomplete ? "其余部分的检测已中断。" : "其余部分检测完成后会自动更新。"}`;
+        tip = `初步结果覆盖${excerpt ? "摘要" : "正文"}开头约 ${chars} 字。${outcome.incomplete ? "其余部分的检测已中断，点击这个标记可继续检测。" : "其余部分检测完成后会自动更新。"}`;
       } else {
         state = "done";
         label = `${excerpt ? "摘要 " : ""}${pct}% AI`;
@@ -149,6 +153,9 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       label = PROCESSING;
       tip = state === "running" ? "正在本地检测这条内容。" : "等待本地检测。";
     }
+    // A failed badge takes a click or the keyboard: that asks for the card once more.
+    if (state === "error" || state === "incomplete") { badge.tabIndex = 0; badge.setAttribute("role", "button"); }
+    else { badge.removeAttribute("tabindex"); if (row.detail) badge.setAttribute("role", "status"); else badge.removeAttribute("role"); }
     paintLabel(badge, label);
     badge.title = tip;
     badge.setAttribute("aria-label", label === PROCESSING ? tip : label);
@@ -162,7 +169,9 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (!row) {
       const badge = doc.createElement("span"); badge.className = BADGE;
       row = { card, badge, key: null, input: null, outcome: null };
-      rows.set(card, row);
+      rows.set(card, row); mine.set(badge, row);
+      const again = (e) => { if ((e.type === "click" || e.key === "Enter" || e.key === " ") && tryAgain(row)) { e.preventDefault(); e.stopPropagation(); } };
+      badge.addEventListener("click", again); badge.addEventListener("keydown", again);
     }
     row.anchor = anchor;
     return row;
@@ -188,12 +197,12 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     const row = rowFor(content, heading);
     row.detail = true;
     row.expand = folded && !text;
-    row.badge.setAttribute("role", "status");
     setInput(row, url ?? null, text ? formatInput(text, "full") : null);
   }
 
   function scanCards(content, seen) {
     for (const card of content.querySelectorAll(CARDS)) {
+      looked.add(card);
       if (card.closest(".discussion")) continue;
       const review = card.matches(REVIEWS);
       if (card.parentElement?.closest(CARDS) || !doubanVisible(card)) continue;
@@ -238,6 +247,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     const sources = [communityCards(content, kind)];
     if (isDoubanWork(doc.URL)) sources.unshift(extraCards(content, kind));
     for (const source of sources) for (const { card, anchor, body, excerpt, href, longOnly } of source) {
+      if (card) looked.add(card);
       if (!card || !anchor || seen.has(card) || !doubanVisible(anchor) || card.closest("form, [contenteditable=true]")) continue;
       const url = publicUrl(href, origin);
       const local = bodyText(body), preview = bodyText(excerpt);
@@ -247,9 +257,13 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   }
 
   function scan() {
+    region = doc.body; looked = new Set(); around = null;
     if (reason === "off") { for (const row of rows.values()) row.badge.remove(); rows.clear(); reviews.clear(); return; }
     const content = doc.querySelector("#content") ?? doc.body, seen = new Set();
     const kind = route(doc.URL);
+    // A single post is looked for in the whole document, and so is the sign-in link that tells a guest's view.
+    // Lists are read inside the content column only.
+    if (publicUrl(doc.URL) || kind === "topic") looked.add(doc.body); else region = content;
     if (publicUrl(doc.URL)) scanReview(content, seen);
     if (isDoubanWork(doc.URL)) scanCards(doc.querySelector("#content .article") ?? content, seen);
     if (kind && (community || isDoubanWork(doc.URL))) scanExtra(content, seen, kind);
@@ -438,6 +452,17 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     }
   }
 
+  // The reader clicked a badge whose detection failed: the card is put back in line, or its rest is. Nothing
+  // is asked again without a click. While detection is off the card waits like any other.
+  function tryAgain(row) {
+    const { outcome } = row;
+    if (rows.get(row.card) !== row || !(outcome?.state === "error" || outcome?.incomplete)) return false;
+    if (outcome.incomplete) outcome.incomplete = false; else row.outcome = null;
+    paint(row);
+    updateViewport();
+    return true;
+  }
+
   function scoreResult(message) {
     const { key } = message;
     const first = scoring?.key === key;
@@ -460,7 +485,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       } else if (message.type === "partial-final" && row.outcome?.partial) row.outcome.incomplete = true;
       else if (message.type === "allow") row.outcome = { state: "verified", label: "已核验", tip: message.text };
       else if (message.type === "skip") row.outcome = { state: "short", label: message.label, tip: message.tip };
-      else if (message.type === "error") row.outcome = { state: "error", label: "检测失败", tip: message.message };
+      else if (message.type === "error") row.outcome = { state: "error", label: "检测失败", tip: `${message.message}\n点击这个标记可重新检测。` };
       paint(row);
     }
     if (message.partial && !finishing.has(key)) withdrawRemainder(key);
@@ -504,9 +529,31 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     else { void reconnect(); schedule(); }
   }
 
-  const observer = new win.MutationObserver((changes) => {
-    if (changes.some(({ target }) => !(target.nodeType === 1 ? target : target.parentElement)?.closest(`.${BADGE}`))) schedule();
-  });
+  // Whether a change to the page can alter what a scan finds. Text counts inside a card. So do `style`, `hidden`
+  // and `aria-hidden` on a card, inside it or on something around it: that is how a body is folded or shown.
+  // Elements added or removed, and the other watched attributes (a class or a link can make a card, or mark the
+  // page as restricted), count anywhere in the region. Our own badges never count, unless the page took one away.
+  function matters({ type, target, attributeName, addedNodes, removedNodes }) {
+    const el = target.nodeType === 1 ? target : target.parentElement;
+    if (!el || el.closest(`.${BADGE}`)) return false;
+    const within = () => { for (let node = el; node; node = node.parentElement) if (looked.has(node)) return true; return false; };
+    if (type === "childList") {
+      let text = false;
+      for (const nodes of [addedNodes, removedNodes]) for (const node of nodes) {
+        if (node.nodeType !== 1) text = true;
+        else if (!node.classList.contains(BADGE)) { if (region.contains(el) || node.contains(region)) return true; }
+        else { const row = mine.get(node); if (row && rows.get(row.card) === row && !node.isConnected) return true; }
+      }
+      return text && within();
+    }
+    if (type === "characterData") return within();
+    if (attributeName === "style" || attributeName === "hidden" || attributeName === "aria-hidden") {
+      if (!around) { around = new Set(); for (const card of looked) for (let node = card.parentElement; node && !around.has(node); node = node.parentElement) around.add(node); }
+      return around.has(el) || within();
+    }
+    return region.contains(el) || el.contains(region);
+  }
+  const observer = new win.MutationObserver((changes) => { if (needsScan || changes.some(matters)) schedule(); });
   const owner = badgeOwner(doc, "douban", active => {
     if (active) {
       observer.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "class", "style", "href", "data-private", "data-visibility", "data-collapsed"] });

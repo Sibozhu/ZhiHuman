@@ -1,13 +1,13 @@
 <!-- 此文件由 site/roadmap.json 生成。更新后运行 npm run site:docs。 -->
 # 适配路线图
 
-人乎目前已适配知乎、B 站、豆瓣作品与社区。[已适配范围与截图](README.md#已适配的平台) · [官网进度](https://sibozhu.github.io/ZhiHuman/roadmap/)
+人乎目前已适配知乎、B 站、豆瓣作品与社区。[已适配范围与截图](README.md#已适配的平台) · [官网进度](https://zhihuman.web.app/roadmap/)
 
 ## 最近进展
 
-- **三站标签稳定性改进。** 减少重复绘制，悬停可查看处理阶段。 [v0.19.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.1)
+- **七日趋势卡与检测足迹。** 侧边栏查看今日和累计检测次数，足迹只存在本机。 [v0.21.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0)
+- **豆瓣作品与社区。** 新增读书、音乐、游戏、舞台剧评论，以及小组、日记、广播等社区页面。 [v0.20.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.20.0)
 - **平台标记集中管理。** 新增知乎专栏、B 站个人空间和搜索页支持，优先检测屏幕中的内容。 [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0)
-- **豆瓣电影已适配。** 作品页和列表逐条标记，单篇影评标签上线。 [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0)
 - **B 站按语言选字幕。** 将字幕列表和单条字幕的读取拆成两步。 [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55)
 
 ## 近期可认领

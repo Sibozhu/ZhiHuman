@@ -9,17 +9,17 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const long = (c) => Array.from({ length: 12 }, () => `${c}这是一段用来测试的中文字幕,讲的是图书馆每天早上开门以后的事情。`.repeat(6)); // about 2400 characters: three chunks
 const short = (c) => [`${c}这是一段用来测试的中文字幕,讲的是图书馆每天早上开门以后的事情。`.repeat(14)];
 
-function setup({ staged = true } = {}) {
-  const posted = [], timings = [], usage = []; let enabled = true;
+function setup({ staged = true, stored = {} } = {}) {
+  const posted = [], timings = [], usage = [], saved = []; let enabled = true;
   const feed = initFeed({ name: "bili-feed", jobPrefix: "bili:", staged, restDelayMs: 0, ensureWorker: async () => {}, postToWorker: (m) => posted.push(m), bilingual: true,
     chunkStats: (r) => ({ chars: r.chars, weakChars: r.weak, strongChars: 0, sents: 1, flagged: r.weak ? 1 : 0, strong: 0 }), thresholds: () => ({ ai: 0.5, token: 0.4, strong: 0.8 }),
-    isEnabled: () => enabled, onUsage: n => usage.push(n), onTiming: (t) => timings.push(t), remember: { load: () => ({}), save() {}, ttlMs: 1e9, statusTtlMs: 1e9, max: 50 } });
+    isEnabled: () => enabled, onUsage: n => usage.push(n), onTiming: (t) => timings.push(t), remember: { load: () => structuredClone(stored), save: (all) => { saved.push(structuredClone(all)); }, ttlMs: 1e9, statusTtlMs: 1e9, max: 50 } });
   const connect = (incognito = false) => { const sent = []; let listener = null, gone = null;
     onConnect({ name: "bili-feed", sender: { tab: { id: 1, incognito } }, postMessage: (m) => sent.push(m), onMessage: { addListener: (fn) => { listener = fn; } }, onDisconnect: { addListener: (fn) => { gone = fn; } } });
     return { sent, say: (m) => listener(m), close: () => gone(), results: () => sent.filter((m) => m.type === "result") }; };
   // The worker: answers the job last posted, chunk by chunk. `weak` of a chunk is its index in the whole text, to tell the turns apart.
   const work = (weakOf = () => 0) => { const job = posted.at(-1); job.chunks.forEach((c, i) => feed.onWorkerMessage({ type: "chunk", job: job.job, index: i, ms: 100, result: { chars: c.length, weak: weakOf(c), pAi: 0.1, bodyTokens: 500, tokens: 512, sentences: [] } })); feed.onWorkerMessage({ type: "done", job: job.job }); };
-  return { feed, usage, posted, timings, connect, work, enable: (on) => { enabled = on; feed.setEnabled(on); } };
+  return { feed, usage, posted, timings, saved, connect, work, enable: (on) => { enabled = on; feed.setEnabled(on); } };
 }
 
 {
@@ -138,6 +138,48 @@ function setup({ staged = true } = {}) {
   assert.equal(posted.at(-1).chunks[0][0], "b"); work(); await tick(); assert.equal(posted.length, 2);
   await new Promise((r) => setTimeout(r, 130)); assert.equal(posted.length, 3); assert.equal(posted.at(-1).chunks[0][0], "a");
   ok("a rest starts only after a pause in which no new text came");
+}
+{ // A private window: what is learned for it stays in the host's memory and is never written to the record that outlives the host.
+  const old = { result: { pct: 3, level: "clear" }, used: 900, at: Date.now() };
+  const h = setup({ stored: { "bili:old": old } }), hidden = h.connect(true), page = h.connect();
+  const finish = async () => { await tick(); while (h.feed.pending) { h.work(); await tick(); } };
+  const answer = (p, key) => { p.say({ type: "peek", keys: [key] }); return p.sent.at(-1); };
+  hidden.say({ type: "score", key: "bili:secret", paragraphs: long("s") }); await finish();
+  hidden.say({ type: "score", key: "bili:brief", paragraphs: short("b") }); await finish();
+  hidden.say({ type: "note", key: "bili:silent", status: "nosubs", label: "无字幕", tip: "这个视频没有字幕。" });
+  assert.deepEqual(hidden.results().map((m) => `${m.key}${m.partial ? "?" : ""}`), ["bili:secret?", "bili:secret", "bili:brief"]);
+  assert.deepEqual(h.saved, [], "nothing is written for a private window: not a result, not a note");
+  // While the host runs, it is known like anything else, and what was saved earlier is known to the private window too.
+  for (const key of ["bili:secret", "bili:brief", "bili:silent", "bili:old"]) assert.equal(answer(hidden, key).type, "known", key);
+  assert.equal(answer(hidden, "bili:silent").status, "nosubs");
+  assert.equal(answer(page, "bili:secret").type, "known"); assert.ok(answer(page, "bili:secret").result.chars > 2000);
+  assert.deepEqual(h.saved, [], "being asked about it does not write it either");
+  // An ordinary window is remembered as before, and its record carries nothing of the private one.
+  page.say({ type: "score", key: "bili:open", paragraphs: long("o") }); await finish();
+  page.say({ type: "note", key: "bili:mute", status: "nosubs" });
+  assert.equal(h.saved.length, 2);
+  assert.deepEqual(Object.keys(h.saved[0]), ["bili:old", "bili:open"]); assert.deepEqual(Object.keys(h.saved[1]), ["bili:old", "bili:open", "bili:mute"]);
+  assert.deepEqual(h.saved[1]["bili:old"], old); assert.ok(h.saved[1]["bili:open"].result.chars > 2000);
+  assert.ok(!/secret|brief|silent/.test(JSON.stringify(h.saved)));
+  // A text an ordinary window asked for is saved although a private window joined it; one a private window asked for is not, although an ordinary one joined.
+  page.say({ type: "score", key: "bili:both", paragraphs: long("m") }); await tick(); h.work(); await tick();
+  assert.ok(answer(hidden, "bili:both").partial); await finish();
+  assert.deepEqual(hidden.results().at(-1), page.results().at(-1)); assert.ok("bili:both" in h.saved.at(-1));
+  hidden.say({ type: "score", key: "bili:first", paragraphs: long("f") }); await tick(); h.work(); await tick();
+  page.say({ type: "score", key: "bili:first", paragraphs: long("f") }); await finish();
+  assert.equal(page.results().at(-1).key, "bili:first"); assert.ok(!page.results().at(-1).partial);
+  assert.equal(h.saved.length, 3); assert.ok(!("bili:first" in h.saved.at(-1)));
+  // Scored for an ordinary window later (its page did not ask first): from then on it is saved like any other.
+  hidden.say({ type: "note", key: "bili:later", status: "nosubs" }); assert.equal(h.saved.length, 3);
+  page.say({ type: "score", key: "bili:later", paragraphs: long("l") }); await finish();
+  assert.equal(h.saved.length, 4); assert.ok(h.saved.at(-1)["bili:later"].result); assert.ok(answer(hidden, "bili:later").result, "and the newer entry is the one that is known");
+  // The host starts again from what was saved: the private window's videos are unknown, the others known.
+  const next = setup({ stored: h.saved.at(-1) }), reader = next.connect(), again = next.connect(true);
+  for (const p of [reader, again]) {
+    for (const key of ["bili:secret", "bili:brief", "bili:silent", "bili:first"]) assert.equal(answer(p, key).type, "unknown", key);
+    for (const key of ["bili:old", "bili:open", "bili:mute", "bili:both", "bili:later"]) assert.equal(answer(p, key).type, "known", key);
+  }
+  ok("a private window's results and notes are known while the host runs and are never saved");
 }
 { // Without `staged` (Zhihu): one turn, one result, as before.
   const h = setup({ staged: false }), p = h.connect();

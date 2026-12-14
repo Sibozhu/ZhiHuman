@@ -28,7 +28,7 @@
   font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; user-select: none; position: relative;
 }
 .zhai-badge:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 2px; }
-.zhai-badge[data-state="verified"], .zhai-badge[data-state="skip"], .zhai-badge[data-state="error"] { cursor: default; }
+.zhai-badge[data-state="verified"], .zhai-badge[data-state="skip"] { cursor: default; }
 html[data-theme="dark"] .zhai-badge { --zhai-fg: #9aa0a8; --zhai-track: #3a3d42; --zhai-bd: #3a3d42; --zhai-bg: #1f2125; --zhai-weak: #d79a2b; --zhai-strong: #e5584c; }
 .zhai-bar { position: relative; width: 44px; height: 6px; border-radius: 3px; background: var(--zhai-track); overflow: hidden; }
 .zhai-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; transition: width .3s; }

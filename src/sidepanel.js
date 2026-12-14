@@ -885,11 +885,21 @@ function reportUsage(source, chars, pct, manual) {
 }
 normalWindow.then(ok => { if (ok) {
   mountActivity(() => reportUsage("clear"), !!endpoint);
-  mountCommunity();
+  mountCommunity({ openSettings: () => { $("footprint").hidden = true; showSettings(true, "community"); }, privacy: new URL("privacy/#stats", SITE).href });
 } });
 
 // The settings replace the main view; the switches in them keep working while hidden.
-function showSettings(on, at) { $("main").hidden = on; $("settings").hidden = !on; if (on) (at ? $(at) : document.documentElement).scrollIntoView(); else scrollTo(0, 0); }
+function showSettings(on, at) {
+  $("main").hidden = on; $("settings").hidden = !on;
+  if (on) { $("btn-back").focus({ preventScroll: true }); (at ? $(at) : document.documentElement).scrollIntoView(); }
+  else { scrollTo(0, 0); $("btn-settings").focus({ preventScroll: true }); }
+}
+// Escape leaves the settings or the footprint page, the same as the back button.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+  const back = !$("footprint").hidden ? $("foot-back") : !$("settings").hidden ? $("btn-back") : null;
+  if (back) { e.preventDefault(); back.click(); }
+});
 $("platforms").addEventListener("click", () => showSettings(true));
 $("btn-settings").addEventListener("click", () => showSettings(true));
 $("btn-how").addEventListener("click", () => showSettings(true, "how"));

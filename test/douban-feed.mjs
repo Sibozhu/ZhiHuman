@@ -79,6 +79,13 @@ try {
       aiThreshold: 0.5, tokenThreshold: 0.5, strongThreshold: 0.9 });
     if (m.type !== "score") return;
     if (m.notifyStart) postMessage({ type: "started", job: m.job });
+    // A chunk that begins with 丁 or 戊 meets a backend failure the first time it is scored. The model host then
+    // starts the worker afresh, so what has failed already is kept outside the worker (and written before it is acted on).
+    const once = (name) => new Promise((resolve) => { const open = indexedDB.open("fixture-failures", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("seen");
+      open.onsuccess = () => { const tx = open.result.transaction("seen", "readwrite"), store = tx.objectStore("seen"), get = store.get(name);
+        get.onsuccess = () => store.put(1, name); tx.oncomplete = () => resolve(!get.result); }; });
+    if (/^[丁戊]/.test(m.chunks[0]) && await once(m.chunks[0][0] + m.chunks[0].length)) { postMessage({ type: "error", phase: "score", job: m.job, message: "device lost", fatal: true }); return; }
     if (m.chunks[0].length === 660) await new Promise((resolve) => setTimeout(resolve, 3500));
     if (m.chunks.length === 1 && m.chunks[0].length === 1200) await new Promise((resolve) => setTimeout(resolve, 180));
     m.chunks.forEach((text, index) => {
@@ -166,6 +173,56 @@ try {
   await page.$eval("#first", el => el.insertAdjacentHTML("beforeend", '<div class="review-content"><p>' + "甲".repeat(310) + '</p></div>'));
   await waitForLabel(page, "first", "0% AI");
   console.log("Douban prefers newly expanded text over a reused anonymous read.");
+
+  // What makes the script read the page again. Every scan paints every badge once, so the page itself can count
+  // the scans on one badge whose card is left alone.
+  docs.set("/subject/6100207/", comment("watched", "乙".repeat(220)) + comment("other", "甲".repeat(220)));
+  const calm = await newPage();
+  await calm.goto(origin + "/subject/6100207/");
+  await waitForLabel(calm, "watched", "100% AI");
+  await waitForLabel(calm, "other", "0% AI");
+  await calm.bringToFront();
+  await calm.evaluate(() => {
+    window.scans = 0;
+    new MutationObserver((records) => { window.scans += records.length; })
+      .observe(document.querySelector("#watched .zh-douban-badge"), { attributes: true, attributeFilter: ["title"] });
+  });
+  const scans = async (change, ...args) => {
+    const before = await calm.evaluate(() => window.scans);
+    await calm.evaluate(change, ...args);
+    await calm.evaluate(async () => { for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame); });
+    return await calm.evaluate(() => window.scans) - before;
+  };
+  assert.equal(await scans(() => {}), 0, "a page at rest is not read again");
+  // Outside the content column nothing is a card: elements, classes, text, styles and links there are left alone.
+  assert.equal(await scans(() => document.body.insertAdjacentHTML("afterbegin", '<div id="top-bar" class="nav"><a id="tab" href="/explore">发现</a><span id="clock">09:00</span></div>')), 0);
+  assert.equal(await scans(() => document.querySelector("#top-bar").classList.toggle("open")), 0);
+  assert.equal(await scans(() => document.querySelector("#tab").classList.toggle("on")), 0);
+  assert.equal(await scans(() => { document.querySelector("#clock").firstChild.data = "09:01"; }), 0);
+  assert.equal(await scans(() => { document.querySelector("#clock").textContent = "09:02"; }), 0);
+  assert.equal(await scans(() => { document.querySelector("#top-bar").style.top = "-40px"; document.querySelector("#tab").href = "/explore/2"; }), 0);
+  assert.equal(await scans(() => document.querySelector("#top-bar").remove()), 0);
+  // Inside the column but in no card: a new element may hold cards and is read once; its text and its style are not.
+  assert.equal(await scans(() => document.querySelector("#content").insertAdjacentHTML("beforeend", '<div class="aside"><p id="count">12 人看过</p></div>')), 1);
+  assert.equal(await scans(() => { document.querySelector("#count").firstChild.data = "13 人看过"; }), 0);
+  assert.equal(await scans(() => { document.querySelector("#count").textContent = "14 人看过"; }), 0);
+  assert.equal(await scans(() => { document.querySelector(".aside").style.minHeight = "40px"; document.querySelector("#count").hidden = true; }), 0);
+  // A class in the column can make an element a card or mark the page as restricted: read once.
+  assert.equal(await scans(() => document.querySelector(".aside").classList.toggle("open")), 1);
+  // What a scan depends on is read once each: a card's class and text, and the style or class of what is around it.
+  assert.equal(await scans(() => document.querySelector("#other").classList.toggle("hover")), 1);
+  assert.equal(await scans(() => { document.querySelector("#other .comment-info").firstChild.data = "另一位观众"; }), 1);
+  assert.equal(await scans(() => { document.querySelector(".article").style.opacity = "0.99"; }), 1);
+  assert.equal(await scans(() => { document.body.className = "wide"; }), 1);
+  // A new card is read once: the badge we put on it does not start another reading.
+  assert.equal(await scans((html) => document.querySelector("#other").insertAdjacentHTML("afterend", html), comment("added", "乙".repeat(210))), 1);
+  await waitForLabel(calm, "added", "100% AI");
+  // The page takes our badge away: it is put back.
+  assert.equal(await scans(() => document.querySelector("#added .zh-douban-badge").remove()), 1);
+  assert.deepEqual(await calm.$$eval(".zh-douban-badge", (badges) => badges.map((b) => b.textContent)), ["100% AI", "0% AI", "100% AI"]);
+  await calm.close();
+  await page.bringToFront();
+  console.log("Douban reads a page again for changes that can alter its cards, once each; changes elsewhere and its own badges start no scan.");
 
   const priorityPage = await newPage();
   await priorityPage.goto(origin + prioritySubject);
@@ -393,6 +450,33 @@ try {
   assert.deepEqual(reads.slice(refusalStart).map(r=>r.url),[www+"/group/topic/913/"]);
   await restrictedList.close();
   console.log("A private list triggers no read. One forbidden public request pauses the remaining topics.");
+
+  // A backend failure on a whole comment and on the rest of a long review. Each is shown, neither is asked for
+  // again by itself, and a click (or the keyboard) on a badge asks for that card once more.
+  const failing = await open(origin, "/subject/6100205/", comment("fails", "丁".repeat(230)) + comment("fine", "乙".repeat(240)) +
+    review("breaks", null, preview, { extra: hiddenFull("甲".repeat(6000) + "戊".repeat(1200)) }));
+  const shown = (row) => failing.$eval(`#${row} .zh-douban-badge`, (b) => [b.dataset.state, b.textContent, b.title, b.tabIndex, b.getAttribute("role")]);
+  await waitForLabel(failing, "fails", "检测失败");
+  await waitForLabel(failing, "fine", "100% AI");
+  await waitForLabel(failing, "breaks", "仅开头 0% AI");
+  assert.deepEqual(await shown("fails"), ["error", "检测失败", "device lost\n点击这个标记可重新检测。", 0, "button"]);
+  assert.deepEqual((await shown("breaks")).filter((x, i) => i !== 2), ["incomplete", "仅开头 0% AI", 0, "button"]);
+  assert.match((await shown("breaks"))[2], /其余部分的检测已中断，点击这个标记可继续检测。/);
+  assert.deepEqual((await shown("fine")).slice(3), [-1, null]);
+  await failing.$eval("#fails", (el) => el.insertAdjacentHTML("beforeend", "<p>页面后来加上的一行</p>")); // the page is read again
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.deepEqual([(await shown("fails"))[1], (await shown("breaks"))[1]], ["检测失败", "仅开头 0% AI"]);
+  await failing.click("#fails .zh-douban-badge");
+  await waitForLabel(failing, "fails", "100% AI");
+  assert.deepEqual((await shown("fails")).slice(3), [-1, null]);
+  assert.equal((await shown("breaks"))[1], "仅开头 0% AI");
+  await failing.focus("#breaks .zh-douban-badge");
+  await failing.keyboard.press("Enter");
+  await waitForLabel(failing, "breaks", "0% AI…");
+  await waitForLabel(failing, "breaks", "17% AI");
+  assert.match((await shown("breaks"))[2], /正文（7200 字）/);
+  await failing.close();
+  console.log("Douban: after a backend failure the badge says so, nothing is asked again by itself, and a click or the keyboard asks for that card once more.");
   assert.deepEqual(unexpected, []);
   console.log("Book and music works, lists and short comments use only their own anonymous reads while film is paused.");
 } finally {

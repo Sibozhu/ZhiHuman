@@ -26,11 +26,13 @@ export function metadata(key,node,score,action) {
   const [type,id]=key.split(":");
   const vote=node.querySelector('meta[itemprop="upvoteCount"], .VoteButton--up, .vote-up .vote-count, .up-count, .video-like-info, .like-count');
   const label=vote?.content ?? vote?.textContent ?? "";
-  const count=label.replace(/[,\s]/g,"").match(/^(?:赞同|有用|点赞)?(\d+)$/);
+  // "12", "1,234", "赞同 1.2 万". A count that is shown as 0 is 0; null means no count could be read.
+  const count=label.replace(/[,\s\u200b-\u200d]/g,"").match(/^(?:赞同|有用|点赞)?(?:(\d+)|(\d+(?:\.\d+)?)万)$/);
+  const likes=!count?null:count[1]!=null?Number(count[1]):Math.round(Number(count[2])*1e4);
   const title=node.querySelector(".ContentItem-title, h1, h2, h3, .bili-video-card__info--tit, .video-title")?.textContent || "";
   const topic=({movie:"影视",book:"图书",music:"音乐"})[type] ??
     (topics.slice(1).find(k=>title.includes(k)) ?? "未分类");
-  const sample={type,id,likes:count?Number(count[1]):null,score,topic,action};
+  const sample={type,id,likes,score,topic,action};
   return validSample(sample)?sample:null;
 }
 

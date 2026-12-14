@@ -8,7 +8,21 @@ import { toFirefoxManifest } from "./scripts/firefox.mjs";
 const BROWSER = process.env.BROWSER === "firefox" || process.argv.includes("--firefox") ? "firefox" : "chrome";
 const collector = BROWSER==="chrome"?googleEndpoint(process.env.PULSE_DEPLOYMENT):"";
 if (collector && process.env.PULSE_TEST==="1") throw Error("Use only one collector");
-const OUT = process.env.PULSE_TEST === "1" ? "release/pulse-chrome" : BROWSER === "firefox" ? "dist-firefox" : "dist";
+// Statistics in a build, all off unless asked for:
+//   PULSE_DEPLOYMENT=<id>  the opt-in daily counts go to this collector (the store build has it)
+//   PULSE_DETAIL=1         also offer the per-post comparison experiment  } test builds only:
+//   PULSE_QUICK=1          first batch after a minute instead of a day    } never packaged for a store
+//   PULSE_TEST=1           the loopback trial against a local gateway
+const DETAIL = process.env.PULSE_DETAIL === "1", QUICK = process.env.PULSE_QUICK === "1";
+if ((DETAIL || QUICK) && !collector) throw Error("PULSE_DETAIL and PULSE_QUICK need PULSE_DEPLOYMENT (Chrome build)");
+const CHANNEL = DETAIL || QUICK || process.env.PULSE_TEST === "1" || process.env.TEST_GRANT_ALL_SITES || process.env.MODEL_FILES ? "test" : "release";
+// OUT_DIR: build somewhere else, for tests that need a variant without touching dist/.
+const OUT = process.env.OUT_DIR || (process.env.PULSE_TEST === "1" ? "release/pulse-chrome" : BROWSER === "firefox" ? "dist-firefox" : "dist");
+// The output directory is emptied first. Only ever a previous build, or nothing at all: OUT_DIR=. or OUT_DIR=src
+// must not delete the project.
+const built = (dir) => existsSync(`${dir}/build-info.json`) || existsSync(`${dir}/manifest.json`) && existsSync(`${dir}/ort`);
+if (existsSync(OUT) && !built(OUT) && (!statSync(OUT).isDirectory() || readdirSync(OUT).length))
+  throw Error(`${OUT} exists and is not a previous build of this extension. Choose an empty or new directory.`);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(`${OUT}/ort`, { recursive: true }); mkdirSync(`${OUT}/models`, { recursive: true });
 // MODEL=ms (default): the three-head laya-multilingual model; only its graph is packaged, the weights are downloaded on first use.
@@ -26,7 +40,7 @@ const SITE = process.env.SITE_URL || "https://sibozhu.github.io/ZhiHuman/", REPO
 const entries = loadEntries(), problems = validateAll(entries);
 if (problems.length) throw new Error(`allowlist: ${problems.map((p) => `${p.file}: ${p.message}`).join("; ")}`);
 const allowlist = buildIndex(entries);
-const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
+const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __PULSE_DETAIL__: JSON.stringify(DETAIL), __PULSE_QUICK__: JSON.stringify(QUICK), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
 if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
   // Firefox runs the background as a classic event page, and the model host lives in it.
@@ -57,9 +71,6 @@ if ((collector || process.env.PULSE_TEST === "1") && BROWSER !== "firefox") {
   const path = OUT + "/manifest.json";
   const mf = JSON.parse(readFileSync(path, "utf8"));
   mf.permissions.push("alarms");
-  if (collector) {
-    mf.host_permissions=[...(mf.host_permissions??[]),"https://script.google.com/*","https://script.googleusercontent.com/*"];
-  }
   writeFileSync(path, JSON.stringify(mf, null, 2));
 }
 if (process.env.TEST_GRANT_ALL_SITES) {
@@ -93,4 +104,14 @@ if (process.env.MODEL_FILES) {
   mf.version_name = `${mf.version} (${manifest.model}, model in package)`;
   writeFileSync(`${OUT}/manifest.json`, JSON.stringify(mf, null, 2));
 }
-console.log("built", OUT, "browser", BROWSER, "model", MODEL);
+if (DETAIL || QUICK) {
+  // A test build must be impossible to mistake for the store version, in chrome://extensions and in the toolbar.
+  const mf = JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"));
+  mf.name = mf.short_name = "人乎 · 测试版";
+  mf.version_name = `${mf.version} test (${[DETAIL && "post comparison", QUICK && "quick first batch"].filter(Boolean).join(", ")})`;
+  writeFileSync(`${OUT}/manifest.json`, JSON.stringify(mf, null, 2));
+}
+// What this build is. scripts/package.py refuses to package anything but a release build, and wants to be told
+// whether statistics are meant to be in it.
+writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, postComparison: DETAIL, quickFirstBatch: QUICK }));
+console.log("built", OUT, "browser", BROWSER, "model", MODEL, "| channel", CHANNEL, "| statistics", collector ? "opt-in, collector configured" : "none");

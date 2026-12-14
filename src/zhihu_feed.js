@@ -147,7 +147,8 @@ function paint(card, st) {
   let pctWeak = 0, pctStrong = 0, label = "", tip = "";
   if (st.partial && (st.state === "running" || st.state === "incomplete")) {
     label = previewLabel(st.partial.pct, st.state === "incomplete", st.scope === "excerpt");
-    tip = st.state === "incomplete" ? "后续检测中断，仅检测了开头片段。" : "仅根据开头片段估算，正在检测其余文字。";
+    tip = st.state === "running" ? "仅根据开头片段估算，正在检测其余文字。"
+      : st.held ? "检测已暂停，仅检测了开头片段。恢复检测后会继续检测其余文字。" : "后续检测中断，仅检测了开头片段。\n点击:继续检测其余文字。";
   } else if (st.state === "running" && st.pending && st.result) {
     label = previewLabel(st.result.pct, false, st.scope === "excerpt");
     tip = `原范围约 ${st.used} 字，正在更新句子高亮。`;
@@ -170,7 +171,7 @@ function paint(card, st) {
     tip = (idleTip ?? (port ? "检测暂时不可用" : "还没有连接到检测模型")) + (hooks.openPanel ? "\n点击:打开人乎的面板。" : "");
   }
   else if (st.state === "skip") { label = st.label; tip = st.tip; }
-  else if (st.state === "error") { label = "出错"; tip = st.tip ?? "检测失败"; }
+  else if (st.state === "error") { label = "出错"; tip = `${st.tip ?? "检测失败"}\n点击:重新检测。`; }
   b.dataset.processing = label === PROCESSING ? "true" : "false";
   weak.style.width = `${pctWeak}%`; strong.style.width = `${pctStrong}%`;
   paintLabel(num, label);
@@ -201,7 +202,7 @@ function report() {
     const st = states.get(key);
     if (!st) continue;
     n.read++; if (st.scope === "excerpt") n.excerpt++; else n.full++;
-    if (st.state === "done") n.done++; else if (st.state === "verified") n.verified++; else if (st.state === "skip") n.skip++; else if (st.state === "error" || st.state === "incomplete") n.error++; else n.wait++;
+    if (st.state === "done") n.done++; else if (st.state === "verified") n.verified++; else if (st.state === "skip") n.skip++; else if (st.state === "error" || (st.state === "incomplete" && !st.held)) n.error++; else n.wait++;
     if (st.via) n.via[st.via] = (n.via[st.via] ?? 0) + 1;
   }
   try { port.postMessage({ type: "stats", stats: n }); } catch { /* panel gone */ }
@@ -228,7 +229,7 @@ function connect(openPort) {
     }
     else if (m.type === "hold") {
       const st = states.get(m.key);
-      if (st && (st.state === "queued" || st.state === "running")) interrupted(m.key, st);
+      if (st && (st.state === "queued" || st.state === "running")) interrupted(m.key, st, true);
     }
     else if (m.type === "detail") {
       // The sentences the reader asked for, scored over more of the text than the badge first covered.
@@ -251,7 +252,7 @@ function connect(openPort) {
     else if (m.type === "result") {
       const st = states.get(m.key);
       if (st && m.partial) {
-        setState(m.key, { ...st, state: "running", partial: m.result, sentAt: Date.now() });
+        setState(m.key, { ...st, state: "running", partial: m.result, resent: false, sentAt: Date.now() });
       } else if (st) {
         setState(m.key, { ...st, partial: null, state: "done", level: m.result.level, result: m.result });
         if (research.active && !m.cached) {
@@ -286,12 +287,15 @@ function repaintIdle() {
   for (const card of pageCards()) if (!states.has(card.dataset.zhaiKey) && card.querySelector(`.${BADGE}`)) paint(card, { state: "idle" });
 }
 // Do not discard the existing score when an optional detail request is interrupted.
-function interrupted(key, st) {
+// `held`: detection was switched off or its host went away, so a card that has only its first result waits
+// and is asked for again when detection is back. Otherwise the rest failed, and the first result stands.
+function interrupted(key, st, held = false) {
   dropMarks(key);
   if (st.pending && st.result) {
     setState(key, { ...st, state: "done", hl: null, pending: null });
   } else if (st.partial) {
-    setState(key, { ...st, state: "incomplete" });
+    setState(key, { ...st, state: "incomplete", held, resent: false });
+    if (held && !waiting.includes(key)) waiting.push(key);
   } else {
     setState(key, { ...st, state: "idle", hl: null, pending: null });
     if (!waiting.includes(key)) waiting.push(key);
@@ -309,7 +313,7 @@ const retryTimer = setInterval(() => {
 
 // Preserve completed work when the host disconnects or detection is disabled.
 function idleAll() {
-  for (const [key, st] of states) if (st.state === "queued" || st.state === "running") { interrupted(key, st); }
+  for (const [key, st] of states) if (st.state === "queued" || st.state === "running") { interrupted(key, st, true); }
 }
 
 // Keep at most two first results outstanding and bound the backlog of previews.
@@ -331,7 +335,7 @@ function pump() {
   if (!enabled || document.hidden) return;
   let out = 0, previews = 0;
   for (const st of states.values()) {
-    if (st.state === "running" && st.partial) previews++;
+    if (st.state === "running" && st.partial && !st.resent) previews++;
     else if (st.state === "queued" || st.state === "running") out++;
   }
   if (previews >= 4) return;
@@ -340,9 +344,12 @@ function pump() {
     for (let i = 0; i < waiting.length; i++) { const d = distance(waiting[i]); if (d < bd) { bd = d; bi = i; } }
     if (bi < 0) break;
     const key = waiting.splice(bi, 1)[0], st = states.get(key);
-    if (!st || st.state !== "idle") continue;
-    setState(key, { ...st, state: "queued", sentAt: Date.now() });
-    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta }); out++; } catch { setState(key, { ...st, partial: null, state: "idle" }); waiting.push(key); return; }
+    // A held first result is sent as it was the first time: the host takes it up where it stopped, or starts
+    // over if it no longer has it. Until the host answers, it takes one of the two slots like a new text.
+    const held = st?.state === "incomplete" && st.held;
+    if (!st || (st.state !== "idle" && !held)) continue;
+    setState(key, held ? { ...st, state: "running", held: false, resent: true, sentAt: Date.now() } : { ...st, state: "queued", sentAt: Date.now() });
+    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta }); out++; } catch { setState(key, held ? st : { ...st, partial: null, state: "idle" }); waiting.push(key); return; }
   }
 }
 
@@ -533,6 +540,13 @@ function onBadge(card) {
     return;
   }
   if (!st) return;
+  // A card that failed is asked for once more when the reader clicks its badge, and only then.
+  if (st.state === "error" || (st.state === "incomplete" && !st.held)) {
+    setState(key, st.state === "error" ? { ...st, state: "idle", tip: null } : { ...st, held: true });
+    if (!waiting.includes(key)) waiting.push(key);
+    pump();
+    return;
+  }
   if (!highlightsVisible && st.state === "done") { hint(key, HIGHLIGHTS_OFF); return; }
   if (st.hl) { dropMarks(key); setState(key, { ...st, hl: null, off: true }); return; }
   if (st.state === "queued" || st.state === "running" || st.state === "idle") { hint(key, "检测完成后再点,可以高亮句子"); return; }

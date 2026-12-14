@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://sibozhu.github.io/ZhiHuman/"><img src="site/hero/readme-zh.svg" alt="人乎 · ZhiHuman · 在原页面查看 AI 写作信号。"></a>
+  <a href="https://zhihuman.web.app/"><img src="site/hero/readme-zh.svg" alt="人乎 · ZhiHuman · 在原页面查看 AI 写作信号。"></a>
 </p>
 
 <p align="center">
@@ -13,20 +13,21 @@
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="site/hero/chrome-zh.svg" alt="Chrome 商店安装"></a>&nbsp;
-  <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install"><img src="site/hero/zip-zh.svg" alt="手动安装 ZIP"></a>
+  <a href="https://zhihuman.web.app/install/chrome/#manual-install"><img src="site/hero/zip-zh.svg" alt="手动安装 ZIP"></a>
 </p>
 
 <p align="center">
   <a href="#firefox">Firefox</a> ·
   <a href="#油猴">油猴</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS</a>
+  <a href="https://zhihuman.web.app/install/macos/">macOS</a>
 </p>
 
 ---
 
 <p align="center">
-  <a href="https://sibozhu.github.io/ZhiHuman/">官网</a> ·
+  <a href="https://zhihuman.web.app/">官网</a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/">镜像</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本</a> ·
   <a href="#平台与语种进展">认领任务</a> ·
   <a href="ROADMAP.md">路线图</a> ·
@@ -61,16 +62,16 @@
 
 | 状态 | 条目 | 进展 |
 | --- | --- | --- |
-| 已发布 | 三站标签稳定性改进 | [v0.19.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.1) |
+| 已发布 | 七日趋势卡与检测足迹 | [v0.21.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0) |
+| 已发布 | 豆瓣作品与社区 | [v0.20.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.20.0) |
 | 已发布 | 平台标记集中管理 | [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0) |
-| 已发布 | 豆瓣电影已适配 | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
 | 已提 PR | B 站按语言选字幕 | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
 | 待认领 | 公开单篇适配 | [掘金](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [小红书](https://github.com/Sibozhu/ZhiHuman/issues/68) |
 | 待评测 | 英文误报评测 | [提供样本](https://github.com/Sibozhu/ZhiHuman/issues/66) |
 
 当前提供中文检测。英文检测暂时关闭，欢迎提供可公开复测的英文及其他语种样本。
 
-[完整路线图](ROADMAP.md) · [查看官网进度](https://sibozhu.github.io/ZhiHuman/roadmap/)
+[完整路线图](ROADMAP.md) · [查看官网进度](https://zhihuman.web.app/roadmap/)
 <!-- roadmap:end -->
 
 ## 安装与首次使用
@@ -83,11 +84,11 @@
 2. 安装后会打开一个引导页，点**打开侧边栏并下载**。也可以在 Chrome 工具栏的扩展程序菜单打开**人乎**，在侧边栏里点**下载模型**。
 3. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时不用开着侧边栏，回答旁会自动出现检测标记。
 
-点击侧边栏的**今日检测**卡片，可查看七日趋势、近 13 周的检测日历、字数和来源分布。检测足迹仅保存在本机，可随时清空。无痕窗口不计入。
+点击侧边栏的**今日检测**卡片，可查看近 7 天的检测次数、来源、主动和自动检测各有多少，以及近 13 周的检测日历。检测足迹仅保存在本机，可随时清空。无痕窗口不计入。
 
-Chrome 正式版的「分享基础统计」默认关闭。开启后，新增检测累计至少 5 次，每 24 小时最多发送一批汇总，包括检测次数、主动次数、字数、活跃天数和分数分布。随机安装标识用于限流。关闭会删除标识和待发数据。不会发送帖子 ID、正文、网址或阅读动作。[隐私政策](https://zhihuman.web.app/privacy/)
+从 v0.23.0 起，Chrome 版会在侧边栏问一次要不要分享匿名使用统计，默认不分享。同意后，新增检测累计至少 5 次，每 24 小时最多发送一批汇总：检测次数、主动检测次数、字数、活跃天数和分数分布。随机安装编号只用来限流，关闭分享会删除它和待发数据。不发送帖子编号、正文、网址或阅读动作。[隐私政策](https://zhihuman.web.app/privacy/#stats)
 
-商店版由 Chrome 自动更新。[Chrome 完整指南](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [手动安装 ZIP](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
+商店版由 Chrome 自动更新。[Chrome 完整指南](https://zhihuman.web.app/install/chrome/) · [手动安装 ZIP](https://zhihuman.web.app/install/chrome/#manual-install)
 
 ### 油猴
 
@@ -95,7 +96,7 @@ Chrome 正式版的「分享基础统计」默认关闭。开启后，新增检�
 2. 在**管理面板 → 实用工具 → 从 URL 导入**粘贴[脚本地址](https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js)，确认安装。
 3. 在知乎右下角点**人乎 → 准备模型**。模型就绪后继续浏览，回答会逐条标记。
 
-[油猴完整指南](https://sibozhu.github.io/ZhiHuman/install/tampermonkey/)
+[油猴完整指南](https://zhihuman.web.app/install/tampermonkey/)
 
 ### Firefox
 
@@ -104,11 +105,11 @@ Chrome 正式版的「分享基础统计」默认关闭。开启后，新增检�
 3. 安装后会打开一个引导页，点**打开侧边栏并下载**。也可以点工具栏里的**人乎**图标，在侧边栏里点**下载模型**。
 4. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时回答旁会自动出现检测标记。
 
-Firefox 版还没有上架附加组件商店，临时载入的附加组件在重启 Firefox 后需要按第 2 步重新载入，已下载的模型会保留。检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。[Firefox 完整指南](https://sibozhu.github.io/ZhiHuman/install/firefox/)
+Firefox 版还没有上架附加组件商店，临时载入的附加组件在重启 Firefox 后需要按第 2 步重新载入，已下载的模型会保留。检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。[Firefox 完整指南](https://zhihuman.web.app/install/firefox/)
 
 ### DSH Web
 
-1. 准备一个 DeepSeek Harness Web 配置。新建配置可按[官网指南](https://sibozhu.github.io/ZhiHuman/install/dsh/)操作。已验证 DSH `0.2.2-rc.5`。
+1. 准备一个 DeepSeek Harness Web 配置。新建配置可按[官网指南](https://zhihuman.web.app/install/dsh/)操作。已验证 DSH `0.2.2-rc.5`。
 2. 在终端执行下列命令，把 `zhihuman-web` 换成你正在使用的 Web 配置名。
 
    ```sh
@@ -118,11 +119,11 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 
 3. 在 DSH Web 左侧打开**人乎 · ZhiHuman**，点**准备模型**，再粘贴文字并点击**检测文字**。
 
-[DSH Web 完整指南与安装包](https://sibozhu.github.io/ZhiHuman/install/dsh/)
+[DSH Web 完整指南与安装包](https://zhihuman.web.app/install/dsh/)
 
 ### macOS 桌面版
 
-下载 DMG，将「人乎」拖入「应用程序」。支持 macOS 13 及以上版本，可检测选区、截图和粘贴的文字。首次打开请阅读[安装及权限说明](https://sibozhu.github.io/ZhiHuman/install/macos/)。
+下载 DMG，将「人乎」拖入「应用程序」。支持 macOS 13 及以上版本，可检测选区、截图和粘贴的文字。首次打开请阅读[安装及权限说明](https://zhihuman.web.app/install/macos/)。
 
 ## 在讨论页使用
 
@@ -172,7 +173,7 @@ Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十�
 
 ## 白名单与误报申诉
 
-内容被误报时，可以提交可核对的证据[申请加入白名单](https://sibozhu.github.io/ZhiHuman/submit/)。审核通过后，Chrome 扩展会显示「已核验」，油猴版也会在知乎匹配[白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。在侧边栏可点击**仍然检测**查看模型结果。
+内容被误报时，可以提交可核对的证据[申请加入白名单](https://zhihuman.web.app/submit/)。审核通过后，Chrome 扩展会显示「已核验」，油猴版也会在知乎匹配[白名单](https://zhihuman.web.app/allowlist/)。在侧边栏可点击**仍然检测**查看模型结果。
 
 - 单篇内容（知乎回答、知乎文章、其他网页）任何人都可以申请，需要附上能核对的证据，比如 2022 年 11 月 30 日以前的存档快照。
 - 作者或网站本人可以申请覆盖自己在某个日期及以前发布的内容，需要证明身份。之后发布的内容照常检测，标记上会注明“作者已核验”。
@@ -187,7 +188,7 @@ Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十�
 - 扩展自带白名单，并每天最多下载一次最新名单。匹配在本机完成。点击预填的白名单申请会把检测页的网址和标题传给 GitHub。
 - 点击图标会授权扩展读取当前页面。知乎和豆瓣的标记使用 `www.zhihu.com`、`movie.douban.com`、`book.douban.com`、`music.douban.com` 和 `www.douban.com` 的站点权限。豆瓣列表只限速请求同站公开长评、笔记、日记和小组主帖，省略站点凭据和来源页地址。
 
-[隐私政策](https://sibozhu.github.io/ZhiHuman/privacy/)
+[隐私政策](https://zhihuman.web.app/privacy/)
 
 ## 从源码构建
 

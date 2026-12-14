@@ -95,9 +95,41 @@ try {
     await b('signal("partial-final")');
     await wait("incomplete");
     assert.equal((await measure())[0], "仅开头 37% AI");
+    // The rest failed. Nothing asks for it again by itself; a click on the badge does.
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const asked = async (world, n) => { for (let i = 0; i < 40 && await world("scores.length") < n; i++) await pause(50); return world("scores.length"); };
+    assert.match(await p.$eval(selector, el => el.title), /中断[\s\S]*点击/);
+    await pause(300);
+    assert.equal(await b("scores.length"), 1);
+    await p.click(selector);
+    assert.equal(await asked(b, 2), 2);
+    assert.equal(await b("scores[1] === scores[0]"), true);
+    assert.equal((await measure())[0], "37% AI…");
+    await b('signal("partial-final")');
+    await wait("incomplete");
+    assert.equal((await measure())[0], "仅开头 37% AI");
     await b("feed.stop()");
     await wait("queued");
     assert.equal(await a("scores.length"), 1);
+    // The one writer left: its card fails outright. With detection off a click sends nothing; on Zhihu it opens
+    // the panel, on Douban the card waits for detection like any other. Asked again, the card is scored.
+    await a('signal("error",{message:"推理线程已重置"})');
+    await wait("error");
+    assert.match(await p.$eval(selector, el => el.title), /^推理线程已重置\n点击/);
+    await pause(300);
+    assert.equal(await a("scores.length"), 1);
+    await a('signal("enabled",{enabled:false,reason:"panel"})');
+    await p.click(selector);
+    await pause(300);
+    assert.equal(await a("scores.length"), 1);
+    if (zh) assert.equal(await a("clicks"), 2); else await wait("hold");
+    await a('signal("enabled",{enabled:true})');
+    if (zh) { await pause(300); assert.equal(await a("scores.length"), 1); await wait("error"); await p.click(selector); }
+    assert.equal(await asked(a, 2), 2);
+    await a('signal("result",{result:{pct:12,pAi:.2,aiThr:.5,chars:255,weakChars:31,strongChars:0,sents:3,flagged:1,strong:0,level:"clear"}})');
+    await wait("done");
+    assert.equal((await measure())[0], "12% AI");
+    assert.equal(await a("scores.length"), 2);
     await a("feed.stop()");
     assert.equal((await p.$$(selector)).length, 0);
     await p.close();

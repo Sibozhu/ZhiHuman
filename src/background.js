@@ -22,13 +22,16 @@ async function ensureHost() {
   if (!ext.offscreen) return; // Firefox: the host is part of this page (background_firefox.js)
   if (await ext.offscreen.hasDocument()) return;
   creating ??= ext.offscreen.createDocument({
-    url: "offscreen.html", reasons: ["WORKERS"],
-    justification: "Runs the on-device text detection model so page badges can appear while the side panel is closed.",
+    url: "offscreen.html", reasons: __PULSE_TEST__ || __PULSE_URL__ ? ["WORKERS", "LOCAL_STORAGE"] : ["WORKERS"],
+    justification: "Runs the on-device text detection model so page badges can appear while the side panel is closed." +
+      (__PULSE_TEST__ || __PULSE_URL__ ? " When the user has opted in to anonymous usage statistics, it also reads the locally stored counters to send the daily summary." : ""),
   }).finally(() => { creating = null; });
   await creating;
 }
 
-// Keep one deadline, not a periodic wake-up for every idle installation.
+// Keep one deadline, not a periodic wake-up for every idle installation. The alarm exists only while somebody
+// who opted in has a batch to send, so nothing starts the hidden page at browser start for anyone else. If the
+// browser drops the alarm (it may, on an update), the page sets it again the next time a detection starts it.
 if ((__PULSE_TEST__ || __PULSE_URL__) && ext.alarms && ext.offscreen) {
   const name = "pulse-due";
   async function wake() {
@@ -38,10 +41,6 @@ if ((__PULSE_TEST__ || __PULSE_URL__) && ext.alarms && ext.offscreen) {
   }
   ext.alarms.onAlarm.addListener(alarm => {
     if (alarm.name === name) wake().catch(()=>{});
-  });
-  ext.runtime.onStartup.addListener(()=>wake().catch(()=>{}));
-  ext.runtime.onInstalled.addListener(info=>{
-    if(info.reason==="update") wake().catch(()=>{});
   });
   ext.runtime.onMessage.addListener((m,sender,respond)=>{
     if (m?.type!=="pulse-schedule" || sender.url!==ext.runtime.getURL("offscreen.html")) return;

@@ -14,18 +14,29 @@ import { CHANGELOG } from "../src/changelog.js";
 import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
+// The totals as they stand when the site is built: the first screen shows them at once and then follows the
+// collector. A visitor who cannot reach the collector keeps these, dated. Never invented: without an answer there
+// is no snapshot and the page starts from a dash.
+const snapshot = pulseUrl ? await fetch(pulseUrl, { signal: AbortSignal.timeout(20000), redirect: "follow" }).then((r) => r.json()).then((t) =>
+  ["detections", "chars", "activeDays"].every((k) => Number.isSafeInteger(t[k]) && t[k] >= 0)
+    ? { detections: t.detections, chars: t.chars, activeDays: t.activeDays, at: new Date().toISOString().slice(0, 10) } : null).catch(() => null) : null;
+if (pulseUrl) console.log(snapshot ? `totals at build: ${snapshot.detections} detections, ${snapshot.chars} characters, ${snapshot.activeDays} active days` : "totals at build: unavailable, the page will start empty");
+const chars = (n) => n >= 100000000 ? (n / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : n.toLocaleString("zh-CN");
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const GH = `https://github.com/${REPO}`;
 const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-const ZIP = `${GH}/releases/download/v${version}/zhihuman-chrome.zip`;
-const FIREFOX_ZIP = `${GH}/releases/download/v${version}/zhihuman-firefox.zip`;
+// The newest published extension release, whatever version main has reached. Desktop releases are published with
+// --latest=false, so "latest" is always an extension release.
+const ZIP = `${GH}/releases/latest/download/zhihuman-chrome.zip`;
+const FIREFOX_ZIP = `${GH}/releases/latest/download/zhihuman-firefox.zip`;
 const CHROME_STORE = "https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio";
 const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
 const [owner, repoName] = REPO.split("/");
 const BASE = process.env.SITE_BASE || `/${repoName}/`;
 const SITE = new URL((process.env.SITE_URL || `https://${owner.toLowerCase()}.github.io${BASE}`).replace(/\/?$/, "/"));
+const CANONICAL = new URL(process.env.CANONICAL_URL || (REPO === "Sibozhu/ZhiHuman" ? "https://zhihuman.web.app/" : SITE.href));
 const SCRIPT_FILE = "downloads/zhihuman-zhihu.user.js";
 const DSH_FILE = "downloads/zhihuman-dsh.tgz";
 const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
@@ -49,6 +60,13 @@ function page({ path, title, description, body, scripts = "", progress = false, 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
+${path === "404" ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${new URL(path, CANONICAL).href}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="人乎（ZhiHuman）">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${new URL(path, CANONICAL).href}">
+<meta property="og:image" content="${new URL("assets/zhihu-hero.jpg", CANONICAL).href}">`}
 <meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
@@ -144,23 +162,6 @@ function progressBoard(full = false) {
   </div>`;
 }
 
-// Two line-drawn mountains, generated once at build time. No client animation.
-function inkMountains() {
-  const slopes = [0, 1].map(side => {
-    const lines = Array.from({length: 88}, (_, j) => {
-      const points = Array.from({length: 110}, (_, i) => {
-        const x = 6*i;
-        const y = 330 + j*4 + x*.55 - 120*Math.cos(x/80 + j*.015 + side)
-          - 48*Math.sin(x/26 + j*.035) - 19*Math.cos(x/10 + j*.03);
-        return x + "," + Math.round(y);
-      });
-      return "M" + points.join(" ");
-    });
-    return '<path transform="' + (side ? 'translate(1440 0) scale(-1 1)' : '') + '" d="' + lines.join("") + '"/>';
-  });
-  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 760" preserveAspectRatio="none" fill="none" stroke="black" stroke-width=".85">' + slopes.join("") + '</svg>';
-}
-
 function home() {
   return page({
     path: "", title: "人乎（ZhiHuman） · 在本机查看 AI 写作信号",
@@ -169,19 +170,22 @@ function home() {
     body: `
 <section class="ink-hero" id="other-installs" aria-label="安装方式">
   <div class="wrap">
-    <strong>人乎　/　开源文本检测</strong>
+    <strong>人 乎　 /　 开 源 文 本 检 测</strong>
     <h1>字里行间，<wbr><span>读出 AI 的痕迹。</span></h1>
-    <p>在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</p>
+    <div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div>
       <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/v${version}`, `GitHub v${esc(version)}`, "channel-version")}</p>
-${pulseUrl ? `    <section class="pulse" data-pulse="${pulseUrl}" hidden>
-      <strong>社区累计分享的检测次数${process.env.PULSE_TEST === "1" ? " · 本机试运行" : ""}</strong>
-      <b data-count></b>
-      <div><span data-chars></span> 字　·　<span data-active></span> 个活跃设备日</div>
-      <small>截至 <time></time> UTC · 每台设备的每个浏览器配置每天最多计一个活跃日</small>
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/latest`, "GitHub 最新版", "channel-version")}</p>
+${pulseUrl ? `    <section class="pulse" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""} aria-label="检测统计">
+      <div>全网已经完成的检测次数 <span data-status>${snapshot ? "正在更新" : "正在读取"}</span></div>
+      <span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span>
+      <div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div>
+      <a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a>
     </section>
 ` : ""}  </div>
 </section>
+${pulseUrl ? `<details class="wrap insights" id="method"><summary>这些数字怎样计算？</summary>
+<p>数字来自在扩展里选择了「分享」的用户，默认不分享，所以实际完成的检测比这里显示的多。每完成一次检测计一次，同一内容多次检测会重复计；长文先出的预览和最终结果合计一次，复用缓存不计。字数是参与检测的文本总字数。</p>
+<p>一个浏览器配置在一天内有检测，记为一个活跃设备日。同一个人可能用多个配置，设备日不能用来推算人数。每个浏览器每天汇总发送一次，离线时会晚到；数字入库后，本页在十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}
 <section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
     <div>
@@ -357,7 +361,7 @@ function chromeGuide() {
 
   <h2 id="manual-install">手动安装 ZIP</h2>
   <ol>
-    <li>下载<a href="${esc(ZIP)}">扩展安装包 v${esc(version)}</a>并解压。</li>
+    <li>下载<a href="${esc(ZIP)}">最新的扩展安装包</a>并解压。</li>
     <li>在地址栏打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>。</li>
     <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹，然后按<a href="#first-use">首次使用</a>准备模型。</li>
   </ol>
@@ -372,7 +376,7 @@ function firefoxGuide() {
   return installGuide({
     channel: "firefox", title: "安装 Firefox 版",
     intro: "需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。",
-    actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载 Firefox 安装包 v${esc(version)} ${arrow}</a>`,
+    actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载最新的 Firefox 安装包 ${arrow}</a>`,
     body: `
   <h2>临时载入</h2>
   <ol>
@@ -750,6 +754,7 @@ function changelogPage() {
 <section class="wrap page-head guide-head">
   <h1>更新记录</h1>
   <p class="lead">0.12.3 以来每个版本改了什么。更早的版本和安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
+  <p class="muted">新版本先列在这里，随后发布到 GitHub 和 Chrome 应用店。应用店需要审核，通常会晚几天。</p>
 </section>
 <section class="wrap prose guide-body">
 ${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>${esc(e.date)}</small></h2>
@@ -779,7 +784,7 @@ export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "roadmap", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
-  writeFileSync(join(out, "assets", "ink.svg"), inkMountains());
+  copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "roadmap/index.html"), roadmapPage());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
@@ -803,7 +808,8 @@ export function buildSite(out) {
   copyFileSync(join(DOCS, "zhihu-hero.jpg"), join(out, "assets", "zhihu-hero.jpg"));
   if (!publishingDocs) {
     for (const { image } of roadmap.platforms) copyFileSync(join(DOCS, "assets", image), join(out, "assets", image));
-    for (const path of ["detector", "downloads"]) {
+    // Everything else GitHub Pages serves from docs/, so that both hosts answer the same paths.
+    for (const path of ["detector", "downloads", "zhihu-hero.jpg", "zhihu-hero-en.jpg", "zhihu-question.png"]) {
       if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
     }
   }
@@ -813,6 +819,6 @@ export function buildSite(out) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = resolve(process.argv[2] ?? join(ROOT, "_site"));
   const index = buildSite(out);
-  if (out === DOCS) syncRoadmapDocs(ROOT, GH, SITE.href);
+  if (out === DOCS) syncRoadmapDocs(ROOT, GH, CANONICAL.href);
   console.log(`site written to ${out} (${index.count} allowlist entries)`);
 }

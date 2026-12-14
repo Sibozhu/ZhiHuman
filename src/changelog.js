@@ -9,9 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
-  { version: "0.22.0", date: "2026-12-14", kind: "feature", items: [
-    { text: "检测足迹新增主动和自动检测次数，可在七日趋势卡中查看。" },
-    { text: "Chrome 版可在设置中自愿分享基础统计。默认关闭，开启后只发送新增检测的汇总和限流标识，不发送正文、帖子链接或阅读动作。" },
+  { version: "0.23.0", date: "2026-12-15", kind: "feature", items: [
+    { text: "Chrome 版会在侧边栏问一次要不要分享匿名使用统计，默认不分享。同意后每天最多发送一次检测次数、字数、活跃天数和分数分布，附一个只用来限流的随机编号，不含正文、网址和帖子，随时能在设置里关掉。" },
+    { text: "检测足迹改为显示近 7 天的次数、来源以及主动和自动检测各有多少。「检测当前页面」回到侧边栏最上方。" },
+    { text: "知乎和豆瓣的标记检测出错后可以点击重试。知乎只出了开头的结果，会在重新开启后补完。" },
   ] },
   { version: "0.21.0", date: "2026-12-14", kind: "feature", items: [
     { text: "侧边栏新增七日趋势卡，查看今日和累计检测次数。点击卡片可查看近 13 周热力图、累计字数、来源分布和缓存复用次数。" },

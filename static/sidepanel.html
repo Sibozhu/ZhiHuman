@@ -39,11 +39,6 @@
   <div class="row"><button id="btn-news-ok" class="primary">知道了</button><a id="news-all" class="link" target="_blank" rel="noopener" href="https://sibozhu.github.io/ZhiHuman/changelog/">全部更新记录</a></div>
 </section>
 
-<button id="activity" hidden aria-label="查看检测足迹">
-  <span class="row"><svg width="27" height="20" viewBox="0 0 30 20" aria-hidden="true"><path d="M1 11H7L11 3L16 17L20 8L23 11H29" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>今日检测<span class="muted">近 7 天　›</span></span>
-  <span class="row"><b id="today"></b>次<span id="week"></span></span>
-  <span class="muted" id="all-time"></span>
-</button>
 <section id="controls">
   <div class="compose">
     <textarea id="text" rows="1" placeholder="粘贴文字到这里；留空就检测当前页面" aria-label="要检测的文字"></textarea>
@@ -99,6 +94,16 @@
 
 <ol id="chunks"></ol>
 
+<button id="activity" hidden aria-label="查看检测足迹">
+  <span class="row"><svg width="27" height="20" viewBox="0 0 30 20" aria-hidden="true"><path d="M1 11H7L11 3L16 17L20 8L23 11H29" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>今日检测<span class="muted">近 7 天　›</span></span>
+  <span class="row"><b id="today"></b>次<span id="week"></span></span>
+  <span class="muted" id="all-time"></span>
+</button>
+<section id="share-ask" hidden>
+  <h2>要分享匿名使用统计吗？</h2>
+  <p>默认不分享。同意后，每天最多一次，把检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给人乎的统计服务，用来了解使用量、在官网显示累计数字。每批带一个随机编号，只用来限制每个安装一天一批。不含正文、网址、帖子和账号，随时能在设置里关掉。<a id="share-what" class="link" target="_blank" rel="noopener">具体发什么</a></p>
+  <div class="row"><button id="share-yes" class="primary">分享</button><button id="share-no">不分享</button></div>
+</section>
 <button id="platforms" type="button"><span>自动标记</span><span id="active-sites"></span><span aria-hidden="true">›</span></button>
 <p class="foot-links"><button id="btn-how" class="link">怎么读这个结果</button><a id="feedback" class="link" target="_blank" rel="noopener" title="在新标签页打开反馈表单,会自动填好版本、浏览器和运行方式">反馈问题或建议</a></p>
 </div>
@@ -106,15 +111,27 @@
 <div id="footprint" hidden>
   <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted">仅存本机</span></header>
   <div class="foot-total"><span class="muted">累计完成检测</span><div><b id="foot-count"></b> 次</div><span id="foot-chars"></span></div>
-  <h2>近 13 周 <span id="active-days" class="muted"></span></h2>
-  <div id="calendar"></div>
-  <div class="row muted"><span id="foot-start"></span><span id="foot-day"></span></div>
-  <h2>累计检测来源</h2>
+  <h2>近 7 天 <span id="foot-week-total" class="muted"></span></h2>
+  <div id="foot-week"></div>
+  <h2>来源</h2>
   <div id="sources"></div>
   <p id="foot-mode"></p>
-  <p id="foot-reuse"></p>
-  <p id="foot-insight"></p>
-  <p class="hint">从升级到 0.21.0 或清空后开始统计。手动和自动任务完成各计一次，长文预览、缓存复用和无痕窗口不计入检测次数。每日次数保留最近 91 天。</p>
+  <details class="more"><summary>近 13 周 <span id="active-days" class="muted"></span></summary>
+    <div id="calendar"></div>
+    <div class="row muted"><span id="foot-start"></span><span id="foot-day"></span></div>
+  </details>
+  <details class="more"><summary>如何统计</summary>
+    <p class="hint">从升级到 0.21.0 或上次清空后开始计。每完成一次检测计一次，主动和自动分开记；长文先出的预览和最终结果合计一次。直接复用缓存的结果、无痕窗口里的检测不计入。每日次数保留最近 91 天。</p>
+    <p id="foot-reuse" class="hint"></p>
+  </details>
+  <section id="shared" hidden><h2>分享给人乎的统计</h2><p id="shared-state" class="hint"></p><button id="shared-settings" class="link">在设置里更改</button></section>
+  <section id="compare" hidden>
+    <h2>同帖对照 <span class="muted">实验</span> <span id="compare-count" class="muted"></span></h2>
+    <div id="compare-ready"></div>
+    <details class="more"><summary id="compare-thin-n"></summary><div id="compare-thin"></div></details>
+    <details class="more"><summary id="compare-waiting-n"></summary><div id="compare-waiting"></div></details>
+    <details class="more"><summary>对照怎么算</summary><p class="hint">同一个帖子累计收到 5 份结果才显示均分，展开和点开的比例各自要有 5 份能观察到的记录。5 份不一定来自 5 个人，也包含你自己。展开或点开不代表读完。帖子编号能定位到具体帖子，所以默认收起。</p></details>
+  </section>
   <button id="foot-clear" class="link">清空记录</button>
 </div>
 <div id="settings" hidden>
@@ -127,16 +144,18 @@
 <h3>后台运行</h3>
 <label class="sw"><span>关闭侧边栏后继续检测<small>十分钟没有检测就释放模型占用的内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
 <section id="community" hidden>
-<h3>帮助我们改进人乎</h3>
-<label class="sw"><span>分享基础统计<small>仅发送给本机测试服务。每天最多一次，汇总主动与自动检测次数、字数、活跃天数和分数分布。不含正文、链接或站点。关闭会同时关闭详细统计，清除全部待发数据。</small></span><input type="checkbox" class="tog" id="share-counts" disabled></label>
+<h3>匿名使用统计</h3>
+<label class="sw"><span>分享基础统计<small>默认关闭。开启后每天最多一次，把新增的检测次数、主动次数、字数、活跃天数和分数分布发给人乎的统计服务，用于了解使用量和官网的累计数字。不含正文、网址、帖子和账号。会生成一个随机编号，只用来限制每台设备一天一批；关闭时它和待发的数字一起清除。已经计入汇总的数字无法按人撤回。</small></span><input type="checkbox" class="tog" id="share-counts" disabled></label>
 <p id="share-progress" class="hint" hidden></p>
-<label class="sw"><span>自动分享详细统计<small>自动记录知乎回答和文章、B 站视频、豆瓣长评的内容 ID、粗分类、分数、可读的赞同或有用数，以及可识别的展开或点击详情动作。内容 ID 可定位到具体帖子。只发送到本机测试服务，不含原文和作者。关闭清除待发明细。</small></span><input type="checkbox" class="tog" id="share-samples" disabled></label>
+<div id="detail-row">
+<label class="sw"><span>同帖对照（实验）<small>仅测试版提供，需先开启基础统计。开启后随基础统计一起发送：你检测过的知乎回答和文章、B 站视频、豆瓣长评的编号（能定位到具体帖子）、粗分类、分数、页面上能读到的赞数，以及展开或点开详情的状态。用来和其他人对同一帖子的结果做对照。不含正文和作者。关闭会清除本机的对照和待发记录，已入库的按帖汇总保留。</small></span><input type="checkbox" class="tog" id="share-samples" disabled></label>
 <p id="sample-progress" class="hint" hidden></p>
+</div>
 </section>
 <h3>模型</h3>
 <p id="engine-full" class="muted">模型未加载</p>
 <button id="btn-model-del" hidden>删除已下载的模型</button>
-<h3 id="speed-h">检测速度</h3>
+<details class="more" id="speed-box"><summary id="speed-h">检测速度（诊断）</summary>
 <p id="speed-none" class="muted">还没有记录。打开知乎、B 站或豆瓣，等检测标记出现后再来看。</p>
 <div id="speed" hidden>
   <div id="speed-sites"></div>
@@ -147,6 +166,7 @@
   <p class="foot-links"><button id="speed-copy" class="link">复制这些数字</button><button id="speed-clear" class="link">清空</button></p>
 </div>
 <p class="muted speed-note">记录站点、时刻、耗时、字数和豆瓣读取次数。检测速度在本机最多保存 80 条。内容、链接和无痕窗口里的检测均不记录。</p>
+</details>
 <h3 id="how">怎么读这个结果</h3>
 <ul>
       <li>全部计算在本机浏览器完成,页面文本不会上传。</li>
