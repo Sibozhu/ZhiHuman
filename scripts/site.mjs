@@ -19,13 +19,16 @@ const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const GH = `https://github.com/${REPO}`;
 const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-const ZIP = `${GH}/releases/download/v${version}/zhihuman-chrome.zip`;
-const FIREFOX_ZIP = `${GH}/releases/download/v${version}/zhihuman-firefox.zip`;
+// The newest published extension release, whatever version main has reached. Desktop releases are published with
+// --latest=false, so "latest" is always an extension release.
+const ZIP = `${GH}/releases/latest/download/zhihuman-chrome.zip`;
+const FIREFOX_ZIP = `${GH}/releases/latest/download/zhihuman-firefox.zip`;
 const CHROME_STORE = "https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio";
 const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
 const [owner, repoName] = REPO.split("/");
 const BASE = process.env.SITE_BASE || `/${repoName}/`;
 const SITE = new URL((process.env.SITE_URL || `https://${owner.toLowerCase()}.github.io${BASE}`).replace(/\/?$/, "/"));
+const CANONICAL = new URL(process.env.CANONICAL_URL || (REPO === "Sibozhu/ZhiHuman" ? "https://zhihuman.web.app/" : SITE.href));
 const SCRIPT_FILE = "downloads/zhihuman-zhihu.user.js";
 const DSH_FILE = "downloads/zhihuman-dsh.tgz";
 const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
@@ -49,6 +52,13 @@ function page({ path, title, description, body, scripts = "", progress = false, 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
+${path === "404" ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${new URL(path, CANONICAL).href}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="人乎（ZhiHuman）">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${new URL(path, CANONICAL).href}">
+<meta property="og:image" content="${new URL("assets/zhihu-hero.jpg", CANONICAL).href}">`}
 <meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
@@ -150,24 +160,15 @@ function home() {
     description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
     progress: true, scripts: progressScript(),
     body: `
-<section class="ink-hero" id="other-installs" aria-label="安装方式">
+<section class="ink-hero" aria-label="人乎">
   <div class="wrap">
-    <strong>人 乎　 /　 开 源 文 本 检 测</strong>
+    <strong>人乎 / 开源文本检测</strong>
     <h1>字里行间，<wbr><span>读出 AI 的痕迹。</span></h1>
     <div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div>
       <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
       <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/latest`, "GitHub 最新版", "channel-version")}</p>
-${pulseUrl ? `    <section class="pulse" data-pulse="${pulseUrl}">
-      <div>社区已分享的检测次数 <span data-status>正在读取</span></div>
-      <span class="number" data-count>—</span>
-      <div class="aux"><span><b data-chars>—</b>累计检测字数</span><span><b data-active>—</b>累计活跃设备日</span></div>
-      <a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a>
-    </section>
-` : ""}  </div>
+  </div>
 </section>
-${pulseUrl ? `<details class="wrap insights" id="method"><summary>社区数字怎样计算？</summary>
-<p>只计入已成功分享的完整检测。每完成一次任务计一次，同一内容多次检测可能重复计算。长文预览与最终结果合计一次，缓存复用不计。字数是参与检测的文本总字数。</p>
-<p>一个浏览器配置在一天内有检测记为一个活跃设备日。同一人可使用多个配置，设备日不能用来推算人数。客户端按日汇总，离线时可能延迟送达。官网每分钟读取一次已入库的累计值。</p></details>` : ""}
 <section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
     <div>
@@ -178,7 +179,8 @@ ${pulseUrl ? `<details class="wrap insights" id="method"><summary>社区数字�
     </div>
     ${platformGallery()}
   </div>
-  <nav class="channel-strip" aria-label="其他安装方式">
+  <nav class="channel-strip" id="other-installs" aria-label="所有安装方式">
+    <a href="install/chrome/"><strong>Chrome ${arrow}</strong><span>应用店或手动安装</span></a>
     <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
     <a href="install/tampermonkey/"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
     <a href="install/dsh/"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
@@ -186,6 +188,14 @@ ${pulseUrl ? `<details class="wrap insights" id="method"><summary>社区数字�
   </nav>
 </section>
 
+${pulseUrl ? `<section class="wrap pulse" data-pulse="${pulseUrl}" aria-label="自愿分享的检测统计" hidden>
+  <h2>大家已经检测了多少</h2>
+  <div class="pulse-row"><span><b data-count></b>次检测</span><span><b data-chars></b>检测字数</span><span><b data-active></b>活跃设备日</span></div>
+  <details id="method"><summary>这些数字怎么来的</summary>
+  <p>数字来自在扩展里选择了「分享」的用户，默认不分享。每完成一次检测计一次，同一内容多次检测会重复计；长文先出的预览和最终结果合计一次，复用缓存不计。字数是参与检测的文本总字数。</p>
+  <p>一个浏览器配置在一天内有检测，记为一个活跃设备日。同一个人可能用多个配置，设备日不能用来推算人数。客户端每天汇总一次，离线时会晚到。本页约每分钟读取一次已入库的累计值。<a href="privacy/#stats">隐私说明</a></p></details>
+</section>
+` : ""}
 <section class="wrap progress-section" id="progress">
   <div class="progress-heading">
     <h2>下一站，你来接手？</h2>
@@ -343,7 +353,7 @@ function chromeGuide() {
 
   <h2 id="manual-install">手动安装 ZIP</h2>
   <ol>
-    <li>下载<a href="${esc(ZIP)}">扩展安装包 v${esc(version)}</a>并解压。</li>
+    <li>下载<a href="${esc(ZIP)}">最新的扩展安装包</a>并解压。</li>
     <li>在地址栏打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>。</li>
     <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹，然后按<a href="#first-use">首次使用</a>准备模型。</li>
   </ol>
@@ -358,7 +368,7 @@ function firefoxGuide() {
   return installGuide({
     channel: "firefox", title: "安装 Firefox 版",
     intro: "需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。",
-    actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载 Firefox 安装包 v${esc(version)} ${arrow}</a>`,
+    actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载最新的 Firefox 安装包 ${arrow}</a>`,
     body: `
   <h2>临时载入</h2>
   <ol>
@@ -736,6 +746,7 @@ function changelogPage() {
 <section class="wrap page-head guide-head">
   <h1>更新记录</h1>
   <p class="lead">0.12.3 以来每个版本改了什么。更早的版本和安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
+  <p class="muted">新版本先列在这里，随后发布到 GitHub 和 Chrome 应用店。应用店需要审核，通常会晚几天。</p>
 </section>
 <section class="wrap prose guide-body">
 ${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>${esc(e.date)}</small></h2>
@@ -799,6 +810,6 @@ export function buildSite(out) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = resolve(process.argv[2] ?? join(ROOT, "_site"));
   const index = buildSite(out);
-  if (out === DOCS) syncRoadmapDocs(ROOT, GH, SITE.href);
+  if (out === DOCS) syncRoadmapDocs(ROOT, GH, CANONICAL.href);
   console.log(`site written to ${out} (${index.count} allowlist entries)`);
 }

@@ -39,23 +39,36 @@ for (const gallery of document.querySelectorAll(".gallery")) {
   select(tabs[0]);
 }
 
+// Community totals. The section stays hidden until real numbers have arrived, and it never shows an error:
+// installing and the examples above do not depend on the statistics service being reachable.
 const pulse = document.querySelector("[data-pulse]");
 if (pulse) {
-  fetch(pulse.dataset.pulse, {
-    credentials: "omit", referrerPolicy: "no-referrer", redirect: pulse.dataset.pulse.startsWith("https://script.google.com/") ? "follow" : "error",
-    signal: AbortSignal.timeout(15000)
-  }).then(async response => {
-    if (response.status !== 200) return;
-    const { until, detections, chars, activeDays } = await response.json();
-    const age = Date.now() - Date.parse(until + "T00:00:00Z");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || !(age >= 0 && age < 7 * 86400000) ||
-        ![detections, chars, activeDays].every(n => Number.isSafeInteger(n) && n > 0) ||
-        detections < 100 || chars < detections || activeDays > detections) return;
-    const format = n => n.toLocaleString("zh-CN");
-    pulse.querySelector("[data-count]").textContent = format(detections);
-    pulse.querySelector("[data-chars]").textContent = format(chars);
-    pulse.querySelector("[data-active]").textContent = format(activeDays);
-    pulse.querySelector("time").textContent = until + " 00:00";
-    pulse.hidden = false;
-  }).catch(() => {}); // Installation and examples must work independently of this service.
+  const method = document.getElementById("method");
+  const fill = (name, text) => { pulse.querySelector("[data-" + name + "]").textContent = text; };
+  let busy = false;
+  async function refreshTotal() {
+    if (busy || document.hidden) return;
+    busy = true;
+    try {
+      const response = await fetch(pulse.dataset.pulse, {
+        credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+        redirect: pulse.dataset.pulse.startsWith("https://script.google.com/") ? "follow" : "error",
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw Error();
+      const { detections, chars, activeDays } = await response.json();
+      if (![detections, chars, activeDays].every(x => Number.isSafeInteger(x) && x >= 0)) throw Error();
+      fill("count", detections.toLocaleString("zh-CN"));
+      fill("chars", chars >= 100000000 ? (chars / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : chars.toLocaleString("zh-CN"));
+      fill("active", activeDays.toLocaleString("zh-CN"));
+      if (pulse.hidden) {
+        pulse.hidden = false;
+        if (location.hash === "#method") { method.open = true; method.scrollIntoView(); }
+      }
+    } catch { /* Keep what is shown, or stay hidden. The next round tries again. */ }
+    finally { busy = false; }
+  }
+  refreshTotal();
+  setInterval(refreshTotal, 60000);
+  document.addEventListener("visibilitychange", refreshTotal);
 }

@@ -55,9 +55,15 @@
   "updates": [
     {
       "kind": "release",
-      "ref": "v0.19.1",
-      "zh": { "title": "三站标签稳定性改进", "detail": "减少重复绘制，悬停可查看处理阶段。" },
-      "en": { "title": "More stable badges on all three platforms", "detail": "Fewer redraws. Hover to check progress." }
+      "ref": "v0.21.0",
+      "zh": { "title": "七日趋势卡与检测足迹", "detail": "侧边栏查看今日和累计检测次数，足迹只存在本机。" },
+      "en": { "title": "Seven-day trend card and local activity", "detail": "See today's and total checks in the side panel. The counters stay on your device." }
+    },
+    {
+      "kind": "release",
+      "ref": "v0.20.0",
+      "zh": { "title": "豆瓣作品与社区", "detail": "新增读书、音乐、游戏、舞台剧评论，以及小组、日记、广播等社区页面。" },
+      "en": { "title": "Douban works and community pages", "detail": "Added reviews for books, music, games and stage plays, plus groups, diaries and status updates." }
     },
     {
       "kind": "release",
@@ -69,18 +75,6 @@
       "en": {
         "title": "One place for platform badges",
         "detail": "Added Zhihu Columns, Bilibili creator profiles and search. Visible content gets priority."
-      }
-    },
-    {
-      "kind": "release",
-      "ref": "v0.18.0",
-      "zh": {
-        "title": "豆瓣电影已适配",
-        "detail": "作品页和列表逐条标记，单篇影评标签上线。"
-      },
-      "en": {
-        "title": "Douban Film support shipped",
-        "detail": "Per-review badges are available on film pages, in lists, and on individual reviews."
       }
     },
     {

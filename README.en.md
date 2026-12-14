@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://sibozhu.github.io/ZhiHuman/"><img src="site/hero/readme-en.svg" alt="ZhiHuman · See AI writing signals as you read."></a>
+  <a href="https://zhihuman.web.app/"><img src="site/hero/readme-en.svg" alt="ZhiHuman · See AI writing signals as you read."></a>
 </p>
 
 <p align="center">
@@ -13,20 +13,21 @@
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="site/hero/chrome-en.svg" alt="Add to Chrome"></a>&nbsp;
-  <a href="https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install"><img src="site/hero/zip-en.svg" alt="Install ZIP"></a>
+  <a href="https://zhihuman.web.app/install/chrome/#manual-install"><img src="site/hero/zip-en.svg" alt="Install ZIP"></a>
 </p>
 
 <p align="center">
   <a href="#firefox">Firefox</a> ·
   <a href="#tampermonkey">Tampermonkey</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/install/macos/">macOS</a>
+  <a href="https://zhihuman.web.app/install/macos/">macOS</a>
 </p>
 
 ---
 
 <p align="center">
-  <a href="https://sibozhu.github.io/ZhiHuman/">Site</a> ·
+  <a href="https://zhihuman.web.app/">Site</a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/">Mirror</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">Releases</a> ·
   <a href="#platform-and-language-progress">Tasks</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -61,16 +62,16 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 | Status | Work | Progress |
 | --- | --- | --- |
-| Released | More stable badges on all three platforms | [v0.19.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.1) |
+| Released | Seven-day trend card and local activity | [v0.21.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0) |
+| Released | Douban works and community pages | [v0.20.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.20.0) |
 | Released | One place for platform badges | [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0) |
-| Released | Douban Film support shipped | [v0.18.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.18.0) |
 | Pull request | Pick Bilibili subtitles by language | [PR #55](https://github.com/Sibozhu/ZhiHuman/pull/55) |
 | Help wanted | Support public article pages | [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [Xiaohongshu](https://github.com/Sibozhu/ZhiHuman/issues/68) |
 | Evaluation | English false-positive testing | [Share samples](https://github.com/Sibozhu/ZhiHuman/issues/66) |
 
 Detection currently supports Chinese. English detection is paused while we evaluate false positives. Public samples in English and other languages are welcome.
 
-[Full roadmap in Chinese](ROADMAP.md) · [Progress on the project website](https://sibozhu.github.io/ZhiHuman/roadmap/)
+[Full roadmap in Chinese](ROADMAP.md) · [Progress on the project website](https://zhihuman.web.app/roadmap/)
 <!-- roadmap:end -->
 
 ## Install and get started
@@ -83,11 +84,11 @@ Every channel except the macOS desktop app runs the model in the browser. The fi
 2. A welcome page opens after installation: select **打开侧边栏并下载** (Open the side panel and download). You can also open **ZhiHuman** from the Chrome toolbar's extensions menu and select **下载模型** (Download model) in the side panel.
 3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. To highlight flagged sentences, turn on **在网页中高亮** (Highlight on the page) in the side panel. Then expand a scored answer (阅读全文) or click its badge. To score Zhihu only while the side panel is open, turn off **关闭侧边栏后继续检测** (Also check with the side panel closed).
 
-Select **今日检测** (Today) in the side panel to see a seven-day trend, a 13-week activity calendar, character totals and a breakdown by source. You can clear these local counters at any time. Private windows are excluded.
+Select **今日检测** (Today) in the side panel to see checks over the last seven days, where they came from, how many were manual or automatic, and a 13-week activity calendar. You can clear these local counters at any time. Private windows are excluded.
 
-In Chrome, sharing usage statistics is off by default. If enabled, the extension sends totals for new checks, manual checks, characters, active days and score distribution after at least five checks, at most once every 24 hours. A random installation ID limits requests. Turning sharing off clears this ID and unsent counts. Reports exclude post IDs, text, URLs and reading actions. [Privacy policy](https://zhihuman.web.app/privacy/)
+From v0.23.0, the Chrome extension asks once in the side panel whether to share anonymous usage statistics. Nothing is shared unless you agree. After that it sends totals for new checks, manual checks, characters, active days and the score distribution once at least five checks have accumulated, at most once every 24 hours. A random installation ID is used only for rate limiting; turning sharing off deletes it together with any unsent counts. Reports never include post IDs, text, URLs or reading actions. [Privacy policy (Chinese)](https://zhihuman.web.app/privacy/#stats)
 
-Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [Manual ZIP installation (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
+Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://zhihuman.web.app/install/chrome/) · [Manual ZIP installation (Chinese)](https://zhihuman.web.app/install/chrome/#manual-install)
 
 ### Tampermonkey
 
@@ -95,7 +96,7 @@ Chrome automatically updates the store version. [Full Chrome guide (Chinese)](ht
 2. In **Dashboard → Utilities → Import from URL**, paste the [script URL](https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js) and confirm.
 3. On Zhihu, select **人乎** (ZhiHuman) in the bottom right and then **准备模型** (Prepare model). Badges appear as you browse.
 
-[Full Tampermonkey guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/tampermonkey/)
+[Full Tampermonkey guide (Chinese)](https://zhihuman.web.app/install/tampermonkey/)
 
 ### Firefox
 
@@ -104,11 +105,11 @@ Chrome automatically updates the store version. [Full Chrome guide (Chinese)](ht
 3. A welcome page opens after installation: select **打开侧边栏并下载** (Open the sidebar and download). You can also click the **ZhiHuman** toolbar icon and select **下载模型** (Download model) in the sidebar.
 4. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers.
 
-The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be loaded again (step 2) after Firefox restarts; the downloaded model is kept. Inference runs on a single CPU thread and is slower than the GPU path in Chrome. Clicking a 下载模型 or 未检测 badge on Zhihu cannot open the sidebar: click the toolbar icon instead. [Full Firefox guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/firefox/)
+The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be loaded again (step 2) after Firefox restarts; the downloaded model is kept. Inference runs on a single CPU thread and is slower than the GPU path in Chrome. Clicking a 下载模型 or 未检测 badge on Zhihu cannot open the sidebar: click the toolbar icon instead. [Full Firefox guide (Chinese)](https://zhihuman.web.app/install/firefox/)
 
 ### DSH Web
 
-1. Have a DeepSeek Harness Web profile ready. Follow the [full guide](https://sibozhu.github.io/ZhiHuman/install/dsh/) to create one. Tested with DSH `0.2.2-rc.5`.
+1. Have a DeepSeek Harness Web profile ready. Follow the [full guide](https://zhihuman.web.app/install/dsh/) to create one. Tested with DSH `0.2.2-rc.5`.
 2. Run these commands with your Web profile name in place of `zhihuman-web`.
 
    ```sh
@@ -118,11 +119,11 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 3. Open **人乎 · ZhiHuman** in the DSH Web sidebar. Select **准备模型** (Prepare model), paste text, and select **检测文字** (Check text).
 
-[Full DSH Web guide and package (Chinese)](https://sibozhu.github.io/ZhiHuman/install/dsh/)
+[Full DSH Web guide and package (Chinese)](https://zhihuman.web.app/install/dsh/)
 
 ### macOS desktop app
 
-Download the DMG and drag ZhiHuman to Applications. Check selections, screenshots and pasted text on macOS 13 or newer. See the [installation and permissions guide](https://sibozhu.github.io/ZhiHuman/install/macos/).
+Download the DMG and drag ZhiHuman to Applications. Check selections, screenshots and pasted text on macOS 13 or newer. See the [installation and permissions guide](https://zhihuman.web.app/install/macos/).
 
 ## PDFs and papers
 
@@ -164,7 +165,7 @@ The sidebar settings let you turn off **自动标记 → 豆瓣** (Douban badges
 
 ## Allowlist and false positives
 
-If you have evidence of a false positive, [submit an allowlist request](https://sibozhu.github.io/ZhiHuman/submit/). Approved content is marked **已核验** (Verified) in the Chrome extension. Tampermonkey also uses the [allowlist](https://sibozhu.github.io/ZhiHuman/allowlist/) on Zhihu. The side panel offers **仍然检测** (Check anyway).
+If you have evidence of a false positive, [submit an allowlist request](https://zhihuman.web.app/submit/). Approved content is marked **已核验** (Verified) in the Chrome extension. Tampermonkey also uses the [allowlist](https://zhihuman.web.app/allowlist/) on Zhihu. The side panel offers **仍然检测** (Check anyway).
 
 - Anyone can nominate a single answer, article, or web page. The request needs evidence others can check, such as an archived copy from before November 30, 2022.
 - Authors and site owners can cover their own writing up to a cut-off date after proving ownership. Later writing is still checked, and its badge notes that the author was reviewed.
@@ -179,7 +180,7 @@ If you have evidence of a false positive, [submit an allowlist request](https://
 - To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). Subtitles are processed locally, including in the background when cover badges are enabled.
 - The toolbar action grants access to the current page. Badges use site access for `www.zhihu.com`, `movie.douban.com`, `book.douban.com`, `music.douban.com` and `www.douban.com`. Requests for public reviews, reading notes, diaries and group posts go directly to Douban at a limited rate, with credentials and the referring URL omitted.
 
-[Privacy policy (Chinese)](https://sibozhu.github.io/ZhiHuman/privacy/)
+[Privacy policy (Chinese)](https://zhihuman.web.app/privacy/)
 
 ## Build from source
 
