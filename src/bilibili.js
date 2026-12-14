@@ -59,6 +59,14 @@ export function spokenLanguage(subtitles) {
   return null;
 }
 
+// The public numbers and names in the video-details response, in the response's own shape and nothing else of it.
+// The response is fetched for the subtitles; a post record may carry these (src/post_read.js). Nothing is asked for them.
+function publicView(data) {
+  const plain = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] != null && typeof o[k] !== "object").map((k) => [k, o[k]]));
+  return { ...plain(data, ["title", "pubdate", "tname", "duration"]), owner: plain(data.owner, ["mid", "name"]),
+    stat: plain(data.stat, ["view", "danmaku", "reply", "favorite", "coin", "share", "like"]) };
+}
+
 // Runs in the page. Returns { status, ... }: "ok" with the cues, "login" when Bilibili wants a login for subtitles,
 // "none" when the video has no subtitles, "translated" when its only Chinese subtitles are Bilibili's machine
 // translation, "foreign" when it has only subtitles in other languages, "error" otherwise.
@@ -84,7 +92,7 @@ export async function readBilibiliSubtitles(href = location.href, fetchJson = de
     const subtitles = player.data?.subtitle?.subtitles ?? [];
     const base = { aid, bvid, cid, title, part: (view.data.pages?.length ?? 1) > 1 ? { p: part?.page ?? 1, title: part?.part ?? "" } : null,
       duration: part?.duration ?? view.data.duration ?? null, loggedIn: nav.data?.isLogin === true, tracks: subtitles.map((t) => t.lan),
-      spoken: spokenLanguage(subtitles) };
+      spoken: spokenLanguage(subtitles), view: publicView(view.data) };
     if (!subtitles.length) return { ...base, status: player.data?.need_login_subtitle && !base.loggedIn ? "login" : "none" };
     const track = pickTrack(subtitles);
     if (!track && subtitles.some((t) => machineTranslated(t) && t.lan === "ai-zh")) return { ...base, status: "translated" };

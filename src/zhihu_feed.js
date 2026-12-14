@@ -1,4 +1,4 @@
-import { observations } from "./sample.js";
+import { postLog, zhihuPost } from "./post_read.js";
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs elsewhere (the extension's background page, or the hosted detector frame) and is reached
@@ -43,7 +43,8 @@ function clip(paragraphs, max) {
     const take = p.length <= max - n + 200 ? p : p.slice(0, max - n);
     out.push(take); n += take.length;
   }
-  return { paragraphs: out, used: n, total };
+  // `chars`: the length of the whole text as texts are counted elsewhere, when only its beginning is taken.
+  return { paragraphs: out, used: n, total, chars: total > n ? countTextChars(paragraphs.join("\n")) : null };
 }
 
 const isExpanded = (card) => !card.querySelector(".RichContent.is-collapsed, .ContentItem-more");
@@ -60,14 +61,27 @@ function readCard(card, max = MAX_CHARS) {
   card.addEventListener("zhai:got", on, { once: true });
   card.dispatchEvent(new CustomEvent("zhai:get", { bubbles: true }));
   card.removeEventListener("zhai:got", on);
+  // `post`: what the page's own data says about the post besides its text (counts, names), when it has any.
+  const post = found?.post && typeof found.post === "object" ? found.post : null;
   if (found?.html) {
-    return { ...clip(paragraphsOf(found.html), max), scope: found.truncated ? "preview" : "full", via: found.via };
+    return { ...clip(paragraphsOf(found.html), max), scope: found.truncated ? "preview" : "full", via: found.via, post };
   }
   const rich = card.querySelector(".RichContent-inner .RichText") ?? card.querySelector('.RichContent-inner, [itemprop="text"], .RichText.ztext');
   if (!rich?.hasChildNodes()) return null;
   const expanded = isExpanded(card);
   const text = expanded ? rich.innerText : rich.innerText.replace(/阅读全文\s*$/, "").replace(/^[^:：\n]{1,20}[:：]\s*/, "");
-  return { ...clip(text.split(/\n+/).map((t) => t.trim()).filter(Boolean), max), scope: expanded ? "full" : "excerpt", via: "dom" };
+  return { ...clip(text.split(/\n+/).map((t) => t.trim()).filter(Boolean), max), scope: expanded ? "full" : "excerpt", via: "dom", post };
+}
+
+// The page part of a post record for a card that has just been scored (src/post_read.js). `st.scope` says how
+// much of the post the site gave; the record also says when only the beginning of that was scored.
+function pageOf(key, card, st) {
+  const [type, id] = key.split(":");
+  const own = card.matches(".Post-Main, .Post-content")
+    || (questionRoute(location.pathname) === "answer" && location.pathname.replace(/\/$/, "").endsWith(`/answer/${id}`));
+  const cut = st.scope === "preview", head = cut || st.total > st.used;
+  return zhihuPost(card, { type, id, where: own ? "page" : "list", scope: st.scope === "excerpt" ? "excerpt" : head ? "head" : "full",
+    total: head && !cut ? st.chars : null, truncated: cut, facts: st.post });
 }
 
 const fallbackKeys = new WeakMap();
@@ -209,7 +223,7 @@ function report() {
 }
 function reportSoon() { if (reportTimer == null) reportTimer = setTimeout(report, 400); }
 
-const research = observations(m => port?.postMessage(m));
+const posts = postLog(m => port?.postMessage(m));
 function connect(openPort) {
   if (port) return;
   let p;
@@ -220,7 +234,7 @@ function connect(openPort) {
     if (port !== p) return;
     if (m.type === "hello" || m.type === "enabled") {
       enabled = m.enabled !== false; idleTip = m.tip ?? null; reason = m.reason ?? null;
-      research.set(enabled && m.research);
+      posts.set(enabled && m.posts);
       owner.ready(enabled);
       setHighlightsVisible(m.highlights !== false);
       if (enabled) pump(); else idleAll();
@@ -255,9 +269,10 @@ function connect(openPort) {
         setState(m.key, { ...st, state: "running", partial: m.result, resent: false, sentAt: Date.now() });
       } else if (st) {
         setState(m.key, { ...st, partial: null, state: "done", level: m.result.level, result: m.result });
-        if (research.active && !m.cached) {
+        // A whole result that was computed just now (not one the host had already): the page part of its record.
+        if (posts.active && !m.cached) {
           const node = [...(cards.get(m.key) ?? [])].find(c => c.isConnected);
-          if (node) research.result(m.key, node, m.result.pct, isExpanded(node) ? "unknown" : "collapsed");
+          if (node) posts.result(m.key, () => pageOf(m.key, node, st), isExpanded(node) ? null : "folded");
         }
         // Expansion may have happened while an excerpt was still in flight.
         const opened = st.scope === "excerpt" && [...(cards.get(m.key) ?? [])].find(card => card.isConnected && isExpanded(card));
@@ -358,7 +373,7 @@ function prepare(card) {
   if (!owner.active || !card.isConnected || !key || states.has(key)) return;
   const t = readCard(card);
   if (!t) return; // The answer body may still be loading.
-  const base = { scope: t.scope, via: t.via, used: t.used, total: t.total, paragraphs: t.paragraphs, meta: cardMeta(card) };
+  const base = { scope: t.scope, via: t.via, used: t.used, total: t.total, chars: t.chars, post: t.post, paragraphs: t.paragraphs, meta: cardMeta(card) };
   const chars = countTextChars(t.paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
     const scopeNote = t.scope === "excerpt" ? "当前只读到摘要，展开全文后会重新检查。" : t.scope === "preview" ? "当前只读到试读部分。" : "";
@@ -388,7 +403,7 @@ function adopt(card) {
   if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
   // Collapsed last time and expanded now: the reader opened it.
   const expanded = isExpanded(card), opened = wasCollapsed.get(key) === true && expanded;
-  if (opened) research.event(key, card, "expanded");
+  if (opened) posts.event(`zhihu:${key}`, "expanded");
   wasCollapsed.set(key, !expanded);
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.
@@ -636,7 +651,7 @@ export function startZhihuFeed(openPort, options = {}) {
     document.removeEventListener("scroll", resume);
     document.removeEventListener("click", badgeEvent, true);
     document.removeEventListener("keydown", badgeEvent, true);
-    research.set(false);
+    posts.set(false);
     openPortFn = null; enabled = false;
     const old = port; port = null; old?.disconnect();
     owner.stop();

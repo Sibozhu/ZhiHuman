@@ -1,4 +1,5 @@
-import { observations } from "./sample.js";
+import { biliPost, postLog } from "./post_read.js";
+import { countTextChars } from "./text_length.js";
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
 // home page, rankings, the recommendations next to a video) and beside the title of a video page.
@@ -50,19 +51,24 @@ export function clipParagraphs(cues, max = LIMITS.MAX_CHARS) {
   let used = 0;
   for (const p of all) { if (used >= max) break; out.push(p.text); used += p.text.length; }
   const text = all.map((p) => p.text).join("");
-  return { paragraphs: out, used, total: text.length, punctuated: (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100 };
+  // `chars`: the length of all the subtitles as texts are counted elsewhere, when only their beginning is taken.
+  return { paragraphs: out, used, total: text.length, punctuated: (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100,
+    chars: text.length > used ? countTextChars(all.map((p) => p.text).join("\n")) : null };
 }
 
 // `connect()` returns a port to the model host (or null), `wake()` starts the host. The rest can be replaced in tests.
 export function startBilibiliFeed(connect, { wake = async () => true, read = readBilibiliSubtitles, limits = LIMITS, doc = document, now = () => Date.now() } = {}) {
   const L = { ...LIMITS, ...limits };
   const videos = new Map();   // bvid -> { state, badges: Set, label, tip, level }
-  const research = observations(m => port?.postMessage(m));
+  // Post records (src/post_read.js), only while the reader shares them. `views` keeps, for the videos this tab
+  // read itself, what the video-details response said and how much of the subtitles went to the model.
+  const posts = postLog(m => port?.postMessage(m));
+  const views = new Map();
   function clickVideo(e) {
-    if (!e.isTrusted || !research.active || e.target.closest?.(".zhb-badge")) return;
+    if (!e.isTrusted || !posts.active || e.target.closest?.(".zhb-badge")) return;
     const a = e.target.closest?.('a[href*="/video/"]');
     const id = a && bilibiliVideo(a.href)?.bvid;
-    if (id) research.event("bili:"+id, a.closest(".bili-video-card,.upload-video-card") ?? a,"clicked");
+    if (id) posts.event(`bili:video:${id}`, "clicked");
   }
   const queue = [];           // bvids waiting to be read, the most recently seen last (read first)
   const shared = {};          // request-signing keys, kept between videos
@@ -163,7 +169,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   function onHost(m) {
     if (m?.type === "hello" || m?.type === "enabled") {
       enabled = m.enabled !== false; disabledTip = m.tip ?? null;
-      research.set(enabled && m.research);
+      posts.set(enabled && m.posts);
       owner.ready(enabled);
       if (m.type === "hello") setGate(m.pause ?? null);
       if (enabled) { halted = false; for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } pump(); }
@@ -180,13 +186,12 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (m?.type === "gate-resumed") { setGate(null); return; }
     const bvid = typeof m?.key === "string" && m.key.startsWith("bili:") ? m.key.slice(5) : null;
     if (!bvid) return;
-    if (research.active && m.type==="result" && !m.partial && !m.cached) {
-      const badge = [...(videos.get(bvid)?.badges ?? [])].find(b => b.isConnected);
-      if (badge) {
-        const detail = badge.dataset.kind !== "cover";
-        const node = detail ? doc : badge.closest(".bili-video-card,.upload-video-card,.video-page-card-small") ?? badge.parentElement;
-        research.result(m.key,node,m.result.pct,detail ? "detail" : "unknown");
-      }
+    // A whole result computed just now, for a video this tab read: the page part of its record. A result that
+    // came for a video another tab read is left to that tab, which has the numbers.
+    if (posts.active && m.type === "result" && !m.partial && !m.cached && views.has(bvid)) {
+      const live = [...(videos.get(bvid)?.badges ?? [])].filter(b => b.isConnected), had = views.get(bvid);
+      if (live.length) posts.result(m.key, () => biliPost(bvid, { view: had.view, subtitle: had.subtitle,
+        where: live.some(b => b.dataset.kind !== "cover") ? "page" : "list", scope: had.total == null ? "full" : "head", total: had.total }));
     }
     const finish = () => { waiting.get(bvid)?.(m); waiting.delete(bvid); };
     if (m.type === "known") {
@@ -324,6 +329,8 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         const nothing = gone ? "gone" : NOTHING[r.status] ? r.status : null;
         if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", key: `bili:${bvid}`, status: nothing }); continue; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
+        views.delete(bvid); views.set(bvid, { view: r.view, subtitle: r.ai === true ? "asr" : r.ai === false ? "uploaded" : null, total: clip.chars });
+        if (views.size > 40) views.delete(views.keys().next().value);
         if (!enabled) { keep(bvid, clip, url); hold(bvid); break; }
         if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt ?? t0, lineMs: Math.round(t0 - (v.queuedAt ?? t0)), slotMs: Math.round(t1 - t0), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }
       }
@@ -481,7 +488,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   return {
     reconnect: () => { open().then(() => { for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } }); },
     stop() {
-      stopped = true; enabled = false; kept.clear();
+      stopped = true; enabled = false; kept.clear(); views.clear(); posts.set(false);
       mutations.disconnect(); observer.disconnect(); clearInterval(interval); clearTimeout(scanTimer); clearTimeout(gateTimer);
       doc.removeEventListener("click", clickVideo, true);
       doc.removeEventListener("visibilitychange", onVisibility);

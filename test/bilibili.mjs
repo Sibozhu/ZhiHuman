@@ -191,6 +191,8 @@ function bilibili(url, { login, seen = [] }) {
   const read = (href, login = true) => readBilibiliSubtitles(href, async (url) => bilibili(url.startsWith("//") ? `https:${url}` : url, { login }));
   let r = await read("https://www.bilibili.com/video/BV1aa411c7Ai/");
   assert.equal(r.status, "ok"); assert.equal(r.lan, "ai-zh"); assert.equal(r.ai, true); assert.equal(r.part, null);
+  // The public numbers and names of the video-details response come along, and nothing else of it.
+  assert.deepEqual(r.view, { title: "在家做面包", duration: 300, owner: {}, stat: {} });
   assert.deepEqual(r.cues, cues);
   r = await read("https://www.bilibili.com/video/av1002");
   assert.equal(r.lan, "zh-CN"); assert.equal(r.ai, false); assert.deepEqual(r.tracks, ["ai-zh", "zh-CN"]);

@@ -7,16 +7,51 @@ import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } fr
 import { describeMatch } from "./allowlist.js";
 import { sentenceLevel } from "./score_summary.js";
 import { hanShare } from "./language.js";
+import { fingerprint, forFingerprint, validRecord } from "./post_record.js";
 
 const CHUNK = 800;
 const CACHE_MAX = 500;
 const PAUSED_MAX = 16;
+const FACTS_MAX = 64;
+// The record of one detected post (src/post_record.js): what the page said about it, taken key by key from the
+// content script's message, and what only this side knows about the detection. The content script is not asked
+// for the score, the length or the fingerprint. null when the two do not make a record the contract allows.
+const PAGE_KEYS = ["p", "t", "id", "title", "author", "at", "n", "approx", "x", "total", "scope", "where", "act"];
+export function hostRecord(page, fact, now = Date.now()) {
+  if (!page || typeof page !== "object" || Array.isArray(page)) return null;
+  const r = {};
+  for (const key of PAGE_KEYS) if (Object.hasOwn(page, key)) r[key] = page[key];
+  Object.assign(r, { s: fact.s, c: fact.c, fp: fact.fp, day: Math.floor(now / 86400000) });
+  if (fact.sents >= 1) r.sents = fact.sents;
+  // The page counts the whole text itself. A total below what was scored here says nothing and is left out.
+  if (Object.hasOwn(r, "total") && !(r.total >= r.c)) delete r.total;
+  return validRecord(r, now) ? r : null;
+}
+// The fingerprint of a scored text: SHA-256 of it without white space, cut to twelve bytes.
+export const textFingerprint = (text) => fingerprint(new Sha256().update(new TextEncoder().encode(forFingerprint(text))).hex());
 export const SOME_PCT = 10; // share of flagged text at which a card not judged AI is still marked amber (this extension's own cut-off)
 // A card key ("answer:123", "article:456") as the allowlist files the same content.
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, onUsage, research, observe, staged = false, restDelayMs = 150 }) {
+export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, onUsage, platform = null, posts, onPost, onAct, staged = false, restDelayMs = 150 }) {
   const zhihu = name === "zhihu-feed";
+  // Post records, only while `posts()` says the reader shares them. `platform` is this feed's name in the records.
+  // What the model found is kept here, per page and card, until that page says what it shows about the post: a
+  // few numbers and a fingerprint, never the text. Nothing is kept for private windows.
+  const facts = new Map(); // port -> Map(key -> { s, c, sents, fp })
+  const sharesPosts = (port) => port.sender?.tab?.incognito === false && !!posts?.();
+  function noteFacts(job, result) {
+    const to = recipients(job).filter(({ port }) => ports.has(port) && sharesPosts(port));
+    if (!to.length) return;
+    const fact = { s: result.pct, c: job.chars, sents: result.sents, fp: textFingerprint(job.chunks.join("")) };
+    for (const { port, key } of to) {
+      const mine = facts.get(port) ?? new Map();
+      facts.set(port, mine); mine.delete(key); mine.set(key, fact);
+      if (mine.size > FACTS_MAX) mine.delete(mine.keys().next().value);
+    }
+  }
+  // The post a page names must be the one it asked to have scored, where the card's key says which that was.
+  const namesKey = (page, key) => page?.p === platform && (platform === "zhihu" ? `${page.t}:${page.id}` === key : platform === "bili" ? `bili:${page.id}` === key : true);
   const digest = chunks => new Sha256().update(new TextEncoder().encode(JSON.stringify(chunks))).hex();
   const ports = new Set();
   const queue = [];
@@ -163,7 +198,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         } else tell(c, { type: "error", message: "模型没有返回结果" });
       } else if (m.type === "done") {
         const entry = { result: summarise(c.results.filter(Boolean)), flagged: c.readers && !zhihu ? [] : flaggedOf(c.chunks, c.results) };
-        if (!c.quiet && !c.detail && !c.cancelling && c.results.filter(Boolean).length === c.chunks.length) onUsage?.(c.chars, entry.result.pct);
+        // A detection that counts: computed now and whole, for an ordinary window, not a reader's request for sentences.
+        const counted = !c.quiet && !c.detail && !c.cancelling && c.results.filter(Boolean).length === c.chunks.length;
+        if (counted) onUsage?.(c.chars, entry.result.pct);
+        if (counted) { try { noteFacts(c, entry.result); } catch { /* Statistics must not interrupt a result. */ } }
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
         keep(c.key, { result: entry.result, used: c.used }, c.quiet);
@@ -203,7 +241,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // With no arguments, the current state is read from the callbacks given to initFeed.
   function setEnabled(on = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) {
     const message = { type: "enabled", ...settings(on, tip, reason) };
-    for (const p of ports) send(p, { ...message, research: !!(on && p.sender?.tab?.incognito === false && research?.()) });
+    for (const p of ports) send(p, { ...message, posts: on && sharesPosts(p) });
+    if (!posts?.()) facts.clear(); // the reader stopped sharing post records: nothing of them is kept
     if (!on) queue.length = 0;
     next();
   }
@@ -212,12 +251,24 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     if (port.name !== name) return;
     ports.add(port); gate?.attach(port);
     const load = ++loads, quiet = port.sender?.tab?.incognito === true; // for the speed records: which page load, and none for private windows
-    send(port, { type: "hello", ...settings(), research: !!(port.sender?.tab?.incognito === false && isEnabled() && research?.()), ...gate?.hello(port) });
+    send(port, { type: "hello", ...settings(), posts: isEnabled() && sharesPosts(port), ...gate?.hello(port) });
     port.onMessage.addListener((m) => {
-      if (m?.type === "research") {
-        if (port.sender?.tab?.incognito === false && isEnabled() && research?.()) {
-          try { observe?.(m.sample, m.update === true); } catch { /* optional local storage */ }
-        }
+      // What the page shows about a post whose result it has just been sent. It makes a record only together
+      // with the facts kept for that result, once: a cache hit, a first-part result or a private window has none.
+      if (m?.type === "post") {
+        const fact = typeof m.key === "string" ? facts.get(port)?.get(m.key) : null;
+        if (fact) facts.get(port).delete(m.key);
+        try {
+          const record = fact && sharesPosts(port) && namesKey(m.page, m.key) ? hostRecord(m.page, fact) : null;
+          if (record) onPost?.(record);
+        } catch { /* optional local storage */ }
+        return;
+      }
+      // The reader expanded or clicked a post that is waiting to be sent.
+      if (m?.type === "post-act") {
+        try {
+          if (sharesPosts(port) && typeof m.post === "string" && m.post.startsWith(`${platform}:`) && (m.act === "expanded" || m.act === "clicked")) onAct?.(m.post, m.act);
+        } catch { /* optional local storage */ }
         return;
       }
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
@@ -307,7 +358,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       next();
     });
     port.onDisconnect.addListener(() => {
-      ports.delete(port); gate?.disconnect(port); onStats?.(port.sender?.tab?.id, null);
+      ports.delete(port); facts.delete(port); gate?.disconnect(port); onStats?.(port.sender?.tab?.id, null);
       withdraw(port);
     });
   }

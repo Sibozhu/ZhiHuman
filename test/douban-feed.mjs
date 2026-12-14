@@ -131,9 +131,6 @@ try {
   if (process.env.PULSE_TEST) {
     trialPanel=await browser.newPage();
     await trialPanel.goto("chrome-extension://"+id+"/sidepanel.html");
-    await trialPanel.click("#btn-settings");
-    await trialPanel.waitForSelector("#share-samples:enabled",{visible:true});
-    await trialPanel.click("#share-samples");
   }
   const page = await newPage();
   await page.goto(origin + subject);
@@ -157,11 +154,12 @@ try {
   assert.equal(page.url(), origin + subject);
   assert.deepEqual(overlapped, ["running", ""]);
   if (trialPanel) {
-    await trialPanel.waitForFunction(()=>JSON.parse(localStorage.getItem("outbox-v3"))?.pending.samples?.some(x=>x.type==="movie"&&x.id==="101"&&x.score===50),{timeout:3000});
-    await trialPanel.evaluate(()=>document.getElementById("share-samples").click());
+    // The loopback trial counts detections, on unless switched off. It has no post records.
+    await trialPanel.waitForFunction(()=>JSON.parse(localStorage.getItem("outbox-v3"))?.pending.detections>0,{timeout:3000});
     const pending=await trialPanel.evaluate(()=>JSON.parse(localStorage.getItem("outbox-v3")).pending);
-    assert.ok(!pending.samples && pending.detections>0);
-    console.log("Automatic Douban observation and withdrawal passed");
+    assert.ok(!pending.posts && !pending.samples);
+    assert.equal(await trialPanel.$("#share-posts"), null);
+    console.log("Loopback trial: Douban detections are counted, without post records");
     await trialPanel.close();
   }
   console.log("Douban work pages score folded bodies in place, reuse the native expand request, and prefetch while the previous review is scored.");

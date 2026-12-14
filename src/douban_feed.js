@@ -1,5 +1,5 @@
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
-import { observations, doubanId } from "./sample.js";
+import { cleanPart, doubanKey, doubanPost, mergeParts, postLog } from "./post_read.js";
 import { extraCards, communityCards } from "./douban_cards.js";
 import { restricted, guestView, publicText, publicUrl, route, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
 import { linesFromBlocks } from "./page_text.js";
@@ -23,7 +23,9 @@ function parseReviewHtml(doc, html, url, fragment = false) {
   if (fragment && ACCESS_LIMIT.test(title)) return { refused: true };
   if (route(url) === "topic" && title === "没有访问权限") return { unavailable: true };
   const text = fragment ? doubanReviewText(template.content, { readFolded: true, fragment }) : publicText(template.content, url);
-  if (text) return { input: formatInput(text, "full") };
+  // The whole page of a review was fetched for its text: what it says about the review comes along (src/post_read.js).
+  const about = text && !fragment ? doubanPost(template.content, { url, where: "page" }) : null;
+  if (text) return { input: formatInput(text, "full"), ...(about ? { post: about } : {}) };
   return ACCESS_LIMIT.test(title) ? { refused: true } : {};
 }
 
@@ -85,11 +87,20 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   let region = doc.body, looked = new Set(), around = null;
   let port = null, connecting = false, stopped = false, serial = 0, frame = 0, retry = 0, pauseTimer = 0, needsScan = false;
   let reason = "starting", enabled = false, pausedUntil = 0, reads = 0, readErrors = 0, reading = null, scoring = null;
-  const research = observations(m => port?.postMessage(m));
+  // Post records (src/post_read.js), only while the reader shares them.
+  const log = postLog(m => port?.postMessage(m));
   function clickReview(e) {
-    if (!research.active || !e.isTrusted) return;
+    if (!log.active || !e.isTrusted) return;
     const a=e.target.closest?.('a[href*="/review/"]');
-    if (a && !a.closest(".unfold,.expand,.short-content")) research.event(doubanId(a.href),a.closest(".review-item") ?? a,"clicked");
+    if (a && !a.closest(".unfold,.expand,.short-content")) log.event(doubanKey(a.href), "clicked");
+  }
+  // The page part of a review's record: what its card or its own page shows. For a card whose whole page was
+  // fetched for the text, what that page said is added; the reader is still looking at the list.
+  function pageOf(row) {
+    const url = row.detail ? publicUrl(doc.URL) : row.url, scope = row.input.scope === "excerpt" ? "excerpt" : "full";
+    const here = doubanPost(row.detail ? doc : row.card, { url, where: row.detail ? "page" : "list", scope, listUrl: doc.URL });
+    const fetched = row.detail ? null : cleanPart(reviews.get(url)?.post);
+    return fetched ? mergeParts({ ...fetched, scope, where: "list" }, here) : here;
   }
   const pageKind = route(doc.URL);
   const community = ["group", "stream", "doulist", "event", "topic", "diary"].includes(pageKind);
@@ -230,10 +241,10 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     row.request = pending && !row.deferred ? (fetched?.fallback ? url : expandUrl ?? url) : null;
     const input = local ? formatInput(local, "full") : fetched?.input ?? (row.request ? null : formatInput(preview, scope));
     setInput(row, url, input);
-    if (research.active && url && card.matches(".review-item")) {
+    if (log.active && url && card.matches(".review-item")) {
       const full = card.querySelector(".full-content");
       const expanded = !!full && doubanVisible(full) && !full.hidden;
-      if (expanded && row.collapsedUrl === url) research.event(doubanId(url),card,"expanded");
+      if (expanded && row.collapsedUrl === url) log.event(doubanKey(url), "expanded");
       row.collapsedUrl = expanded ? null : url;
     }
     else row.collapsedUrl = null;
@@ -477,9 +488,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     finishing.delete(key);
     if (rows.get(row.card) === row && row.key === key) {
       if (message.type === "result") {
-        if (research.active && !message.partial && !message.cached)
-          research.result(doubanId(row.url), row.card, message.result.pct,
-            row.detail ? "detail" : row.collapsedUrl ? "collapsed" : "unknown");
+        if (log.active && !message.partial && !message.cached) log.result(key, () => pageOf(row), !row.detail && row.collapsedUrl ? "folded" : null);
         row.outcome = { result: message.result, partial: message.partial === true };
         if (message.partial && enabled && inView()) finishing.set(key, row);
       } else if (message.type === "partial-final" && row.outcome?.partial) row.outcome.incomplete = true;
@@ -495,7 +504,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   function onMessage(connection, message) {
     if (message.type === "hello" || message.type === "enabled") {
       enabled = message.enabled;
-      research.set(enabled && message.research);
+      log.set(enabled && message.posts);
       owner.ready(!!enabled);
       reason = message.reason;
       if (message.type === "hello") setPause(message.pause?.until);
@@ -578,6 +587,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     doc.removeEventListener("visibilitychange", onVisibility);
     win.removeEventListener("scroll", updateViewport); win.removeEventListener("resize", updateViewport);
     reading?.controller?.abort();
+    log.set(false);
     port?.disconnect(); port = null;
     owner.stop();
   } };

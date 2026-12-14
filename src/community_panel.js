@@ -1,74 +1,107 @@
-import { types } from "./sample.js";
-import { SAMPLE, DETAIL, detailed, discardDetails, SHARE, QUEUE, sharing, choice, endpoint } from "./community.js";
+import { PLATFORMS, postKey, links } from "./post_record.js";
+import { SHARE, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint } from "./community.js";
 
 const el = id => document.getElementById(id);
+const make = (tag, text = "", cls = "") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
 const when = t => new Date(t).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const ACTIONS = { clicked: "点开过详情", expanded: "展开过", collapsed: "未展开", detail: "在详情页检测", unknown: "" };
+const date = s => new Date(s * 1000).toLocaleString("zh-CN", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const SCOPE = { full: "全文", head: "开头部分", excerpt: "折叠时的摘要" };
+const WHERE = { list: "列表里的卡片", page: "帖子自己的页面" };
+const ACT = { folded: "折叠着检测，没有展开", expanded: "展开过", clicked: "点开过" };
+// A field the page did not give is not sent. The row says so instead of disappearing.
+const ABSENT = "未读到";
 const PAGE = 20;
 
-// One row per post. The id can locate the post, so it stays hidden until asked for.
-function row(x) {
-  const box = document.createElement("div"), head = document.createElement("b"), mine = document.createElement("span");
-  box.className = "cmp";
-  head.textContent = types[x.type] + (x.topic === "未分类" ? "" : " · " + x.topic);
-  mine.textContent = ["你这里 " + x.score + "%", ACTIONS[x.action], x.likes == null ? "" : x.likes + " 赞"].filter(Boolean).join(" · ");
-  box.append(head, mine);
-  const g = x.group;
-  if (g) {
-    const all = document.createElement("small");
-    all.textContent = ["同帖 " + g.n + " 份", "均分 " + g.mean + "%", g.open == null ? "" : "展开 " + g.open + "%",
-      g.click == null ? "" : "点开 " + g.click + "%", g.likes == null ? "" : "平均 " + g.likes + " 赞"].filter(Boolean).join(" · ");
-    box.append(all);
-  }
-  const line = document.createElement("p"), reveal = document.createElement("button");
-  reveal.className = "link";
-  reveal.textContent = "显示编号";
-  reveal.onclick = () => {
-    const code = document.createElement("code"), copy = document.createElement("button");
-    code.textContent = x.id;
-    copy.className = "link";
-    copy.textContent = "复制";
-    copy.onclick = () => navigator.clipboard.writeText(x.id).then(() => { copy.textContent = "已复制"; }, () => {});
-    reveal.replaceWith(code, copy);
-  };
-  line.append(reveal);
-  box.append(line);
-  return box;
+// What a platform-specific field holds, in words.
+function extra(def, v) {
+  if (v === undefined) return def.kind === "flag" ? "否" : ABSENT;
+  if (def.kind === "flag") return v ? "是" : "否";
+  if (def.kind === "time") return date(v);
+  if (def.kind === "enum") return def.values[v] ?? String(v);
+  return String(v);
+}
+
+// Every field of one waiting record, as it will leave. `build` is the version, model and thresholds it points at.
+export function fields(r, build) {
+  const site = PLATFORMS[r.p], rows = [];
+  if (!site) return rows;
+  const add = (name, value, absent = ABSENT) => rows.push([name, value == null || value === "" ? absent : String(value)]);
+  add("平台", site.name);
+  add("类型", site.types[r.t]?.name ?? r.t);
+  add("帖子编号", r.id);
+  add("标题", r.title);
+  add("作者昵称", r.author?.name);
+  add("作者主页编号", r.author?.id);
+  add("发布时间", r.at == null ? null : date(r.at));
+  for (const [key, name] of Object.entries(site.counts)) add(name, r.n?.[key] == null ? null : (r.approx?.includes(key) ? "约 " : "") + r.n[key]);
+  for (const [key, def] of Object.entries(site.extra)) rows.push([def.name, extra(def, r.x?.[key])]);
+  add("检测分数", r.s + "%");
+  add("检测的字数", r.c);
+  add("全文字数", r.total, "未发送（只在检测了开头部分时才有）");
+  add("句子数", r.sents, "未发送");
+  add("检测范围", SCOPE[r.scope]);
+  add("读取位置", WHERE[r.where]);
+  add("你的操作", ACT[r.act], "没有记录");
+  add("正文指纹", r.fp);
+  add("检测日期（UTC）", new Date(r.day * 86400000).toISOString().slice(0, 10));
+  add("版本和模型", build ? `${build.v} · ${build.model} · 阈值 ${build.th.join(" / ")}` : null);
+  return rows;
 }
 
 export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
   if (!endpoint) return;
-  el("share-what").href = privacy;
-  const share = el("share-counts"), progress = el("share-progress"), detail = el("share-samples"), note = el("sample-progress");
-  if (!DETAIL) el("detail-row").remove();
-  // How many rows of each comparison list are shown survives a redraw, and a list is only redrawn when it changed.
-  const shown = {}, drawn = {};
-  function list(id, items, empty) {
-    const box = el(id), key = JSON.stringify(items);
-    shown[id] = Math.max(PAGE, shown[id] || 0);
-    if (drawn[id] === key + shown[id]) return;
-    drawn[id] = key + shown[id];
-    box.replaceChildren(...items.slice(0, shown[id]).map(row));
-    if (!items.length && empty) box.textContent = empty;
-    if (items.length > shown[id]) {
-      const more = document.createElement("button");
-      more.className = "link";
-      more.textContent = "再显示 " + Math.min(PAGE, items.length - shown[id]) + " 条（还有 " + (items.length - shown[id]) + " 条）";
-      more.onclick = () => { shown[id] += PAGE; list(id, items, empty); };
+  el("share-what").href = el("posts-what").href = privacy;
+  const share = el("share-counts"), progress = el("share-progress"), posts = el("share-posts"), note = el("posts-progress");
+  // Post records exist only with the cloud collector; the loopback trial sends counts.
+  if (!cloud) { el("posts-row").remove(); el("posts-ask").remove(); el("waiting").remove(); }
+  let shown = PAGE, drawn = null;
+
+  // One record: a line that says which post, and under it everything that will be sent about it.
+  function row({ r, build, sentOut }) {
+    const box = make("details", "", "post"), head = make("summary"), key = postKey(r);
+    box.dataset.key = key;
+    head.append(make("b", [PLATFORMS[r.p]?.name, PLATFORMS[r.p]?.types[r.t]?.name, r.s + "%"].filter(Boolean).join(" · ")),
+      make("span", r.title ?? "标题" + ABSENT), ...(sentOut ? [make("small", "已发出，等待确认")] : []));
+    const list = make("dl");
+    for (const [name, value] of fields(r, build)) list.append(make("dt", name), make("dd", value));
+    const line = make("p"), open = links(r).post, remove = make("button", "删除这条", "link");
+    if (open) { const a = make("a", "打开这个帖子", "link"); a.href = open; a.target = "_blank"; a.rel = "noopener"; line.append(a); }
+    remove.onclick = () => { discardPosts([key]); refresh(); };
+    line.append(remove);
+    box.append(head, list, line);
+    return box;
+  }
+  function list(items) {
+    const box = el("waiting-list"), key = JSON.stringify(items) + shown;
+    if (drawn === key) return;
+    drawn = key;
+    const open = new Set([...box.querySelectorAll("details[open]")].map(d => d.dataset.key));
+    box.replaceChildren(...items.slice(0, shown).map(row));
+    for (const d of box.children) if (open.has(d.dataset.key)) d.open = true;
+    if (!items.length) box.textContent = "现在没有等待发送的记录。自动检测完一个帖子后，它会出现在这里。";
+    if (items.length > shown) {
+      const more = make("button", "再显示 " + Math.min(PAGE, items.length - shown) + " 条（还有 " + (items.length - shown) + " 条）", "link");
+      more.onclick = () => { shown += PAGE; list(items); };
       box.append(more);
     }
   }
   function decide(on) {
     localStorage.setItem(SHARE, on ? "1" : "0");
     if (!on) {
-      localStorage.setItem(SAMPLE, "0");
+      if (postsChoice()) localStorage.setItem(POSTS, "0");
       localStorage.removeItem(QUEUE);
     }
     refresh();
   }
+  function decidePosts(on) {
+    localStorage.setItem(POSTS, on ? "1" : "0");
+    if (!on) discardPosts();
+    refresh();
+  }
   function refresh() {
-    const on = sharing(), decided = choice() !== null;
-    el("share-ask").hidden = decided;
+    const on = sharing();
+    // The card that says the counts are on is for a reader who has not chosen: shown until it is answered.
+    el("stats-note").hidden = choice() !== null || localStorage.getItem(NOTICE) === "1";
     share.checked = on;
     progress.hidden = !on;
     let q;
@@ -78,36 +111,35 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
       (q?.batch ? "有 " + q.batch.detections + " 次已发出、等待确认，" + when(q.next) + " 后重试。" : "") +
       "待发 " + pending + " 次" + (q?.batch ? "。" : pending < 5 ? "，满 5 次后发送。" : "，最早 " + when(q.next) + " 发送。");
     progress.textContent = state;
-    el("shared-state").textContent = on ? "基础统计已开启。" + state : decided ? "没有分享任何统计，以上数字只在这台设备上。" : "还没有选择是否分享统计，以上数字只在这台设备上。";
-    if (!DETAIL) return;
-    detail.disabled = !on;
-    detail.checked = detailed();
-    note.hidden = !detail.checked;
-    const waiting = [...(q?.pending?.samples || []), ...(q?.batch?.samples || [])], synced = q?.comparisons || [];
-    const ready = synced.filter(x => x.group), thin = synced.filter(x => !x.group);
-    note.textContent = "待同步 " + waiting.length + " 条" + (q?.receivedDetails != null ? "，上一批送达 " + q.receivedDetails + " 条" : "") + "。在检测足迹里查看对照。";
-    el("compare").hidden = !detail.checked;
-    if (!detail.checked) return;
-    el("compare-count").textContent = "可对照 " + ready.length + " 条";
-    list("compare-ready", ready, "还没有可对照的帖子。同一个帖子累计收到 5 份结果后，这里会显示大家的均分。");
-    for (const [id, items, label] of [["compare-thin", thin, "样本不足"], ["compare-waiting", waiting, "待同步"]]) {
-      el(id).closest("details").hidden = !items.length;
-      el(id + "-n").textContent = label + " " + items.length + " 条";
-      list(id, items);
-    }
+    el("shared-state").textContent = on ? "基础统计已开启。" + state : "没有分享任何统计，以上数字只在这台设备上。";
+    if (!cloud) return;
+    const sharingPosts = posting();
+    el("posts-ask").hidden = !on || postsChoice() !== null;
+    posts.disabled = !on;
+    posts.checked = sharingPosts;
+    note.hidden = !sharingPosts;
+    el("waiting").hidden = !sharingPosts;
+    if (!sharingPosts) { drawn = null; return; }
+    const items = [...(q?.batch?.posts || []).map(r => ({ r, build: q.batch.builds?.[r.b ?? 0], sentOut: true })),
+      ...(q?.pending?.posts || []).map(r => ({ r, build: q.pending.builds?.[r.b ?? 0], sentOut: false }))];
+    note.textContent = "待发 " + items.length + " 条" + (q?.receivedPosts != null ? "，上一批送达 " + q.receivedPosts + " 条" : "") + "。在检测足迹里能逐条查看和删除。";
+    el("waiting-count").textContent = items.length + " 条";
+    el("waiting-clear").hidden = !items.length;
+    list(items);
   }
-  el("share-yes").onclick = () => decide(true);
-  el("share-no").onclick = () => decide(false);
+  el("note-ok").onclick = () => { localStorage.setItem(NOTICE, "1"); refresh(); };
+  el("note-off").onclick = () => { localStorage.setItem(NOTICE, "1"); decide(false); };
   el("shared-settings").onclick = openSettings;
   share.disabled = false;
   share.onchange = () => decide(share.checked);
-  if (DETAIL) detail.onchange = () => {
-    localStorage.setItem(SAMPLE, detail.checked ? "1" : "0");
-    if (!detail.checked) discardDetails();
-    refresh();
-  };
+  if (cloud) {
+    el("posts-yes").onclick = () => decidePosts(true);
+    el("posts-no").onclick = () => decidePosts(false);
+    posts.onchange = () => decidePosts(posts.checked);
+    el("waiting-clear").onclick = () => { discardPosts(); refresh(); };
+  }
   window.addEventListener("storage", e => {
-    if (!e.key || e.key === SHARE || e.key === SAMPLE || e.key === QUEUE) refresh();
+    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE].includes(e.key)) refresh();
   });
   refresh();
   el("community").hidden = false;

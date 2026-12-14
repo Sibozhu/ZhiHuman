@@ -80,7 +80,7 @@ function localPackage() {
   // statistics setting or as a test build, must not go out because packaging was refused later.
   try { info = entry("build-info.json"); }
   catch { fail("The ZIP does not say how it was built (no build-info.json). Rebuild and repackage."); }
-  if (info.channel !== "release" || info.postComparison || info.quickFirstBatch) fail("The ZIP is a test build. Rebuild with a plain `npm run build` and repackage.");
+  if (info.channel !== "release" || info.quickFirstBatch) fail("The ZIP is a test build. Rebuild with a plain `npm run build` and repackage.");
   const intended = process.env.RELEASE_STATS;
   if (!["on", "off"].includes(intended) || (intended === "on") !== info.statistics)
     fail(`The ZIP was built ${info.statistics ? "with" : "without"} the statistics collector. Set RELEASE_STATS=on or RELEASE_STATS=off to say which one this release is meant to be; they must agree.`);

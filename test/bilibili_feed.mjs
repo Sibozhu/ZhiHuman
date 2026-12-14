@@ -35,7 +35,7 @@ try {
         const bvid = /BV\w{10}/.exec(href)[0], what = plan[bvid] ?? "ok";
         window.log.push({ t: "read", bvid, at: performance.now(), overlapping: reading > 0 }); reading++;
         await new Promise((r) => setTimeout(r, 40)); reading--;
-        if (what === "ok") return { status: "ok", cues: cues(40) };
+        if (what === "ok") return { status: "ok", cues: cues(40), ai: true, view: { title: "图书馆的事情", owner: { mid: 7, name: "某位 UP" }, stat: { like: 3, view: 0 } } };
         if (typeof what === "number") return { status: "error", code: what, message: "请求过于频繁" };
         return { status: what };
       };
@@ -47,7 +47,7 @@ try {
       window.host = { say, enabled: true };
       const port = { onMessage: { addListener: (f) => listeners.push(f) }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage(m) {
-          if(m.type==="research") (window.details??=[]).push(m.sample);
+          if (m.type === "post") (window.posts ??= []).push(m.page);
           window.log.push({ t: m.type, key: m.key ?? m.keys?.[0], textType: m.textType, chars: m.paragraphs?.join("").length });
           if (gate.message(hostEnd, m)) return;
           if (m.type === "score" && !window.host.enabled) { say({ type: "hold", key: m.key }); return; }
@@ -55,7 +55,7 @@ try {
           if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => { window.log.push({ t: "result", key: m.key, at: performance.now() }); say({ type: "result", key: m.key, ...(limits.REST_MS ? { partial: true, result: { pct: 10, level: "clear", sents: 1, flagged: 0 } } : { result: { pct: 42, level: "some", sents: 3, flagged: 1 } }) });
             if (limits.REST_MS > 0) setTimeout(() => say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }), limits.REST_MS); }, limits.SCORE_MS ?? 30); }
         } };
-      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, research:!!limits.REST_MS, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
+      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, posts: !!limits.REST_MS, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
     }, plan, limits, known);
     return p;
   }
@@ -298,10 +298,13 @@ try {
       await settle(q, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 3 && b.every((x) => x.dataset.state === "partial"); });
       const part = await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level, b.title.includes("初步结果")]));
       assert.deepEqual(part, Array(3).fill(["10% AI…", "clear", true]));
+      assert.equal(await q.evaluate(() => window.posts), undefined, "a first-part result makes no post record");
       await settle(q, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
       assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level])), Array(3).fill(["42% AI", "some"]));
       assert.equal(await q.evaluate(() => window.log.filter((x) => x.t === "read").length), 3);
-      assert.deepEqual(await q.evaluate(()=>window.details.map(x=>x.score)),[42,42,42]);
+      // One record per video, once its whole result is there: what the video-details response said, no score, no text.
+      assert.deepEqual((await q.evaluate(() => window.posts)).sort((a, b) => a.id.localeCompare(b.id)), [1, 2, 3].map((n) => ({ p: "bili", t: "video", id: id(n), title: "图书馆的事情",
+        author: { id: "7", name: "某位 UP" }, n: { like: 3, view: 0 }, x: { subtitle: "asr" }, scope: "full", where: "list" })));
       ok("a partial result shows on the cover at once, marked as not final, and the whole result replaces it");
       await q.close();
       // The rest never comes: the host says so, or the connection goes. The first result stands, no longer marked as waiting.

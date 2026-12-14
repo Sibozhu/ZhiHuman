@@ -26,10 +26,11 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
   const recent = new Map(), now = options.mono ?? options.now ?? Date.now;
   const ttl = 120_000;
   function remember(key, reply) {
-    const { input } = reply ?? {};
+    const { input, post } = reply ?? {};
     if (input?.scope !== "full" || !input.text || input.text.length > 50_000) return;
     const expires = now() + ttl;
-    const entry = { input, expires };
+    // `post`: what the fetched page said about the review (title, counts), kept with its text and no longer.
+    const entry = { input, expires, ...(post && typeof post === "object" ? { post } : {}) };
     recent.set(key, entry);
     if (recent.size > 32) recent.delete(recent.keys().next().value);
     const timer = setTimeout(() => { if (recent.get(key)?.expires === expires) recent.delete(key); }, ttl);
@@ -64,7 +65,7 @@ export function makeDoubanReadGate({ onRead, holdMs = 12000, ...options } = {}) 
     const key = `${port.sender?.tab?.incognito === true ? "private" : "normal"}|${url}`;
     const cached = recent.get(key);
     if (cached && cached.expires > now()) {
-      send(port, { type: "read-result", id, reply: { input: cached.input } });
+      send(port, { type: "read-result", id, reply: { input: cached.input, ...(cached.post ? { post: cached.post } : {}) } });
       return;
     }
     let flight = flights.get(key);

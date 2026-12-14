@@ -1,5 +1,7 @@
+// The loopback trial (PULSE_TEST=1): the daily counts against a local gateway. It has no post records.
 import assert from "node:assert/strict";
-import { outbox, DAY, SHARE, QUEUE, SAMPLE, sharing } from "../src/community.js";
+globalThis.__PULSE_TEST__ = true;
+const { outbox, DAY, SHARE, QUEUE, POSTS, sharing, posting } = await import("../src/community.js");
 
 const mem = new Map();
 globalThis.localStorage = { getItem:k => mem.get(k), setItem:(k,v) => mem.set(k,v), removeItem:k => mem.delete(k) };
@@ -12,23 +14,24 @@ const now=()=>time;
     if (lost) { lost = false; throw Error("lost ack"); }
     return Response.json({id:JSON.parse(body).id});
   }, now);
+  assert.deepEqual([SHARE,QUEUE],["share-counts-v3","outbox-v3"]);
+  mem.set(SHARE,"0");
   assert.ok(!sharing());
   client.add(555,10);
-  assert.equal(mem.size,0);
-  mem.set(SHARE,"1");
+  assert.equal(mem.has(QUEUE),false);
+  mem.delete(SHARE);
+  assert.ok(sharing(), "on until switched off");
   for (const score of [0,10,99,100]) client.add(200,score);
   time += 2*DAY;
   await client.flush();
   assert.equal(calls.length,0);
   client.add(400,10,true);
-  const item={type:"answer",id:"12345",action:"collapsed",score:10,topic:"科技",likes:null};
-  client.observe(item);
-  assert.ok(!JSON.parse(mem.get(QUEUE)).pending.samples);
-  mem.set(SAMPLE,"1");
-  client.observe(item);
-  client.observe({...item,action:"expanded",likes:0},true);
-  client.observe({...item,id:"7",raw:"not allowed"});
-  assert.deepEqual(JSON.parse(mem.get(QUEUE)).pending.samples,[{...item,action:"expanded",likes:0}]);
+  // Post records belong to the cloud collector only: here the switch does nothing and nothing is kept.
+  mem.set(POSTS,"1");
+  assert.equal(posting(),false);
+  client.post({p:"zhihu",t:"answer",id:"12345",s:10,c:400,scope:"full",where:"list",fp:"ab".repeat(12),day:Math.floor(time/DAY)},{v:"0.23.0",model:"m",th:[0.5,0.4,0.8]});
+  client.act("zhihu:answer:12345","expanded");
+  assert.equal(JSON.parse(mem.get(QUEUE)).pending.posts,undefined);
   await assert.rejects(client.flush(),/lost ack/);
   const x=JSON.parse(calls[0]);
   time+=DAY-1;
@@ -37,16 +40,15 @@ const now=()=>time;
   await client.flush();
   assert.equal(calls.length,2);
   assert.equal(calls[0],calls[1]);
-  assert.deepEqual([x.chars,x.activeDays,x.manual,x.scores[10],x.scores[100]],[1200,2,1,2,1]);
+  assert.deepEqual([x.schema,x.chars,x.activeDays,x.manual,x.scores[10],x.scores[100],x.posts,x.builds],[3,1200,2,1,2,1,undefined,undefined]);
   assert.equal(JSON.parse(mem.get(QUEUE)).pending.detections,1);
-  mem.delete(SHARE); await client.flush();
+  mem.set(SHARE,"0"); await client.flush();
   assert.equal(mem.has(QUEUE),false);
 }
 
 // Four consecutive reporting windows, including host restarts and competing wakeups.
 mem.clear();
 mem.set(SHARE,"1");
-mem.set(SAMPLE,"1");
 const delivered=[];
 const ack=async (_url,{body})=>{
   const batch=JSON.parse(body);
@@ -56,7 +58,6 @@ const ack=async (_url,{body})=>{
 for(let i=0;i<4;i++){
   const client=outbox("local",ack,now);
   for(let j=0;j<5;j++) client.add(300,35);
-  client.observe({type:"movie",id:String(101+i),action:"expanded",topic:"影视",score:35,likes:null});
   const deadline=JSON.parse(mem.get(QUEUE)).next;
   time=deadline-1;
   await client.flush();
@@ -65,8 +66,8 @@ for(let i=0;i<4;i++){
   time++;
   await Promise.all([restored.flush(),restored.flush()]);
   assert.equal(delivered.length,i+1);
-  assert.equal(delivered[i].samples[0].id,String(101+i));
+  assert.equal(delivered[i].detections,5);
   assert.equal(JSON.parse(mem.get(QUEUE)).next,time+DAY);
 }
 assert.equal(new Set(delivered.map(b=>b.id)).size,4);
-console.log("Four simulated daily windows, automatic detail delivery, restart and duplicate wake-up checks passed.");
+console.log("Four simulated daily windows, restart and duplicate wake-up checks passed.");

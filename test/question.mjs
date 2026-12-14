@@ -24,13 +24,14 @@ try {
   await page.goto(questionUrl);
   await page.evaluate(() => {
     const scores = window.fixtureScores = [];
-    window.details=[];
+    window.posts = []; window.acts = [];
     let listener;
     const port = {
-      onMessage: { addListener(fn) { listener = fn; queueMicrotask(() => fn({ type: "hello", enabled: true, research:true })); } },
+      onMessage: { addListener(fn) { listener = fn; queueMicrotask(() => fn({ type: "hello", enabled: true, posts: true })); } },
       onDisconnect: { addListener() {} },
       postMessage(message) {
-        if(message.type==="research") window.details.push(message.sample);
+        if (message.type === "post") window.posts.push(message);
+        if (message.type === "post-act") window.acts.push(message);
         if (message.type === "detail") {
           // The reader asked for a card's sentences: flag its first two.
           const flagged = message.paragraphs.join("").match(/[^。！？]+[。！？]/g).slice(0, 2).map((text) => ({ text, level: "weak" }));
@@ -54,7 +55,10 @@ try {
   for (const name of ["zhihu_main.js", "zhihu_feed.js", "extract.js"]) await page.addScriptTag({ content: bundle(name) });
   await page.waitForFunction(() => document.querySelectorAll('.zhai-answer-badge-row > .zhai-badge[data-state="done"], .zhai-answer-badge-row > .zhai-badge[data-state="verified"]').length === 2);
   assert.equal(await page.$eval('[name="203"] .zhai-badge', (b) => b.textContent), "字数不足");
-  assert.deepEqual(await page.evaluate(()=>window.details.map(d=>[d.type,d.id,d.score])),[["answer","201",1]]);
+  // What the page says about the one answer that got a score, read from the fixture's own markup: no score, no text.
+  // The short answer and the reviewed one have no score, so nothing is said about them.
+  assert.deepEqual(await page.evaluate(() => window.posts), [{ type: "post", key: "answer:201",
+    page: { p: "zhihu", t: "answer", id: "201", author: { id: "writer-201" }, at: Date.UTC(2021, 2, 1, 10) / 1000, x: { question: "987654321" }, scope: "full", where: "list" } }]);
   const verified = await page.$eval('[name="202"] .zhai-badge', (b) => ({ state: b.dataset.state, text: b.textContent, tip: b.title, bar: getComputedStyle(b.querySelector(".zhai-bar")).display, mark: getComputedStyle(b.querySelector(".zhai-num"), "::before").content }));
   assert.deepEqual(verified, { state: "verified", text: "已核验", tip: "这篇内容已人工核验为人写\n核验名单:https://site/allowlist/#x", bar: "none", mark: '"✓"' });
   const noted = await page.$eval('[name="201"] .zhai-badge', (b) => ({ state: b.dataset.state, allow: b.dataset.allow, tip: b.title, mark: getComputedStyle(b.querySelector(".zhai-num"), "::after").content }));
@@ -200,7 +204,7 @@ try {
   }
   await page.click('[name="201"] .zhai-badge');
   assert.deepEqual(await marked(), { hl: "", shown: "", painted: [] });
-  assert.ok(await page.evaluate(()=>window.details.some(x=>x.id==="201" && x.action==="expanded")));
+  assert.deepEqual(await page.evaluate(() => window.acts[0]), { type: "post-act", post: "zhihu:answer:201", act: "expanded" }, "expanding a post whose record was sent is reported");
   console.log("Highlights requested on a collapsed feed card appear after 阅读全文, survive a re-render, 收起 and expanding again, and a second click removes them.");
   await page.evaluate((text) => {
     history.replaceState({}, "", "/people/example/answers");

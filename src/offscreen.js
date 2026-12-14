@@ -1,5 +1,5 @@
 import { record as recordLocal, SOURCES } from "./activity.js";
-import { QUEUE, SHARE, SAMPLE, detailed, sharing, endpoint, outbox } from "./community.js";
+import { QUEUE, SHARE, POSTS, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
@@ -55,13 +55,15 @@ if (endpoint) {
   setTimeout(flush, 1500);
   setInterval(flush, 15 * 60000);
   window.addEventListener("storage", e => {
-    if (!e.key || e.key===SHARE || e.key===SAMPLE) {
-      if (!detailed()) outgoing.revoke();
+    if (!e.key || e.key===SHARE || e.key===POSTS) {
+      if (!posting()) outgoing.revoke();
       syncFeeds();
     }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
-    if (!e.key || [SHARE,SAMPLE,QUEUE].includes(e.key)) schedulePulse();
+    if (!e.key || [SHARE,POSTS,QUEUE].includes(e.key)) schedulePulse();
   });
+  // Nothing of the retired comparison experiment outlives the update: not its consent, not its reports.
+  forgetOld();
 }
 const MODEL = __MODEL__, REMOTE = MODEL.remote === true;
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
@@ -179,8 +181,14 @@ function timed(site, rec) {
   try { localStorage.setItem(SPEED, JSON.stringify(speed)); } catch { /* storage full or unavailable */ }
   broadcast({ t: "speed", entry });
 }
+// Records of detected posts, for readers who chose to share them (src/post_record.js). The feeds make the record;
+// here it gets the build that scored it: this version, the model and the three thresholds in use.
+const postRecords = (platform) => ({
+  platform, posts: () => !!endpoint && posting(), onAct: outgoing.act,
+  onPost: (r) => { if (thresholds) outgoing.post(r, { v: VERSION, model: MODEL.name, th: [thresholds.ai, thresholds.token, thresholds.strong] }); },
+});
 const feed = initFeed({
-  research: () => !!endpoint && detailed(), observe: outgoing.observe,
+  ...postRecords("zhihu"),
   staged: true, restDelayMs: 40,
   tabsUrl: ["https://www.zhihu.com/*", "https://zhuanlan.zhihu.com/p/*"],
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
@@ -206,7 +214,7 @@ const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 const biliFeed = initFeed({
-  research: () => !!endpoint && detailed(), observe: outgoing.observe,
+  ...postRecords("bili"),
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
   onUsage: (chars, pct) => record(chars ? "bili" : "reuse", chars, pct),
   gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
@@ -231,7 +239,7 @@ const DOUBAN_PREVIEW_CHARS = 6000;
 const doubanReason = () => !flag("douban-feed", true) ? "off" : !modelOk ? "model" : !bgOn() && !panels.size ? "panel" : null;
 const encoder = new TextEncoder();
 const doubanFeed = initFeed({
-  research: () => !!endpoint && detailed(), observe: outgoing.observe,
+  ...postRecords("douban"),
   name: "douban-feed", jobPrefix: "douban:", tabsUrl: DOUBAN_MATCHES,
   onTiming: (rec) => timed("douban", rec),
   onUsage: (chars, pct) => record(chars ? "douban" : "reuse", chars, pct),

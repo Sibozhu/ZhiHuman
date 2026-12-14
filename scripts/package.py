@@ -12,9 +12,10 @@ dist = root / "dist"
 manifest = json.loads((dist / "manifest.json").read_text(encoding="utf-8"))
 package = json.loads((root / "package.json").read_text(encoding="utf-8"))
 # A build made for testing, or one whose statistics setting is not the one intended for this release, must never
-# become a store package. RELEASE_STATS says what is intended: "on" (opt-in counts, collector configured) or "off".
+# become a store package. RELEASE_STATS says what is intended: "on" (collector configured: the counts, and post
+# records for readers who choose them) or "off".
 info = json.loads((dist / "build-info.json").read_text(encoding="utf-8"))
-if info["channel"] != "release" or info["postComparison"] or info["quickFirstBatch"] or "version_name" in manifest:
+if info["channel"] != "release" or info["quickFirstBatch"] or "version_name" in manifest:
     raise SystemExit("dist/ is a test build. Run a plain `npm run build` (with PULSE_DEPLOYMENT only, if statistics are intended).")
 intended = os.environ.get("RELEASE_STATS")
 if intended not in ("on", "off") or (intended == "on") != info["statistics"]:

@@ -1,22 +1,25 @@
-// The cloud collector path of the statistics outbox: nothing leaves before a yes, turning it off deletes
-// everything, the per-post experiment exists only in builds made for it, and a refused or half-withdrawn batch is
-// neither lost nor counted twice. The collector is a stand-in that enforces the real one's format.
+// The cloud collector path of the statistics outbox: the counts are on until switched off and never leave within
+// a day, switching them off deletes everything, post records need their own yes and are withdrawn without losing
+// or double-counting the batch they were in, and a build without a collector does nothing. The collector is a
+// stand-in that enforces the real one's format.
 import assert from "node:assert/strict";
+import { acceptablePosts, validRecord } from "../src/post_record.js";
 const mem = new Map();
 globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
 const URL_ = "https://script.google.com/macros/s/AKfycb" + "x".repeat(40) + "/exec";
+// Two copies of the module: a build without a collector, and the store build.
+globalThis.__PULSE_URL__ = "";
+const bare = await import("../src/community.js?bare");
 globalThis.__PULSE_URL__ = URL_;
-// Two copies of the module: the store build (no per-post reports) and a test build made with PULSE_DETAIL=1.
-globalThis.__PULSE_DETAIL__ = false;
 const store = await import("../src/community.js?store");
-globalThis.__PULSE_DETAIL__ = true;
-const test = await import("../src/community.js?detail");
-const { SHARE, QUEUE, SAMPLE, DAY, LIMITS } = store;
-assert.deepEqual([SHARE, QUEUE, SAMPLE], ["share-cloud-v4", "outbox-cloud-v4", "post-comparison-v1"]);
+const { SHARE, QUEUE, POSTS, NOTICE, DAY, LIMITS } = store;
+assert.deepEqual([SHARE, QUEUE, POSTS, NOTICE], ["share-cloud-v4", "outbox-cloud-v4", "share-posts-v1", "stats-notice-v1"]);
 let time = Date.UTC(2026, 11, 15, 12);
 const now = () => time;
 const queue = () => JSON.parse(mem.get(QUEUE) ?? "null");
-const sample = { type: "answer", id: "12345", action: "collapsed", score: 10, topic: "科技", likes: 3 };
+const build = { v: "0.23.0", model: "laya-test-023", th: [0.5, 0.4, 0.8] };
+const record = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id), title: "一个问题", author: { id: "someone", name: "某人" }, n: { like: 12000, comment: 3 }, approx: ["like"],
+  s: 40, c: 300, scope: "full", where: "list", fp: "ab".repeat(12), day: Math.floor(time / DAY), ...more });
 
 // A collector that keeps receipts the way the real one does.
 function collector(replies = []) {
@@ -31,59 +34,74 @@ function collector(replies = []) {
     if (forced) return Response.json(forced);
     const keys = Object.keys(b).sort().join();
     const ok = b.schema === 4 ? keys === "activeDays,chars,detections,id,install,manual,schema,scores" :
-      b.schema === 5 && keys === "activeDays,chars,detections,id,install,manual,samples,schema,scores" && b.samples.length >= 1;
+      b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections);
     if (!ok || b.detections > LIMITS.detections || b.chars > LIMITS.chars || b.activeDays > LIMITS.activeDays) return Response.json({ error: "invalid" });
     if (seen.has(b.id)) return Response.json(seen.get(b.id) === opts.body ? { id: b.id } : { error: "conflict" });
     seen.set(b.id, opts.body);
-    return Response.json({ id: b.id, received: b.samples?.length ?? 0, groups: (b.samples ?? []).map(() => null) });
+    return Response.json({ id: b.id });
   };
   return { send, calls, seen };
 }
 
-// 1. Before a choice, and after a no, nothing is counted and nothing is sent.
+// 1. A build without a collector does nothing, whatever the storage says. After a no, nothing is counted or sent.
 {
-  const c = collector(), box = store.outbox(URL_, c.send, now);
-  assert.deepEqual([store.choice(), store.sharing()], [null, false]);
+  const c = collector(), none = bare.outbox(bare.endpoint, c.send, now);
+  assert.deepEqual([bare.endpoint, bare.choice(), bare.sharing(), bare.posting()], ["", null, false, false]);
+  mem.set(bare.SHARE, "1"); mem.set(bare.POSTS, "1");
+  assert.deepEqual([bare.sharing(), bare.posting()], [false, false]);
+  for (let i = 0; i < 9; i++) none.add(300, 50);
+  none.post(record(1), build);
+  time += 3 * DAY;
+  await none.flush();
+  assert.deepEqual([mem.has(bare.QUEUE), mem.has(QUEUE), c.calls.length], [false, false, 0], "no collector: no queue, no installation id, no request");
+  mem.clear(); mem.set(SHARE, "0");
+  const box = store.outbox(URL_, c.send, now);
   for (let i = 0; i < 9; i++) box.add(300, 50);
   time += 3 * DAY;
   await box.flush();
-  assert.deepEqual([mem.has(QUEUE), c.calls.length], [false, 0], "undecided: no queue, no installation id, no request");
-  mem.set(SHARE, "0");
-  box.add(300, 50);
-  await box.flush();
-  assert.deepEqual([store.choice(), mem.has(QUEUE), c.calls.length], [false, false, 0]);
+  assert.deepEqual([store.choice(), store.sharing(), mem.has(QUEUE), c.calls.length], [false, false, false, 0], "after a no: no queue, no installation id, no request");
 }
 
-// 2. After a yes: first batch a day later, never sooner; five detections at least; one batch a day.
+// 2. Nobody chose: the counts are on, post records are not. First batch a day later, never sooner; five detections
+// at least; one batch a day; nothing after switching off.
 {
-  mem.clear(); mem.set(SHARE, "1");
+  mem.clear();
   const c = collector(), box = store.outbox(URL_, c.send, now);
+  assert.deepEqual([store.choice(), store.sharing(), store.postsChoice(), store.posting()], [null, true, null, false]);
   for (let i = 0; i < 4; i++) box.add(300, 50);
   const first = queue().next;
   assert.ok(first - time >= DAY && first - time <= DAY + 3600000, "the store build waits a day");
-  time = first + 1;
-  await box.flush();
-  assert.equal(c.calls.length, 0, "fewer than five detections are never sent");
+  assert.equal(queue().install, undefined, "no installation id before a batch is made");
+  time = first - 1;
   box.add(300, 50, true);
+  await box.flush();
+  assert.equal(c.calls.length, 0, "nothing leaves within a day of the first counted detection");
+  time = first + 1;
   await box.flush();
   assert.equal(c.calls.length, 1);
   const b = c.calls[0];
   assert.deepEqual([b.schema, b.detections, b.manual, b.chars, b.activeDays, b.scores[50], Object.keys(b).length], [4, 5, 1, 1500, 2, 5, 8]);
   assert.deepEqual([queue().batch, queue().received, queue().next], [undefined, 5, time + DAY]);
-  // The store build has no per-post reports at all, whatever the storage says.
-  mem.set(SAMPLE, "1");
-  assert.equal(store.detailed(), false);
-  for (let i = 0; i < 5; i++) box.add(300, 50);
-  box.observe(sample);
-  assert.equal(queue().pending.samples, undefined);
+  // Fewer than five detections are never sent.
+  for (let i = 0; i < 4; i++) box.add(300, 50);
   time += DAY;
   await box.flush();
-  assert.deepEqual([c.calls.length, c.calls[1].schema, c.calls[1].samples, c.calls[1].install], [2, 4, undefined, b.install]);
-  // Turning sharing off deletes the queue and the installation id at once.
+  assert.equal(c.calls.length, 1);
+  // Post records were not agreed to: none is kept, and the batch is the plain counts.
+  box.add(300, 50);
+  box.post(record(1), build);
+  assert.equal(queue().pending.posts, undefined);
+  await box.flush();
+  assert.deepEqual([c.calls.length, c.calls[1].schema, c.calls[1].posts, c.calls[1].install], [2, 4, undefined, b.install]);
+  // Turning the counts off deletes the queue and the installation id at once, and nothing is sent afterwards.
   for (let i = 0; i < 5; i++) box.add(300, 50);
   mem.set(SHARE, "0");
   await box.flush();
   assert.equal(mem.has(QUEUE), false);
+  for (let i = 0; i < 9; i++) box.add(300, 50);
+  time += 3 * DAY;
+  await box.flush();
+  assert.deepEqual([mem.has(QUEUE), c.calls.length], [false, 2], "off: nothing counted, nothing sent");
   mem.set(SHARE, "1");
   for (let i = 0; i < 5; i++) box.add(300, 50);
   time += 2 * DAY;
@@ -193,49 +211,158 @@ function collector(replies = []) {
   time = real + 30 * DAY;
 }
 
-// 5. The test build: per-post reports ride along only when switched on, and switching them off withdraws them
-// from this computer without losing or double-counting the batch they were in.
+// 5. Post records: only after their own yes, one per post, never more than the detections counted, and switching
+// them off withdraws them from this computer without losing or double-counting the batch they were in.
 {
-  mem.clear(); mem.set(SHARE, "1");
-  const c = collector(), box = test.outbox(URL_, c.send, now);
-  for (let i = 0; i < 5; i++) box.add(300, 50);
-  box.observe(sample);
-  assert.equal(queue().pending.samples, undefined, "off by default");
-  mem.set(SAMPLE, "1");
-  box.observe(sample);
-  box.observe({ ...sample, id: "7", title: "not allowed" });
-  box.observe({ ...sample, action: "expanded", likes: null }, true);
-  assert.deepEqual(queue().pending.samples, [{ ...sample, action: "expanded" }]);
+  const posts = () => queue().pending.posts;
+  // The yes given to the comparison experiment of an earlier build is not a yes to this, and nothing of that
+  // experiment stays: not its keys, not its reports, and a batch that carried reports goes as plain counts.
+  mem.clear(); mem.set(SHARE, "1"); mem.set("post-comparison-v1", "1"); mem.set("automatic-detail-v1", "1");
+  const old = { schema: 5, id: "0f8fad5b-d9cb-469f-a165-70867728950e", install: "7c9e6679-7425-40de-944b-e07fc1f90ae7", detections: 5, manual: 0, activeDays: 1, chars: 1500,
+    scores: Array(101).fill(0).map((_, i) => (i === 50 ? 5 : 0)), samples: [{ type: "answer", id: "12345", action: "collapsed", score: 10, topic: "科技", likes: 3 }] };
+  mem.set(QUEUE, JSON.stringify({ next: time, frozen: time, install: old.install, batch: old, comparisons: [{ type: "answer", id: "777", score: 1, group: null }], receivedDetails: 1,
+    pending: { detections: 1, manual: 0, chars: 300, activeDays: 1, scores: Array(101).fill(0), samples: [{ type: "answer", id: "888", action: "unknown", score: 2, topic: "科技", likes: null }] } }));
+  assert.deepEqual([store.postsChoice(), store.posting()], [null, false], "the old consent does not carry over");
+  const c0 = collector(), box0 = store.outbox(URL_, c0.send, now);
+  await box0.flush();
+  assert.deepEqual([mem.has("post-comparison-v1"), mem.has("automatic-detail-v1")], [false, false]);
+  assert.deepEqual([c0.calls.length, c0.calls[0].schema, c0.calls[0].id, c0.calls[0].samples], [1, 4, old.id, undefined], "the waiting batch keeps its id and goes without the reports");
+  assert.equal(/12345|777|888|samples|comparisons|receivedDetails/.test(mem.get(QUEUE)), false, mem.get(QUEUE));
+
+  // Off until asked for; needs the counts to be on; refused before any detection was counted.
+  mem.clear();
+  const c = collector(), box = store.outbox(URL_, c.send, now);
+  mem.set(POSTS, "1");
+  box.post(record(1), build);
+  assert.equal(queue(), null, "a record without a counted detection is not kept");
+  mem.set(SHARE, "0");
+  assert.equal(store.posting(), false, "post records need the counts");
+  mem.delete(SHARE);
+  for (let i = 0; i < 3; i++) box.add(300, 50);
+  mem.set(POSTS, "0"); box.post(record(1), build);
+  mem.delete(POSTS); box.post(record(1), build);
+  assert.equal(posts(), undefined, "nothing before the yes");
+  mem.set(POSTS, "1");
+  assert.equal(store.posting(), true);
+
+  // One record per post: a later result replaces the earlier one, and what the reader did with the post stays.
+  box.post(record(1, { act: "folded" }), build);
+  box.act("zhihu:answer:1", "expanded");
+  box.act("zhihu:answer:404", "clicked");
+  box.act("zhihu:answer:1", "folded");
+  assert.deepEqual(posts(), [record(1, { act: "expanded" })]);
+  box.post(record(1, { s: 77, act: "folded" }), build);
+  assert.deepEqual(posts(), [record(1, { s: 77, act: "expanded" })]);
+  box.post(record(1, { s: 78 }), build);
+  box.post(record(1, { s: 79, act: "clicked" }), build);
+  assert.deepEqual(posts(), [record(1, { s: 79, act: "clicked" })]);
+  // Anything the contract does not know is refused: a key, a long title, a text, a build that is not one.
+  box.post({ ...record(2), text: "正文" }, build);
+  box.post(record(2, { title: "长".repeat(121) }), build);
+  box.post(record(2, { b: 0 }), build);
+  box.post(record(2), { ...build, th: [0.5] });
+  box.post(record(2, { day: Math.floor(time / DAY) + 3 }), build);
+  assert.equal(posts().length, 1);
+  // Never more records than detections counted.
+  box.post(record(2), build); box.post(record(3), build); box.post(record(4), build);
+  assert.deepEqual(posts().map(r => r.id), ["1", "2", "3"]);
+  box.post(record(3, { s: 5 }), build);
+  assert.equal(posts()[2].s, 5, "a record already there can still be replaced");
+  for (let i = 0; i < 2; i++) box.add(300, 50);
+  // A second build (the model was updated in between) is listed once, and its records point at it.
+  const later = { ...build, v: "0.23.1" };
+  box.post(record(4), later); box.post(record(5), later);
+  assert.deepEqual([queue().pending.builds, posts().map(r => r.b)], [[build, later], [undefined, undefined, undefined, 1, 1]]);
   time = queue().next;
   await box.flush();
-  assert.deepEqual([c.calls[0].schema, c.calls[0].samples.length, queue().comparisons.length, queue().comparisons[0].group, queue().receivedDetails], [5, 1, 1, null, 1]);
-  // (a) The reply got lost, then the user switched the experiment off: the stripped batch is answered "conflict",
+  const b = c.calls[0];
+  assert.deepEqual([c.calls.length, b.schema, Object.keys(b).sort().join(), b.posts.length, b.builds, b.detections],
+    [1, 6, "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores", 5, [build, later], 5]);
+  assert.ok(b.posts.every(r => validRecord(r, time, 2)) && b.posts[0].author.name === "某人" && b.posts[0].approx[0] === "like");
+  assert.deepEqual([queue().batch, queue().received, queue().receivedPosts, queue().pending.posts], [undefined, 5, 5, undefined]);
+
+  // A batch with records of one build only names that build; a batch without records is the plain counts.
+  for (let i = 0; i < 5; i++) box.add(300, 50);
+  const tenth = record(10);
+  box.post(record(9), build); box.post(tenth, later);
+  store.discardPosts(["zhihu:answer:9"]);
+  assert.deepEqual(posts(), [{ ...tenth, b: 1 }]);
+  time = queue().next;
+  await box.flush();
+  assert.deepEqual([c.calls[1].schema, c.calls[1].builds, c.calls[1].posts], [6, [later], [tenth]]);
+  for (let i = 0; i < 5; i++) box.add(300, 50);
+  box.post(record(11), build);
+  store.discardPosts(["zhihu:answer:11"]);
+  assert.deepEqual([posts(), queue().pending.builds], [undefined, undefined], "the last record takes its build along");
+  time = queue().next;
+  await box.flush();
+  assert.deepEqual([c.calls[2].schema, c.calls[2].posts, queue().receivedPosts], [4, undefined, 0]);
+
+  // 500 at most, however many were detected.
+  for (let i = 0; i < 520; i++) { box.add(300, 50); box.post(record(1000 + i), build); }
+  assert.equal(posts().length, LIMITS.posts);
+  time = queue().next;
+  await box.flush();
+  assert.deepEqual([c.calls[3].schema, c.calls[3].posts.length, c.calls[3].detections], [6, 500, 520]);
+
+  // Records dated ahead of a clock that has since been put right are left behind; the counts still go.
+  for (let i = 0; i < 5; i++) box.add(300, 50);
+  box.post(record(20), build);
+  time = queue().next - 30 * DAY;
+  await box.flush();
+  time = queue().next;
+  await box.flush();
+  assert.deepEqual([c.calls.length, c.calls[4].schema, c.calls[4].posts, c.calls[4].detections], [5, 4, undefined, 5]);
+
+  // (a) The reply got lost, then the reader switched post records off: the stripped batch is answered "conflict",
   //     which means the collector already has it. Nothing is counted twice and nothing stays on this computer.
   const d = collector(["lost"]);
-  const box2 = test.outbox(URL_, d.send, now);
+  const box2 = store.outbox(URL_, d.send, now);
   for (let i = 0; i < 5; i++) box2.add(300, 50);
-  box2.observe({ ...sample, id: "99" });
+  box2.post(record(99), build);
   time = queue().next;
   await assert.rejects(box2.flush(), /reply lost/);
-  mem.set(SAMPLE, "0");
-  test.discardDetails();
-  assert.deepEqual([queue().comparisons, queue().batch.samples, queue().batch.schema, queue().batch.id], [undefined, undefined, 4, d.calls[0].id]);
+  for (let i = 0; i < 2; i++) box2.add(300, 50);
+  box2.post(record(98), build);
+  mem.set(POSTS, "0");
+  box2.revoke();
+  assert.deepEqual([queue().batch.posts, queue().batch.builds, queue().batch.schema, queue().batch.id, queue().pending.posts, queue().pending.detections], [undefined, undefined, 4, d.calls[0].id, undefined, 2]);
   time = queue().next;
   await box2.flush();
-  assert.deepEqual([d.calls.length, d.calls[1].samples, queue().batch, queue().received], [2, undefined, undefined, 5]);
+  assert.deepEqual([d.calls.length, d.calls[1].posts, queue().batch, queue().received], [2, undefined, undefined, 5]);
   assert.equal(d.seen.size, 1, "one receipt: counted once");
-  // (b) Never delivered, then switched off: only the counts go in.
-  mem.set(SAMPLE, "1");
+  assert.equal(/"9[89]"/.test(mem.get(QUEUE)), false, "no trace of the posts is left");
+  // (b) Never delivered, then switched off: only the counts go in, under the same id.
+  mem.set(POSTS, "1");
   const e = collector([{ error: "quota" }]);
-  const box3 = test.outbox(URL_, e.send, now);
+  const box3 = store.outbox(URL_, e.send, now);
   for (let i = 0; i < 5; i++) box3.add(300, 50);
-  box3.observe({ ...sample, id: "100" });
+  box3.post(record(100), build);
   time = queue().next;
   await box3.flush();
-  mem.set(SAMPLE, "0");
+  mem.set(POSTS, "0");
   time = queue().next;
   await box3.flush();
-  assert.deepEqual([e.calls.length, e.calls[0].schema, e.calls[1].schema, e.calls[1].samples, e.calls[1].id, queue().batch], [2, 5, 4, undefined, e.calls[0].id, undefined]);
-  assert.equal(JSON.stringify(queue()).includes("100"), false, "no trace of the post id is left");
+  assert.deepEqual([e.calls.length, e.calls[0].schema, e.calls[1].schema, e.calls[1].posts, e.calls[1].id, queue().batch], [2, 6, 4, undefined, e.calls[0].id, undefined]);
+  assert.equal(mem.get(QUEUE).includes('"100"'), false, "no trace of the post id is left");
+  // (c) One record deleted from a batch that is waiting: the rest goes on waiting, the last one takes the records away.
+  mem.set(POSTS, "1");
+  const f = collector([{ error: "quota" }]);
+  const box4 = store.outbox(URL_, f.send, now);
+  for (let i = 0; i < 5; i++) box4.add(300, 50);
+  const kept = record(202);
+  box4.post(record(201), build); box4.post(kept, build);
+  time = queue().next;
+  await box4.flush();
+  store.discardPosts(["zhihu:answer:201"]);
+  assert.deepEqual([queue().batch.schema, queue().batch.posts], [6, [kept]]);
+  store.discardPosts(["zhihu:answer:202"]);
+  assert.deepEqual([queue().batch.schema, queue().batch.posts, queue().batch.builds, queue().batch.id], [4, undefined, undefined, f.calls[0].id]);
+  // Switching the counts off takes everything with it.
+  for (let i = 0; i < 5; i++) box4.add(300, 50);
+  box4.post(record(300), build);
+  mem.set(SHARE, "0");
+  await box4.flush();
+  assert.deepEqual([mem.has(QUEUE), store.posting()], [false, false]);
 }
-console.log("Cloud statistics: opt-in only, ceilings, retries, give-up, and withdrawal of per-post reports passed.");
+console.log("Cloud statistics: on until switched off, nothing within a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal passed.");

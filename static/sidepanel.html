@@ -99,10 +99,15 @@
   <span class="row"><b id="today"></b>次<span id="week"></span></span>
   <span class="muted" id="all-time"></span>
 </button>
-<section id="share-ask" hidden>
-  <h2>要分享匿名使用统计吗？</h2>
-  <p>默认不分享。同意后，每天最多一次，把检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给人乎的统计服务，用来了解使用量、在官网显示累计数字。每批带一个随机编号，只用来限制每个安装一天一批。不含正文、网址、帖子和账号，随时能在设置里关掉。<a id="share-what" class="link" target="_blank" rel="noopener">具体发什么</a></p>
-  <div class="row"><button id="share-yes" class="primary">分享</button><button id="share-no">不分享</button></div>
+<section id="stats-note" class="ask" hidden>
+  <h2>匿名使用统计已开启</h2>
+  <p>每天最多一次，人乎会把检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给统计服务，用来了解使用量、在官网显示累计数字。每批带一个随机批次号和这个安装的随机编号，只用来去重、限制每个安装一天一批。不含正文、网址、帖子和账号。开始计数后至少过一天才发第一批。点“关闭”就不再发送，并删除本机待发的数字和随机编号；以后也能在设置里改。<a id="share-what" class="link" target="_blank" rel="noopener">具体发什么</a></p>
+  <div class="row"><button id="note-ok" class="primary">知道了</button><button id="note-off">关闭</button></div>
+</section>
+<section id="posts-ask" class="ask" hidden>
+  <h2>再多分享一点：检测过的帖子？</h2>
+  <p>基础统计已经开启，这一项是额外的，默认不分享。同意后，每天那一批里会带上自动检测过的公开帖子：平台、帖子编号、标题、作者（昵称和主页编号）、发布时间，赞、评论、收藏等公开数字，检测分数、字数、一个无法还原出正文的指纹，以及你有没有展开或点开它。用来分析哪类内容的 AI 写作信号多、改进模型。不含正文，不含你的账号，无痕窗口里的不记。这等于让人乎知道你的浏览器里出现过哪些帖子，介意就选“不用”。随时能在设置里关掉，关掉会删除本机还没发出的记录。<a id="posts-what" class="link" target="_blank" rel="noopener">具体发什么</a></p>
+  <div class="row"><button id="posts-yes">分享帖子信息</button><button id="posts-no">不用</button></div>
 </section>
 <button id="platforms" type="button"><span>自动标记</span><span id="active-sites"></span><span aria-hidden="true">›</span></button>
 <p class="foot-links"><button id="btn-how" class="link">怎么读这个结果</button><a id="feedback" class="link" target="_blank" rel="noopener" title="在新标签页打开反馈表单,会自动填好版本、浏览器和运行方式">反馈问题或建议</a></p>
@@ -125,12 +130,11 @@
     <p id="foot-reuse" class="hint"></p>
   </details>
   <section id="shared" hidden><h2>分享给人乎的统计</h2><p id="shared-state" class="hint"></p><button id="shared-settings" class="link">在设置里更改</button></section>
-  <section id="compare" hidden>
-    <h2>同帖对照 <span class="muted">实验</span> <span id="compare-count" class="muted"></span></h2>
-    <div id="compare-ready"></div>
-    <details class="more"><summary id="compare-thin-n"></summary><div id="compare-thin"></div></details>
-    <details class="more"><summary id="compare-waiting-n"></summary><div id="compare-waiting"></div></details>
-    <details class="more"><summary>对照怎么算</summary><p class="hint">同一个帖子累计收到 5 份结果才显示均分，展开和点开的比例各自要有 5 份能观察到的记录。5 份不一定来自 5 个人，也包含你自己。展开或点开不代表读完。帖子编号能定位到具体帖子，所以默认收起。</p></details>
+  <section id="waiting" hidden>
+    <h2>待发送的帖子信息 <span id="waiting-count" class="muted"></span></h2>
+    <p class="hint">这台设备上还没确认送达的记录，一条不少。发出去的就是下面这些，没读到的项不会发送。点开一条能看到全部内容，也能删除。</p>
+    <div id="waiting-list"></div>
+    <button id="waiting-clear" class="link" hidden>全部删除</button>
   </section>
   <button id="foot-clear" class="link">清空记录</button>
 </div>
@@ -145,11 +149,11 @@
 <label class="sw"><span>关闭侧边栏后继续检测<small>十分钟没有检测就释放模型占用的内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
 <section id="community" hidden>
 <h3>匿名使用统计</h3>
-<label class="sw"><span>分享基础统计<small>默认关闭。开启后每天最多一次，把新增的检测次数、主动次数、字数、活跃天数和分数分布发给人乎的统计服务，用于了解使用量和官网的累计数字。不含正文、网址、帖子和账号。会生成一个随机编号，只用来限制每台设备一天一批；关闭时它和待发的数字一起清除。已经计入汇总的数字无法按人撤回。</small></span><input type="checkbox" class="tog" id="share-counts" disabled></label>
+<label class="sw"><span>分享基础统计<small>默认开启。每天最多一次，把新增的检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给人乎的统计服务，用于了解使用量和官网的累计数字。不含正文、网址、帖子和账号。每批带一个随机批次号和这个安装的随机编号，只用来去重、限制每个安装一天一批。关闭后不再发送，本机待发的数字和随机编号一起删除；已经计入汇总的数字无法按人撤回。</small></span><input type="checkbox" class="tog" id="share-counts" disabled></label>
 <p id="share-progress" class="hint" hidden></p>
-<div id="detail-row">
-<label class="sw"><span>同帖对照（实验）<small>仅测试版提供，需先开启基础统计。开启后随基础统计一起发送：你检测过的知乎回答和文章、B 站视频、豆瓣长评的编号（能定位到具体帖子）、粗分类、分数、页面上能读到的赞数，以及展开或点开详情的状态。用来和其他人对同一帖子的结果做对照。不含正文和作者。关闭会清除本机的对照和待发记录，已入库的按帖汇总保留。</small></span><input type="checkbox" class="tog" id="share-samples" disabled></label>
-<p id="sample-progress" class="hint" hidden></p>
+<div id="posts-row">
+<label class="sw"><span>分享检测过的帖子信息<small>默认关闭，需先开启基础统计。开启后，每天那一批里会带上自动检测过的公开帖子：平台、帖子编号、标题、作者（昵称和主页编号）、发布时间，赞、评论、收藏等公开数字，检测分数、字数、一个无法还原出正文的指纹，以及你有没有展开或点开它。不含正文和你的账号，无痕窗口里的不记。关闭会删除本机还没发出的记录；已经发出的不带安装编号，无法按人撤回。</small></span><input type="checkbox" class="tog" id="share-posts" disabled></label>
+<p id="posts-progress" class="hint" hidden></p>
 </div>
 </section>
 <h3>模型</h3>
