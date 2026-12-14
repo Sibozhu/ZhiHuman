@@ -38,27 +38,37 @@ export function mountActivity(clear, sharingAvailable = false) {
     last = data.total;
     if (detail.hidden) return;
     text("foot-count", fmt(data.total));
-    text("foot-chars", "累计检测 " + fmt(data.chars) + " 字");
+    text("foot-chars", "共 " + fmt(data.chars) + " 字");
+    const week = days.slice(-7), peak = Math.max(1, ...week.map(d => d.n));
+    text("foot-week-total", "共 " + fmt(week.reduce((a, d) => a + d.n, 0)) + " 次");
+    el("foot-week").replaceChildren(...week.map(({ key, n }, i) => {
+      const col = document.createElement("div"), count = document.createElement("b"), bar = document.createElement("i"), label = document.createElement("span");
+      count.textContent = fmt(n);
+      bar.style.height = n ? Math.max(6, 100 * n / peak) + "%" : "2px";
+      label.textContent = i === 6 ? "今天" : Number(key.slice(5, 7)) + "/" + Number(key.slice(8));
+      col.title = key + " · " + fmt(n) + " 次";
+      col.append(count, bar, label);
+      return col;
+    }));
     text("active-days", "有检测的日子 " + days.filter(d => d.n).length + " 天");
     chart("calendar", days, true);
     text("foot-start", days[0].key.slice(5));
     const resetDay = () => text("foot-day", "今天 " + today + " 次");
     el("calendar").onpointerleave = resetDay;
     resetDay();
-    el("sources").replaceChildren(...Object.entries(SOURCES).sort(([a], [b]) => (data.sources[b] ?? 0) - (data.sources[a] ?? 0)).map(([key, label]) => {
+    const used = Object.entries(SOURCES).map(([key, label]) => [label, data.sources[key] ?? 0]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+    el("sources").replaceChildren(...used.map(([label, n]) => {
       const row = document.createElement("div"), track = document.createElement("span"), fill = document.createElement("i");
-      const n = data.sources[key] ?? 0;
       fill.style.width = 100 * n / (data.total || 1) + "%";
       track.append(fill);
       row.append(label, track, fmt(n));
       return row;
     }));
+    if (!used.length) el("sources").textContent = "完成检测后，这里会列出它们来自哪里。";
     const {manual = 0, automatic = 0} = data;
-    text("foot-mode", "主动检测 " + fmt(manual) + " 次 · 自动检测 " + fmt(automatic) + " 次" +
-      (manual + automatic < data.total ? "（旧记录未分类）" : ""));
-    text("foot-reuse", "缓存复用 " + fmt(data.reuse) + " 次");
-    const articles = Math.floor(data.chars / 2000);
-    text("foot-insight", articles ? "检测过的文字加起来，相当于约 " + fmt(articles) + " 篇两千字的文章。" : "完成检测后，这里会自动更新。");
+    text("foot-mode", data.total ? "主动 " + fmt(manual) + " 次 · 自动 " + fmt(automatic) + " 次" +
+      (manual + automatic < data.total ? "（更早的记录没有区分）" : "") : "");
+    text("foot-reuse", "另有 " + fmt(data.reuse) + " 次直接用了缓存里的结果，没有重新检测。");
   }
   function refresh() {
     clearTimeout(timer);

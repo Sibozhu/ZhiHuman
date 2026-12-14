@@ -1,4 +1,5 @@
 import { ext } from "./ext.js";
+import { endpoint } from "./community.js";
 // Shown once after installing. The button opens the side panel and starts the model download there.
 const MODEL = __MODEL__;
 const $ = (id) => document.getElementById(id);
@@ -19,3 +20,4 @@ $("start").addEventListener("click", async () => {
   $("next").hidden = false;
 });
 if (!MODEL.remote) { $("start").hidden = true; $("next").hidden = false; }
+$("stats-note").hidden = !endpoint;

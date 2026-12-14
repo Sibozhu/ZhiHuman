@@ -1,6 +1,7 @@
 """Package a production dist/ for a GitHub release and for the Chrome Web Store."""
 
 import json
+import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -10,6 +11,17 @@ root = Path(__file__).resolve().parents[1]
 dist = root / "dist"
 manifest = json.loads((dist / "manifest.json").read_text(encoding="utf-8"))
 package = json.loads((root / "package.json").read_text(encoding="utf-8"))
+# A build made for testing, or one whose statistics setting is not the one intended for this release, must never
+# become a store package. RELEASE_STATS says what is intended: "on" (opt-in counts, collector configured) or "off".
+info = json.loads((dist / "build-info.json").read_text(encoding="utf-8"))
+if info["channel"] != "release" or info["postComparison"] or info["quickFirstBatch"] or "version_name" in manifest:
+    raise SystemExit("dist/ is a test build. Run a plain `npm run build` (with PULSE_DEPLOYMENT only, if statistics are intended).")
+intended = os.environ.get("RELEASE_STATS")
+if intended not in ("on", "off") or (intended == "on") != info["statistics"]:
+    raise SystemExit(f"dist/ was built {'with' if info['statistics'] else 'without'} the statistics collector. "
+                     "Set RELEASE_STATS=on or RELEASE_STATS=off to say which one this release is meant to be; they must agree.")
+if any(h.startswith("https://script.google") for h in manifest["host_permissions"]):
+    raise SystemExit("The collector needs no host permission. Adding one would disable the extension for every existing user until they re-approve.")
 if manifest["version"] != package["version"]:
     raise SystemExit("The extension manifest and package.json must use the same release version.")
 if "<all_urls>" in manifest["host_permissions"] or "<all_urls>" not in manifest.get("optional_host_permissions", []):

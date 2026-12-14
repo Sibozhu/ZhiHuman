@@ -885,7 +885,7 @@ function reportUsage(source, chars, pct, manual) {
 }
 normalWindow.then(ok => { if (ok) {
   mountActivity(() => reportUsage("clear"), !!endpoint);
-  mountCommunity();
+  mountCommunity({ openSettings: () => { $("footprint").hidden = true; showSettings(true, "community"); }, privacy: new URL("privacy/#stats", SITE).href });
 } });
 
 // The settings replace the main view; the switches in them keep working while hidden.
