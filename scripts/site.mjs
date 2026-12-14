@@ -142,20 +142,45 @@ function progressBoard(full = false) {
   </div>`;
 }
 
+// Two line-drawn mountains, generated once at build time. No client animation.
+function inkMountains() {
+  const slopes = [0, 1].map(side => {
+    const lines = Array.from({length: 88}, (_, j) => {
+      const points = Array.from({length: 110}, (_, i) => {
+        const x = 6*i;
+        const y = 330 + j*4 + x*.55 - 120*Math.cos(x/80 + j*.015 + side)
+          - 48*Math.sin(x/26 + j*.035) - 19*Math.cos(x/10 + j*.03);
+        return x + "," + Math.round(y);
+      });
+      return "M" + points.join(" ");
+    });
+    return '<path transform="' + (side ? 'translate(1440 0) scale(-1 1)' : '') + '" d="' + lines.join("") + '"/>';
+  });
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 760" preserveAspectRatio="none" fill="none" stroke="black" stroke-width=".85">' + slopes.join("") + '</svg>';
+}
+
 function home() {
   return page({
     path: "", title: "人乎（ZhiHuman） · 在本机查看 AI 写作信号",
     description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
     progress: true, scripts: progressScript(),
     body: `
-<section class="wrap home-hero" id="other-installs" aria-label="安装方式">
+<section class="ink-hero" id="other-installs" aria-label="安装方式">
+  <div class="wrap">
+    <strong>人乎　/　开源文本检测</strong>
+    <h1>字里行间，<wbr><span>读出 AI 的痕迹。</span></h1>
+    <p>在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</p>
+      <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/v${version}`, `GitHub v${esc(version)}`, "channel-version")}</p>
+  </div>
+</section>
+<section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
     <div>
       <strong>${roadmap.platforms.map(({ zh }) => esc(zh.name)).join("　 /　 ")}</strong>
-      <h1>边读边看<br>AI 写作信号<span>。</span></h1>
-      <p class="lead">中文文本在本机检测，正文无需上传。<br>首次下载约 653 MB 模型，不足 200 字时跳过。</p>
-      <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/v${version}`, `GitHub v${esc(version)}`, "channel-version")}</p>
+      <h2>分数就在内容旁边。</h2>
+      <p>每条回答、每段视频字幕、每篇长评单独检测。切换平台查看效果。</p>
+      <p class="home-note">首次下载约 653 MB 模型 · 200 字起 · 本机推理</p>
     </div>
     ${platformGallery()}
   </div>
@@ -746,6 +771,7 @@ export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "roadmap", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
+  writeFileSync(join(out, "assets", "ink.svg"), inkMountains());
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "roadmap/index.html"), roadmapPage());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
