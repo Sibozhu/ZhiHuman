@@ -40,12 +40,15 @@ export const choice = () => stored(SHARE);
 export const sharing = () => !!endpoint && choice() !== false;
 export const postsChoice = () => stored(POSTS);
 export const posting = () => !!cloud && sharing() && postsChoice() === true;
+// Two batches in a row were given up without one answer from the collector: its host cannot be reached from this
+// network. Retries then come once a day, and the settings say so.
+export const unreachable = (q) => q?.unreached >= 2;
 
 // Post records without their builds are nothing: a part that loses its last record loses both, and a batch is
 // then the plain counts again.
-function withoutPosts(part, keys = null) {
+function withoutPosts(part, drop = null) {
   if (!part?.posts && !part?.builds) return;
-  part.posts = keys ? (part.posts ?? []).filter((r) => !keys.includes(postKey(r))) : [];
+  part.posts = drop && Array.isArray(part.posts) ? part.posts.filter((r) => !drop(r)) : [];
   if (part.posts.length) return;
   delete part.posts; delete part.builds;
   if (part.schema === 6) part.schema = 4;
@@ -53,14 +56,17 @@ function withoutPosts(part, keys = null) {
 // Turning post records off removes them from this computer, including from a batch that is waiting to be
 // confirmed. That batch keeps its id: if the collector already has it, the stripped copy is answered with
 // "conflict" and counts as delivered; if not, only its counts go in. Dropping the batch would lose the counts, and
-// sending them under a new id could count them twice. `keys` (post keys) removes just those records, the same way.
-export function discardPosts(keys = null) {
+// sending them under a new id could count them twice. `keys` (post keys) removes just those records, the same way;
+// `texts` names records that have no usable key (a damaged queue) by their JSON.
+export function discardPosts(keys = null, texts = null) {
   try {
     const q = JSON.parse(localStorage.getItem(QUEUE));
     if (!q) return;
     const before = JSON.stringify(q);
-    withoutPosts(q.pending, keys); withoutPosts(q.batch, keys);
-    if (!keys) delete q.receivedPosts;
+    const keyOf = (r) => { try { return postKey(r); } catch { return null; } };
+    const drop = keys || texts ? (r) => !!keys?.includes(keyOf(r)) || !!texts?.includes(JSON.stringify(r)) : null;
+    withoutPosts(q.pending, drop); withoutPosts(q.batch, drop);
+    if (!drop) { delete q.receivedPosts; delete q.receivedMore; }
     if (JSON.stringify(q) !== before) localStorage.setItem(QUEUE, JSON.stringify(q));
   } catch { localStorage.removeItem(QUEUE); }
 }
@@ -162,12 +168,16 @@ export function outbox(url, send = fetch, now = Date.now) {
     return batch.posts.length >= 1 && batch.posts.length <= Math.min(batch.detections, LIMITS.posts) &&
       batch.posts.every((r) => validRecord(r, time, batch.builds.length) && !seen.has(postKey(r)) && !!seen.add(postKey(r)));
   }
-  function delivered(id) {
+  // `posts`: how many post records were in the body the collector confirmed. null when it answered "conflict": it
+  // holds this batch as it was sent earlier, with records that have since been removed here, so no number is
+  // known and `receivedMore` says that it may hold more than this computer does.
+  function delivered(id, posts) {
     const latest = read();
     if (latest?.batch?.id !== id) return;
     latest.received = latest.batch.detections;
-    if (google) latest.receivedPosts = posting() ? latest.batch.posts?.length || 0 : 0;
-    delete latest.attempt;
+    delete latest.receivedPosts; delete latest.receivedMore;
+    if (google && posting()) { if (posts == null) latest.receivedMore = true; else latest.receivedPosts = posts; }
+    delete latest.attempt; delete latest.heard; delete latest.unreached;
     delete latest.batch;
     latest.confirmed = now();
     latest.next = latest.confirmed + DAY;
@@ -182,7 +192,12 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (!q) return;
     let changed = settle(q, time);
     // The collector remembers a batch for 14 days. Stop retrying well before it could be counted again.
-    if (q.batch && time - q.frozen > 7 * DAY) { delete q.batch; delete q.attempt; changed = true; }
+    // A batch that no answer of any kind ever came back for was given up to the network, not to the collector. Two
+    // such batches in a row (fourteen days) and the collector is taken to be out of reach from here: see below.
+    if (q.batch && time - q.frozen > 7 * DAY) {
+      if (q.heard) delete q.unreached; else q.unreached = (q.unreached || 0) + 1;
+      delete q.batch; delete q.attempt; delete q.heard; changed = true;
+    }
     if (changed) save(q);
     if (time < q.next) return;
     if (!q.batch) {
@@ -203,9 +218,10 @@ export function outbox(url, send = fetch, now = Date.now) {
       clear();
       return;
     }
-    // Until a reply says otherwise: try again after 1, 2, 4 … minutes, at most every six hours.
+    // Until a reply says otherwise: try again after 2, 4, 8 … minutes, at most every six hours. Where the collector
+    // has been out of reach for fourteen days (a network that blocks its host), once a day, until something answers.
     q.attempt=(q.attempt||0)+1;
-    q.next = time + Math.min(6*3600000,60000*2**Math.min(q.attempt,9));
+    q.next = time + (unreachable(q) ? DAY : Math.min(6*3600000,60000*2**Math.min(q.attempt,9)));
     save(q);
     controller = new AbortController();
     try {
@@ -214,18 +230,25 @@ export function outbox(url, send = fetch, now = Date.now) {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(google?90000:10000)]), body: JSON.stringify(q.batch) });
       const reply=r.ok ? await r.json() : {};
       if (!canSend()) return;
+      // The id back: the collector holds exactly the body that was just sent, whatever was removed here meanwhile.
+      if (reply.id === q.batch.id) return delivered(q.batch.id, q.batch.posts?.length || 0);
       // "conflict": the collector holds this id with other contents, which only happens after post records were
       // removed from a batch it had already received. It is in.
-      if (reply.id === q.batch.id || reply.error === "conflict") return delivered(q.batch.id);
+      if (reply.error === "conflict") return delivered(q.batch.id, null);
       const saved=read();
       if (saved?.batch?.id!==q.batch.id) return;
+      // Something answered, so the collector can be reached from here.
+      saved.heard = true; delete saved.unreached;
       // "limited": this installation already sent a batch today. The collector says when by its own clock, which
       // need not agree with this one: never sooner than the backoff above, never later than a day from now.
       if (reply.error==="limited" && Number.isSafeInteger(reply.retryAt))
         saved.next=Math.min(now()+HORIZON,Math.max(saved.next,reply.retryAt+30000));
       if (reply.error==="quota") saved.next=Math.max(saved.next,now()+3600000);
-      // Refused for good: it will never be accepted, so do not keep sending it.
-      if (reply.error==="invalid") { delete saved.batch; delete saved.attempt; saved.next=now()+DAY; }
+      // Refused, and nothing of it was stored. If post records went with it ("size": they made it too large;
+      // "invalid": a collector that does not take them), they are left behind and the counts go under the same id
+      // at the next retry. Plain counts that are refused will never be accepted: do not keep sending them.
+      if ((reply.error==="invalid" || reply.error==="size") && q.batch.schema===6) withoutPosts(saved.batch);
+      else if (reply.error==="invalid") { delete saved.batch; delete saved.attempt; saved.next=now()+DAY; }
       save(saved);
     } finally { controller = null; }
   }
