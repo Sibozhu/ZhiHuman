@@ -41,21 +41,34 @@ for (const gallery of document.querySelectorAll(".gallery")) {
 
 const pulse = document.querySelector("[data-pulse]");
 if (pulse) {
-  fetch(pulse.dataset.pulse, {
-    credentials: "omit", referrerPolicy: "no-referrer", redirect: pulse.dataset.pulse.startsWith("https://script.google.com/") ? "follow" : "error",
-    signal: AbortSignal.timeout(15000)
-  }).then(async response => {
-    if (response.status !== 200) return;
-    const { until, detections, chars, activeDays } = await response.json();
-    const age = Date.now() - Date.parse(until + "T00:00:00Z");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || !(age >= 0 && age < 7 * 86400000) ||
-        ![detections, chars, activeDays].every(n => Number.isSafeInteger(n) && n > 0) ||
-        detections < 100 || chars < detections || activeDays > detections) return;
-    const format = n => n.toLocaleString("zh-CN");
-    pulse.querySelector("[data-count]").textContent = format(detections);
-    pulse.querySelector("[data-chars]").textContent = format(chars);
-    pulse.querySelector("[data-active]").textContent = format(activeDays);
-    pulse.querySelector("time").textContent = until + " 00:00";
-    pulse.hidden = false;
-  }).catch(() => {}); // Installation and examples must work independently of this service.
+  const count = pulse.querySelector("[data-count]");
+  const status = pulse.querySelector("[data-status]");
+  const method=document.getElementById("method");
+  function openMethod(){ if(method) method.open=true; }
+  pulse.querySelector(".caption").addEventListener("click",openMethod);
+  if(location.hash==="#method")openMethod();
+  let busy = false;
+  async function refreshTotal() {
+    if (busy || document.hidden) return;
+    busy = true;
+    try {
+      const response = await fetch(pulse.dataset.pulse, {
+        credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+        redirect: pulse.dataset.pulse.startsWith("https://script.google.com/") ? "follow" : "error",
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw Error();
+      const { detections, chars, activeDays } = await response.json();
+      if (![detections,chars,activeDays].every(x=>Number.isSafeInteger(x)&&x>=0)) throw Error();
+      count.textContent = detections.toLocaleString("zh-CN");
+      pulse.querySelector("[data-chars]").textContent = chars>=100000000 ? (chars/1e8).toLocaleString("zh-CN",{maximumFractionDigits:1})+" 亿" : chars.toLocaleString("zh-CN");
+      pulse.querySelector("[data-active]").textContent = activeDays.toLocaleString("zh-CN");
+      status.textContent = "每分钟刷新";
+    } catch {
+      status.textContent = count.textContent === "—" ? "暂时无法读取，稍后自动重试" : "显示上次结果，稍后自动重试";
+    } finally { busy = false; }
+  }
+  refreshTotal();
+  setInterval(refreshTotal, 60000);
+  document.addEventListener("visibilitychange", refreshTotal);
 }
