@@ -68,8 +68,12 @@ export const PLATFORMS = {
 export const SCOPES = ["full", "head", "excerpt"];
 // Where the numbers were read: a card in a list, or the post's own page. Lists show fewer of them.
 export const WHERE = ["list", "page"];
+// What the reader did with the post, where the page lets that be seen. "folded": it was shown folded and was scored
+// that way; "expanded": the reader opened it in place; "clicked": the reader followed it from a list to its own
+// page. Absent when nothing of the kind was observed (a post already open, or read on its own page).
+export const ACTS = ["folded", "expanded", "clicked"];
 export const MAX = { title: 120, name: 40, count: 1e12, chars: 200000, posts: 500, builds: 8 };
-const KEYS = ["p", "t", "id", "title", "author", "at", "n", "approx", "x", "s", "c", "total", "sents", "scope", "where", "fp", "day", "b"];
+const KEYS = ["p", "t", "id", "title", "author", "at", "n", "approx", "x", "s", "c", "total", "sents", "scope", "where", "act", "fp", "day", "b"];
 const NEEDED = ["p", "t", "id", "s", "c", "scope", "where", "fp", "day"];
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -120,6 +124,7 @@ export function validRecord(r, now = Date.now(), builds = 1) {
   if (!whole(r.s, 0, 100) || !whole(r.c, 1, MAX.chars) || !SCOPES.includes(r.scope) || !WHERE.includes(r.where)) return false;
   if (typeof r.fp !== "string" || !/^[0-9a-f]{24}$/.test(r.fp) || !whole(r.day, 10957, Math.floor(now / 86400000) + 2)) return false;
   if (own(r, "b") && !whole(r.b, 0, builds - 1)) return false;
+  if (own(r, "act") && !ACTS.includes(r.act)) return false;
   if (own(r, "total") && (!whole(r.total, 1, 1e8) || r.total < r.c)) return false;
   if (own(r, "sents") && !whole(r.sents, 1, MAX.chars)) return false;
   if (own(r, "title") && !text(r.title, MAX.title)) return false;
