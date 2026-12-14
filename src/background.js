@@ -24,13 +24,14 @@ async function ensureHost() {
   creating ??= ext.offscreen.createDocument({
     url: "offscreen.html", reasons: __PULSE_TEST__ || __PULSE_URL__ ? ["WORKERS", "LOCAL_STORAGE"] : ["WORKERS"],
     justification: "Runs the on-device text detection model so page badges can appear while the side panel is closed." +
-      (__PULSE_TEST__ || __PULSE_URL__ ? " When the user has opted in to anonymous usage statistics, it also reads the locally stored counters to send the daily summary." : ""),
+      (__PULSE_TEST__ || __PULSE_URL__ ? " Unless the user has turned anonymous usage statistics off, it also reads the locally stored statistics queue to send the daily batch." : ""),
   }).finally(() => { creating = null; });
   await creating;
 }
 
-// Keep one deadline, not a periodic wake-up for every idle installation. The alarm exists only while somebody
-// who opted in has a batch to send, so nothing starts the hidden page at browser start for anyone else. If the
+// Keep one deadline, not a periodic wake-up for every idle installation. The alarm exists only while an
+// installation that has not turned the statistics off has a batch to send (schedulePulse in offscreen.js), so
+// nothing starts the hidden page at browser start for anyone who turned them off or has nothing waiting. If the
 // browser drops the alarm (it may, on an update), the page sets it again the next time a detection starts it.
 if ((__PULSE_TEST__ || __PULSE_URL__) && ext.alarms && ext.offscreen) {
   const name = "pulse-due";
