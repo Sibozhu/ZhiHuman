@@ -800,7 +800,8 @@ export function buildSite(out) {
   copyFileSync(join(DOCS, "zhihu-hero.jpg"), join(out, "assets", "zhihu-hero.jpg"));
   if (!publishingDocs) {
     for (const { image } of roadmap.platforms) copyFileSync(join(DOCS, "assets", image), join(out, "assets", image));
-    for (const path of ["detector", "downloads"]) {
+    // Everything else GitHub Pages serves from docs/, so that both hosts answer the same paths.
+    for (const path of ["detector", "downloads", "zhihu-hero.jpg", "zhihu-hero-en.jpg", "zhihu-question.png"]) {
       if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
     }
   }
