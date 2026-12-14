@@ -69,6 +69,14 @@ try {
   await panel.click("#btn-page");
   await panel.waitForFunction(() => window.__zhAiDetect.job?.hl.some(Boolean), { timeout: 5000 });
   assert.equal(await page.evaluate(hasMarks, articleMark), false);
+  await panel.waitForFunction(() => {
+    const stats = JSON.parse(localStorage.getItem("activity-v1"));
+    return stats?.sources.web === 1 && stats.sources.zhihu >= 1 && Number(document.querySelector("#today").textContent) === stats.total;
+  }, { timeout: 5000 });
+  await panel.click("#activity");
+  assert.equal(await panel.$$eval("#calendar span", cells => cells.length), 91);
+  assert.equal(await panel.$$eval("#week span", cells => cells.length), 7);
+  await panel.click("#foot-back");
   const job = await panel.evaluate(() => window.__zhAiDetect.job.id);
   console.log("A fresh installation starts with highlights off for article analysis and background Zhihu scoring.");
 

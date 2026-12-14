@@ -15,7 +15,7 @@ export const SOME_PCT = 10; // share of flagged text at which a card not judged 
 // A card key ("answer:123", "article:456") as the allowlist files the same content.
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, staged = false, restDelayMs = 150 }) {
+export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, onUsage, staged = false, restDelayMs = 150 }) {
   const zhihu = name === "zhihu-feed";
   const digest = chunks => new Sha256().update(new TextEncoder().encode(JSON.stringify(chunks))).hex();
   const ports = new Set();
@@ -159,6 +159,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         } else tell(c, { type: "error", message: "模型没有返回结果" });
       } else if (m.type === "done") {
         const entry = { result: summarise(c.results.filter(Boolean)), flagged: c.readers && !zhihu ? [] : flaggedOf(c.chunks, c.results) };
+        if (!c.quiet && !c.detail && !c.cancelling && c.results.filter(Boolean).length === c.chunks.length) onUsage?.(c.chars);
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
         keep(c.key, { result: entry.result, used: c.used });
@@ -223,7 +224,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
             else if (half.port !== port) (half.followers ??= new Set()).add(port);
             send(port, { ...partialMessage(half), key });
           }
-          else send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
+          else {
+            if (e?.result && !quiet) onUsage?.(0);
+            send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
+          }
         }
         return;
       }
@@ -257,6 +261,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       const cacheKey = zhihu ? `${quiet}|${m.key}|${digest(chunks)}` : share ? `${quiet}|${scoreIdentity(chunks, meta, textType)}` : `${m.key}|${used}`;
       if (cache.has(cacheKey)) {
         const hit = cache.get(cacheKey);
+        if (!quiet && !detail) onUsage?.(0);
         send(port, detail ? { type: "detail", key: m.key, ...hit } : { type: "result", key: m.key, result: hit.result });
         if (share) timing(reader, { chars: used, chunks: chunks.length, inferMs: 0, loadMs: 0, waitMs: 0, reuse: "cache" });
         return;
@@ -280,7 +285,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         return;
       }
       const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text, meta) : staged);
-      const job = { ...reader, chunks, cacheKey, used, textType, split, detail, readers: share ? [reader] : null };
+      const job = { ...reader, chars, chunks, cacheKey, used, textType, split, detail, readers: share ? [reader] : null };
       const saved = share ? paused.get(cacheKey) : null;
       if (saved) {
         paused.delete(cacheKey);

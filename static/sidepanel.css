@@ -152,3 +152,23 @@ body.dropping .compose { border-style: dashed; border-color: var(--accent); back
 #bili-row .sw i { background: #bf416d; }
 #douban-row .sw i { background: #19804a; }
 #feed-row button.link { margin: 5px 0 0 38px; color: var(--accent); }
+
+/* Activity is separate from the current document's score. */
+#activity, #footprint { font-variant-numeric: tabular-nums; }
+#activity, .foot-total { width: 100%; background: var(--card); text-align: left; padding: 10px 12px; border: 1px solid transparent; border-radius: 10px; margin-bottom: 12px; }
+#activity:hover { border-color: var(--accent); }
+#activity .row:first-child { color: var(--accent); font-weight: 600; gap: 5px; }
+#activity .muted, #foot-day { margin-left: auto; font-weight: 400; }
+#today, #foot-count { font-size: 26px; font-weight: 650; line-height: 1.3; letter-spacing: -.5px; }
+#week { flex: 1; height: 26px; display: flex; gap: 4px; align-items: end; margin-left: 6px; }
+#week span, #calendar span, #sources i { background: var(--accent); border-radius: 3px; }
+#week span { flex: 1; opacity: .42; }
+#week span:last-child { opacity: 1; }
+#footprint h2 { font-size: 14px; margin: 18px 0 8px; }
+#calendar { display: grid; grid-template: repeat(7, 1fr) / repeat(13, 1fr); grid-auto-flow: column; gap: 4px; }
+#calendar span { aspect-ratio: 1.4; }
+#sources div { display: grid; grid-template-columns: 5em 1fr auto; gap: 10px; align-items: center; margin: 7px 0; }
+#sources span { border-radius: 3px; background: var(--card); }
+#sources i { display: block; height: 6px; }
+#foot-reuse { border-top: 1px solid var(--line); padding-top: 12px; }
+#foot-insight { color: var(--accent); }

@@ -1,3 +1,5 @@
+import { mountActivity } from "./activity_panel.js";
+import { sourceOf } from "./activity.js";
 import { BILI_SITES, grantedSites, registerCovers } from "./bilibili_sites.js";
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
@@ -391,6 +393,7 @@ function remember(j) {
 }
 
 function restore(j) {
+  reportUsage("reuse");
   job = j; job.restored = true;
   renderPending(j.chunks);
   j.results.forEach((r, i) => { if (r) renderChunk(i, r); });
@@ -407,6 +410,8 @@ function onJobMessage(m) {
     els.progress.hidden = false; els.progress.value = (m.index + 1) / job.chunks.length;
     if (!els.stop.disabled) setStatus(`正在检测第 ${Math.min(m.index + 2, job.chunks.length)}/${job.chunks.length} 块…`);
   } else if (m.type === "done") {
+    if (scoring && !els.stop.disabled && job.results.filter(Boolean).length === job.chunks.length)
+      reportUsage(sourceOf(job.source), countTextChars(job.chunks.join("\n")));
     scoring = false; remember(job); renderSummary(true); finish("检测完成。");
   } else if (m.type === "cancelled") {
     scoring = false; renderSummary(true); finish("已停止,上面是已完成部分的结果。");
@@ -872,6 +877,12 @@ els.page.addEventListener("click", () => {
   analyse({ paragraphs: els.text.value.split(/\n+/), title: "粘贴的文本", source: "paste", tabId: null }, run);
 });
 showInput();
+const normalWindow = ext.windows.getCurrent().then(w => w.incognito === false && !ext.extension?.inIncognitoContext).catch(() => false);
+function reportUsage(source, chars) {
+  normalWindow.then(ok => { if (ok) toEngine({ t: "activity", source, chars }); });
+}
+normalWindow.then(ok => { if (ok) mountActivity(() => reportUsage("clear")); });
+
 // The settings replace the main view; the switches in them keep working while hidden.
 function showSettings(on, at) { $("main").hidden = on; $("settings").hidden = !on; if (on) (at ? $(at) : document.documentElement).scrollIntoView(); else scrollTo(0, 0); }
 $("platforms").addEventListener("click", () => showSettings(true));

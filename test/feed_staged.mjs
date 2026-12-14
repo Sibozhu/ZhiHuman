@@ -10,18 +10,35 @@ const long = (c) => Array.from({ length: 12 }, () => `${c}这是一段用来测�
 const short = (c) => [`${c}这是一段用来测试的中文字幕,讲的是图书馆每天早上开门以后的事情。`.repeat(14)];
 
 function setup({ staged = true } = {}) {
-  const posted = [], timings = []; let enabled = true;
+  const posted = [], timings = [], usage = []; let enabled = true;
   const feed = initFeed({ name: "bili-feed", jobPrefix: "bili:", staged, restDelayMs: 0, ensureWorker: async () => {}, postToWorker: (m) => posted.push(m), bilingual: true,
     chunkStats: (r) => ({ chars: r.chars, weakChars: r.weak, strongChars: 0, sents: 1, flagged: r.weak ? 1 : 0, strong: 0 }), thresholds: () => ({ ai: 0.5, token: 0.4, strong: 0.8 }),
-    isEnabled: () => enabled, onTiming: (t) => timings.push(t), remember: { load: () => ({}), save() {}, ttlMs: 1e9, statusTtlMs: 1e9, max: 50 } });
-  const connect = () => { const sent = []; let listener = null, gone = null;
-    onConnect({ name: "bili-feed", sender: { tab: { id: 1 } }, postMessage: (m) => sent.push(m), onMessage: { addListener: (fn) => { listener = fn; } }, onDisconnect: { addListener: (fn) => { gone = fn; } } });
+    isEnabled: () => enabled, onUsage: n => usage.push(n), onTiming: (t) => timings.push(t), remember: { load: () => ({}), save() {}, ttlMs: 1e9, statusTtlMs: 1e9, max: 50 } });
+  const connect = (incognito = false) => { const sent = []; let listener = null, gone = null;
+    onConnect({ name: "bili-feed", sender: { tab: { id: 1, incognito } }, postMessage: (m) => sent.push(m), onMessage: { addListener: (fn) => { listener = fn; } }, onDisconnect: { addListener: (fn) => { gone = fn; } } });
     return { sent, say: (m) => listener(m), close: () => gone(), results: () => sent.filter((m) => m.type === "result") }; };
   // The worker: answers the job last posted, chunk by chunk. `weak` of a chunk is its index in the whole text, to tell the turns apart.
   const work = (weakOf = () => 0) => { const job = posted.at(-1); job.chunks.forEach((c, i) => feed.onWorkerMessage({ type: "chunk", job: job.job, index: i, ms: 100, result: { chars: c.length, weak: weakOf(c), pAi: 0.1, bodyTokens: 500, tokens: 512, sentences: [] } })); feed.onWorkerMessage({ type: "done", job: job.job }); };
-  return { feed, posted, timings, connect, work, enable: (on) => { enabled = on; feed.setEnabled(on); } };
+  return { feed, usage, posted, timings, connect, work, enable: (on) => { enabled = on; feed.setEnabled(on); } };
 }
 
+{
+  const h = setup(), p = h.connect(), other = h.connect(), privatePage = h.connect(true);
+  const req = { type: "score", key: "bili:long", paragraphs: long("a") };
+  p.say(req); await tick(); h.work(); await tick();
+  assert.deepEqual(h.usage, []);
+  other.say(req);
+  while (h.feed.pending) { h.work(); await tick(); }
+  assert.equal(h.usage.length, 1);
+  assert.ok(h.usage[0] > 2000);
+  other.say({ type: "peek", keys: [req.key] });
+  assert.equal(h.usage[1], 0);
+  privatePage.say(req);
+  privatePage.say({ ...req, key: "bili:private", paragraphs: short("p") });
+  await tick(); h.work(); await tick();
+  assert.equal(h.usage.length, 2);
+  ok("one completed task across previews and tabs, separate reuse, no private activity");
+}
 { // Three videos of three chunks: every first chunk is scored before any later one, and each video gets two results.
   const h = setup(), p = h.connect();
   for (const k of ["a", "b", "c"]) p.say({ type: "score", key: `bili:${k}`, paragraphs: long(k), meta: {} });
@@ -105,6 +122,7 @@ function setup({ staged = true } = {}) {
   p.say({ type: "score", key: "bili:b", paragraphs: long("b"), meta: {} }); await tick(); h.work(); await tick();
   h.feed.onWorkerMessage({ type: "error", job: h.posted.at(-1).job, message: "boom" }); await tick(); assert.equal(p.sent.at(-1).type, "partial-final");
   p.say({ type: "score", key: "bili:c", paragraphs: long("c"), meta: {} }); await tick(); h.feed.onWorkerReset(); await tick(); assert.equal(p.sent.at(-1).type, "error");
+  assert.deepEqual(h.usage, []);
   ok("a rest that cannot be scored leaves the first result standing");
 }
 { // The rest is not started at once: the page answers a first result with its next text, and that goes first.
