@@ -1,3 +1,4 @@
+import { endpoint } from "./community.js";
 import { mountCommunity } from "./community_panel.js";
 import { mountActivity } from "./activity_panel.js";
 import { sourceOf } from "./activity.js";
@@ -883,8 +884,8 @@ function reportUsage(source, chars, pct) {
   normalWindow.then(ok => { if (ok) toEngine({ t: "activity", source, chars, pct }); });
 }
 normalWindow.then(ok => { if (ok) {
-  mountActivity(() => reportUsage("clear"));
-  mountCommunity(() => toEngine({ t: "settings" }));
+  mountActivity(() => reportUsage("clear"), !!endpoint);
+  mountCommunity();
 } });
 
 // The settings replace the main view; the switches in them keep working while hidden.

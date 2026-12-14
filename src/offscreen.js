@@ -1,5 +1,5 @@
 import { record as recordLocal, SOURCES } from "./activity.js";
-import { BASIC, SHARE, DETAIL, READING, enabled, endpoint, outbox, readingEvent } from "./community.js";
+import { SHARE, sharing, endpoint, outbox } from "./community.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
@@ -20,10 +20,7 @@ import { ext } from "./ext.js";
 const outgoing = outbox(endpoint);
 function record(source, chars, pct) {
   try {
-    if (source === "clear") {
-      outgoing.clear();
-      localStorage.removeItem(READING);
-    } else if (!enabled(BASIC)) return;
+    if (source === "clear") outgoing.clear();
     recordLocal(source, chars);
     if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct);
   } catch { /* Statistics must not interrupt inference. */ }
@@ -33,9 +30,7 @@ if (endpoint) {
   flush();
   setInterval(flush, 15 * 60000);
   window.addEventListener("storage", e => {
-    if (!e.key || e.key === BASIC || e.key === SHARE) {
-      if (!enabled(BASIC) || !enabled(SHARE)) outgoing.clear();
-    }
+    if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
   });
 }
 const MODEL = __MODEL__, REMOTE = MODEL.remote === true;
@@ -165,8 +160,6 @@ const feed = initFeed({
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
   onTiming: (rec) => timed("zhihu", rec),
-  readingEnabled: () => enabled(DETAIL),
-  onOpen: () => readingEvent("opened"),
   onUsage: (chars, pct) => record(chars ? "zhihu" : "reuse", chars, pct),
   onStats: (tabId, s) => { if (tabId == null) return; if (s) stats.set(tabId, s); else stats.delete(tabId); broadcast({ t: "stats", tabId, stats: s }); },
 });

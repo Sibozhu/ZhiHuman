@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { outbox, DAY, BASIC, SHARE, DETAIL, READING, QUEUE, enabled, readingEvent } from "../src/community.js";
+import { outbox, DAY, SHARE, QUEUE, sharing } from "../src/community.js";
 import { store, gateway } from "../stats/gateway.mjs";
 
 const mem = new Map();
@@ -18,11 +18,9 @@ try {
     if (lost) { lost = false; throw Error("lost ack"); }
     return response;
   }, () => time);
-  assert.ok(enabled(BASIC) && !enabled(SHARE) && !enabled(DETAIL));
-  client.add(555,10); readingEvent("opened");
+  assert.ok(!sharing());
+  client.add(555,10);
   assert.equal(mem.size,0);
-  mem.set(DETAIL,"1"); readingEvent("opened");
-  assert.equal(Object.values(JSON.parse(mem.get(READING)))[0].opened,1);
   mem.set(SHARE,"1");
   for (const score of [0,10,99,100]) client.add(200,score);
   time += 2*DAY;
@@ -48,5 +46,5 @@ try {
   assert.equal((await fetch(base+"/community.json")).status,404);
   mem.delete(SHARE); await client.flush();
   assert.equal(mem.has(QUEUE), false);
-  console.log("Community opt-in, local reading, HTTP validation, lost ack, daily totals and withdrawal passed.");
+  console.log("Community opt-in, HTTP validation, lost ack, daily totals and withdrawal passed.");
 } finally { server.close(); repo.close(); }

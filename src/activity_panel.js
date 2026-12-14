@@ -17,7 +17,7 @@ function chart(id, days, calendar) {
   }));
 }
 
-export function mountActivity(clear) {
+export function mountActivity(clear, sharingAvailable = false) {
   const card = el("activity"), detail = el("footprint");
   let last, timer, pending;
   function render() {
@@ -73,7 +73,10 @@ export function mountActivity(clear) {
   card.onclick = () => show(true);
   el("foot-back").onclick = () => show(false);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !detail.hidden) show(false); });
-  el("foot-clear").onclick = () => { if (confirm("清空本机全部检测足迹？此操作无法撤销。")) clear(); };
+  el("foot-clear").onclick = () => {
+    const scope = sharingAvailable ? "所有来源的本机检测足迹和待发送统计" : "所有来源的本机检测足迹";
+    if (confirm("清空" + scope + "？清空后会重新计数，此操作无法撤销。")) clear();
+  };
   window.addEventListener("storage", e => {
     if (e.key === ACTIVITY && !pending) pending = setTimeout(() => { pending = null; render(); }, 500);
   });

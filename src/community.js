@@ -2,29 +2,18 @@
 import { day } from "./activity.js";
 // Loopback only in explicit integration builds. No production endpoint yet.
 export const endpoint = typeof __PULSE_TEST__ !== "undefined" && __PULSE_TEST__ ? "http://127.0.0.1:8787/v1/counts" : "";
-export const BASIC = "basic-local", SHARE = "share-counts-v2", DETAIL = "reading-local";
-export const QUEUE = "outbox-v2", READING = "reading-totals";
+export const SHARE = "share-counts-v2";
+export const QUEUE = "outbox-v2";
 export const DAY = 86400000;
-export function enabled(key) {
-  try { return key === BASIC ? localStorage.getItem(key) !== "0" : localStorage.getItem(key) === "1"; }
+export function sharing() {
+  try { return localStorage.getItem(SHARE) === "1"; }
   catch { return false; }
-}
-export function readingEvent(kind) {
-  if (!enabled(DETAIL) || kind !== "opened") return;
-  try {
-    const data = JSON.parse(localStorage.getItem(READING) || "{}"), now = new Date();
-    const row = data[day(now)] ??= { opened: 0 };
-    row[kind]++;
-    const start = day(now, -29);
-    for (const k in data) if (k < start) delete data[k];
-    localStorage.setItem(READING, JSON.stringify(data));
-  } catch { /* Optional statistics never block the feed. */ }
 }
 
 const empty = () => ({ detections: 0, chars: 0, activeDays: 0, scores: Array(101).fill(0) });
 export function outbox(url, send = fetch, now = Date.now) {
   let controller;
-  const canSend = () => url && enabled(BASIC) && enabled(SHARE);
+  const canSend = () => url && sharing();
   const read = () => JSON.parse(localStorage.getItem(QUEUE) || "null");
   const save = q => localStorage.setItem(QUEUE, JSON.stringify(q));
   function clear() {
