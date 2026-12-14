@@ -31,12 +31,16 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // `remember` ({ load, save, ttlMs, max }) keeps summaries by key across restarts of the host, so a page can ask
   // what is already known before it fetches a text again. Entries: { result, at } or { status, at } (nothing to score).
   const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
-  const recall = (key) => { const e = known?.get(key); return e && Date.now() - e.at < (e.status ? remember.statusTtlMs : remember.ttlMs) ? e : null; };
-  function keep(key, entry) {
+  // What was learned for a private window is kept beside it and never saved: it is gone when the host stops.
+  const unsaved = new Map();
+  const fresh = (e) => (e && Date.now() - e.at < (e.status ? remember.statusTtlMs : remember.ttlMs) ? e : null);
+  const recall = (key) => fresh(unsaved.get(key)) ?? fresh(known?.get(key));
+  function keep(key, entry, quiet) {
     if (!known) return;
-    known.delete(key); known.set(key, { ...entry, at: Date.now() });
-    while (known.size > remember.max) known.delete(known.keys().next().value);
-    remember.save(Object.fromEntries(known));
+    const into = quiet ? unsaved : known;
+    unsaved.delete(key); into.delete(key); into.set(key, { ...entry, at: Date.now() });
+    while (into.size > remember.max) into.delete(into.keys().next().value);
+    if (!quiet) remember.save(Object.fromEntries(known));
   }
 
   function summarise(results) {
@@ -162,7 +166,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         if (!c.quiet && !c.detail && !c.cancelling && c.results.filter(Boolean).length === c.chunks.length) onUsage?.(c.chars, entry.result.pct);
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
-        keep(c.key, { result: entry.result, used: c.used });
+        keep(c.key, { result: entry.result, used: c.used }, c.quiet);
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
         tell(c, c.detail ? { type: "detail", ...entry } : { type: "result", result: entry.result });
         // How long it took, in numbers only: nothing that says which text it was.
@@ -239,7 +243,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       }
       // The page found nothing to score for this key (a video without subtitles): remembered, so it is not read again soon.
       if (m?.type === "note" && typeof m.key === "string" && typeof m.status === "string") {
-        keep(m.key, { status: m.status.slice(0, 20), ...(typeof m.label === "string" ? { label: m.label.slice(0, 20) } : {}), ...(typeof m.tip === "string" ? { tip: m.tip.slice(0, 300) } : {}) });
+        keep(m.key, { status: m.status.slice(0, 20), ...(typeof m.label === "string" ? { label: m.label.slice(0, 20) } : {}), ...(typeof m.tip === "string" ? { tip: m.tip.slice(0, 300) } : {}) }, quiet);
         return;
       }
       if ((m?.type !== "score" && m?.type !== "detail") || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
