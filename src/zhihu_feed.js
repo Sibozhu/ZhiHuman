@@ -217,6 +217,7 @@ function connect(openPort) {
     if (port !== p) return;
     if (m.type === "hello" || m.type === "enabled") {
       enabled = m.enabled !== false; idleTip = m.tip ?? null; reason = m.reason ?? null;
+      countOpens = enabled && m.reading === true;
       owner.ready(enabled);
       setHighlightsVisible(m.highlights !== false);
       if (enabled) pump(); else idleAll();
@@ -360,6 +361,7 @@ const near = new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { near.unobserve(e.target); prepare(e.target); }
 }, { rootMargin: "600px 0px 1200px 0px" });
 
+let countOpens = false;
 const wasCollapsed = new Map(); // item key -> whether its card was collapsed at the last scan (the page may swap the element)
 function adopt(card) {
   const key = keyOf(card);
@@ -374,6 +376,9 @@ function adopt(card) {
   if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
   // Collapsed last time and expanded now: the reader opened it.
   const expanded = isExpanded(card), opened = wasCollapsed.get(key) === true && expanded;
+  if (opened && countOpens) {
+    try { port?.postMessage({ type: "opened" }); } catch { /* disconnected */ }
+  }
   wasCollapsed.set(key, !expanded);
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.

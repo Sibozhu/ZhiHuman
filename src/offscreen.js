@@ -1,4 +1,5 @@
-import { record } from "./activity.js";
+import { record as recordLocal, SOURCES } from "./activity.js";
+import { BASIC, SHARE, DETAIL, READING, enabled, endpoint, outbox, readingEvent } from "./community.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
@@ -16,6 +17,27 @@ import { modelStatus } from "./modelstore.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
 
+const outgoing = outbox(endpoint);
+function record(source, chars, pct) {
+  try {
+    if (source === "clear") {
+      outgoing.clear();
+      localStorage.removeItem(READING);
+    } else if (!enabled(BASIC)) return;
+    recordLocal(source, chars);
+    if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct);
+  } catch { /* Statistics must not interrupt inference. */ }
+}
+if (endpoint) {
+  const flush = () => outgoing.flush().catch(() => {});
+  flush();
+  setInterval(flush, 15 * 60000);
+  window.addEventListener("storage", e => {
+    if (!e.key || e.key === BASIC || e.key === SHARE) {
+      if (!enabled(BASIC) || !enabled(SHARE)) outgoing.clear();
+    }
+  });
+}
 const MODEL = __MODEL__, REMOTE = MODEL.remote === true;
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
 const flag = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : v !== "0"; } catch { return fallback; } };
@@ -143,7 +165,9 @@ const feed = initFeed({
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
   onTiming: (rec) => timed("zhihu", rec),
-  onUsage: chars => record(chars ? "zhihu" : "reuse", chars),
+  readingEnabled: () => enabled(DETAIL),
+  onOpen: () => readingEvent("opened"),
+  onUsage: (chars, pct) => record(chars ? "zhihu" : "reuse", chars, pct),
   onStats: (tabId, s) => { if (tabId == null) return; if (s) stats.set(tabId, s); else stats.delete(tabId); broadcast({ t: "stats", tabId, stats: s }); },
 });
 
@@ -159,7 +183,7 @@ const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 const biliFeed = initFeed({
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
-  onUsage: chars => record(chars ? "bili" : "reuse", chars),
+  onUsage: (chars, pct) => record(chars ? "bili" : "reuse", chars, pct),
   gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
   allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
   remember: {
@@ -184,7 +208,7 @@ const encoder = new TextEncoder();
 const doubanFeed = initFeed({
   name: "douban-feed", jobPrefix: "douban:", tabsUrl: DOUBAN_MATCHES,
   onTiming: (rec) => timed("douban", rec),
-  onUsage: chars => record(chars ? "douban" : "reuse", chars),
+  onUsage: (chars, pct) => record(chars ? "douban" : "reuse", chars, pct),
   // Let the page submit another visible review before starting the remainder.
   restDelayMs: 40,
   staged: (text, meta) => text.length > DOUBAN_PREVIEW_CHARS || (meta.competing && text.length > 2400),
@@ -214,7 +238,7 @@ ext.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((m) => {
     touch();
     if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats], speed, doubanReads });
-    else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars);
+    else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct);
     else if (m.t === "speed-clear") {
       speed = []; doubanReads.total = 0; doubanReads.refused = 0;
       try { localStorage.removeItem(SPEED); } catch { /* storage unavailable */ }

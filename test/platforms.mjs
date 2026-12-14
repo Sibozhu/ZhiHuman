@@ -31,7 +31,13 @@ try {
   const switches = () => panel.evaluate(() => Object.fromEntries([...document.querySelectorAll(".tog")].map(el => [el.id, el.checked])));
   assert.equal((await panel.$$("#main .tog")).length, 2);
   assert.equal(await panel.$("#chunk, #opt-fast-reads, #opt-column"), null);
-  assert.deepEqual(await switches(), { "opt-hl": false, "opt-follow": false, "opt-feed": true, "opt-bili": false, "opt-douban": true, "opt-feed-bg": true });
+  assert.deepEqual(await switches(), { "opt-hl": false, "opt-follow": false, "opt-feed": true, "opt-bili": false, "opt-douban": true, "opt-feed-bg": true, "basic-local": true, "reading-local": false, "share-counts": false });
+  await panel.click("#btn-settings");
+  assert.ok(await panel.$eval("#share-counts", e => e.disabled));
+  await panel.click("#basic-local");
+  await panel.click("#reading-local");
+  assert.ok(await panel.$eval("#reading-result", e => !e.hidden));
+  await panel.click("#reading-local");
   await panel.evaluate(() => { for (const k of ["feed", "douban-feed", "feed-bg", "bili-feed", "fast-reads"]) localStorage.setItem(k, "0"); });
   await panel.reload();
   await panel.bringToFront();
