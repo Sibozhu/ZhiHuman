@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.22.0", date: "2026-12-14", kind: "feature", items: [
+    { text: "检测足迹新增主动和自动检测次数，可在七日趋势卡中查看。" },
+    { text: "Chrome 版可在设置中自愿分享基础统计。默认关闭，开启后只发送新增检测的汇总和限流标识，不发送正文、帖子链接或阅读动作。" },
+  ] },
   { version: "0.21.0", date: "2026-12-14", kind: "feature", items: [
     { text: "侧边栏新增七日趋势卡，查看今日和累计检测次数。点击卡片可查看近 13 周热力图、累计字数、来源分布和缓存复用次数。" },
     { text: "检测足迹从本次升级后开始统计，仅保存在本机，可随时清空。无痕窗口不计入。" },

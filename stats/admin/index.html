@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>人乎 · 统计后台</title>
+<link rel="stylesheet" href="/admin/style.css"><script defer src="/admin/app.js"></script>
+<header><strong>人乎　ZhiHuman</strong><span>本机试运行　/　Firestore 模拟器</span></header>
+<main><div class="row"><h1>检测概览</h1><div><label>从 <input type="date" id="from"></label> <label>到 <input type="date" id="to"></label> <button id="refresh">刷新</button></div></div>
+<p id="status" role="status">正在连接本机服务…</p>
+<div id="data" hidden>
+<section id="metrics"></section>
+<section class="pair"><article><h2>每日检测量　<small>● 主动　<span>● 自动</span></small></h2><div id="trend"></div></article>
+<article><h2>AI 分数分布</h2><div id="scores"></div></article></section>
+<article><div class="row"><h2>自动采集的明细 <small id="count"></small></h2><div><button id="csv">每日汇总 CSV</button> <button id="json">含明细 JSON</button></div></div>
+<p>按 UTC 接收日期筛选。每批同一内容只留一条。分类来自板块或标题关键词，点击或展开不代表读完。请妥善保管含内容 ID 的导出文件。</p>
+<div class="scroll"><table><thead><tr><th>接收日期</th><th>来源</th><th>内容 ID</th><th>粗分类</th><th>AI 分数</th><th>赞同 / 有用</th><th>观察到的动作或状态</th></tr></thead><tbody></tbody></table></div><p id="empty">暂无明细。开启二级开关后，新检测的内容会随下一批统计发送。</p></article>
+</div></main></html>

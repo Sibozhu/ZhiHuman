@@ -72,7 +72,7 @@ for (const id of [201, 202, 203, 204, 205]) {
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-douban-feed-"));
 const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
 try {
-  cpSync(new URL("../dist/", import.meta.url), scratch, { recursive: true });
+  cpSync(new URL(process.env.PULSE_TEST ? "../release/pulse-chrome/" : "../dist/", import.meta.url), scratch, { recursive: true });
   writeFileSync(join(scratch, "models", "model_manifest.json"), '{"files":[]}');
   writeFileSync(join(scratch, "worker.js"), `self.onmessage = async ({ data: m }) => {
     if (m.type === "init") postMessage({ type: "ready", modelName: "fixture", info: { backend: "wasm", threads: 1 },
@@ -120,6 +120,14 @@ try {
       { timeout: 10000 }, row, label);
   }
 
+  let trialPanel;
+  if (process.env.PULSE_TEST) {
+    trialPanel=await browser.newPage();
+    await trialPanel.goto("chrome-extension://"+id+"/sidepanel.html");
+    await trialPanel.click("#btn-settings");
+    await trialPanel.waitForSelector("#share-samples:enabled",{visible:true});
+    await trialPanel.click("#share-samples");
+  }
   const page = await newPage();
   await page.goto(origin + subject);
   assert.match(await page.evaluate(() => document.cookie), /fixture_session=test_only/);
@@ -141,6 +149,14 @@ try {
   assert.equal(await page.$eval("#first h2 .zh-douban-badge", (el) => getComputedStyle(el).position), "static");
   assert.equal(page.url(), origin + subject);
   assert.deepEqual(overlapped, ["running", ""]);
+  if (trialPanel) {
+    await trialPanel.waitForFunction(()=>JSON.parse(localStorage.getItem("outbox-v3"))?.pending.samples?.some(x=>x.type==="movie"&&x.id==="101"&&x.score===50),{timeout:3000});
+    await trialPanel.evaluate(()=>document.getElementById("share-samples").click());
+    const pending=await trialPanel.evaluate(()=>JSON.parse(localStorage.getItem("outbox-v3")).pending);
+    assert.ok(!pending.samples && pending.detections>0);
+    console.log("Automatic Douban observation and withdrawal passed");
+    await trialPanel.close();
+  }
   console.log("Douban work pages score folded bodies in place, reuse the native expand request, and prefetch while the previous review is scored.");
 
   await page.reload();

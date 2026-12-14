@@ -85,6 +85,8 @@
 
 点击侧边栏的**今日检测**卡片，可查看七日趋势、近 13 周的检测日历、字数和来源分布。检测足迹仅保存在本机，可随时清空。无痕窗口不计入。
 
+Chrome 正式版的「分享基础统计」默认关闭。开启后，新增检测累计至少 5 次，每 24 小时最多发送一批汇总，包括检测次数、主动次数、字数、活跃天数和分数分布。随机安装标识用于限流。关闭会删除标识和待发数据。不会发送帖子 ID、正文、网址或阅读动作。[隐私政策](https://zhihuman.web.app/privacy/)
+
 商店版由 Chrome 自动更新。[Chrome 完整指南](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [手动安装 ZIP](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
 ### 油猴

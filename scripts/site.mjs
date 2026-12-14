@@ -1,3 +1,5 @@
+import {accessPage} from "../stats/google/page.mjs";
+import {googleEndpoint} from "./pulse-endpoint.mjs";
 // Build the project website for GitHub Pages, including guides and the reviewed allowlist.
 //
 //   node scripts/site.mjs [outdir]     (default _site)
@@ -12,6 +14,9 @@ import { CONTENT_TYPES, REASON_LABEL, TYPE_LABEL } from "../src/allowlist.js";
 import { CHANGELOG } from "../src/changelog.js";
 import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
+const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
+const adminUrl = googleEndpoint(process.env.PULSE_ADMIN);
+if(adminUrl && adminUrl===pulseUrl) throw Error("Separate deployments required");
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
@@ -142,20 +147,51 @@ function progressBoard(full = false) {
   </div>`;
 }
 
+// Two line-drawn mountains, generated once at build time. No client animation.
+function inkMountains() {
+  const slopes = [0, 1].map(side => {
+    const lines = Array.from({length: 88}, (_, j) => {
+      const points = Array.from({length: 110}, (_, i) => {
+        const x = 6*i;
+        const y = 330 + j*4 + x*.55 - 120*Math.cos(x/80 + j*.015 + side)
+          - 48*Math.sin(x/26 + j*.035) - 19*Math.cos(x/10 + j*.03);
+        return x + "," + Math.round(y);
+      });
+      return "M" + points.join(" ");
+    });
+    return '<path transform="' + (side ? 'translate(1440 0) scale(-1 1)' : '') + '" d="' + lines.join("") + '"/>';
+  });
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 760" preserveAspectRatio="none" fill="none" stroke="black" stroke-width=".85">' + slopes.join("") + '</svg>';
+}
+
 function home() {
   return page({
     path: "", title: "人乎（ZhiHuman） · 在本机查看 AI 写作信号",
     description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
     progress: true, scripts: progressScript(),
     body: `
-<section class="wrap home-hero" id="other-installs" aria-label="安装方式">
+<section class="ink-hero" id="other-installs" aria-label="安装方式">
+  <div class="wrap">
+    <strong>人乎　/　开源文本检测</strong>
+    <h1>字里行间，<wbr><span>读出 AI 的痕迹。</span></h1>
+    <p>在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</p>
+      <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/v${version}`, `GitHub v${esc(version)}`, "channel-version")}</p>
+${pulseUrl ? `    <section class="pulse" data-pulse="${pulseUrl}" hidden>
+      <strong>社区累计分享的检测次数${process.env.PULSE_TEST === "1" ? " · 本机试运行" : ""}</strong>
+      <b data-count></b>
+      <div><span data-chars></span> 字　·　<span data-active></span> 个活跃设备日</div>
+      <small>截至 <time></time> UTC · 每台设备的每个浏览器配置每天最多计一个活跃日</small>
+    </section>
+` : ""}  </div>
+</section>
+<section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
     <div>
       <strong>${roadmap.platforms.map(({ zh }) => esc(zh.name)).join("　 /　 ")}</strong>
-      <h1>边读边看<br>AI 写作信号<span>。</span></h1>
-      <p class="lead">中文文本在本机检测，正文无需上传。<br>首次下载约 653 MB 模型，不足 200 字时跳过。</p>
-      <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/v${version}`, `GitHub v${esc(version)}`, "channel-version")}</p>
+      <h2>分数就在内容旁边。</h2>
+      <p>每条回答、每段视频字幕、每篇长评单独检测。切换平台查看效果。</p>
+      <p class="home-note">首次下载约 653 MB 模型 · 200 字起 · 本机推理</p>
     </div>
     ${platformGallery()}
   </div>
@@ -746,6 +782,7 @@ export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "roadmap", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
+  writeFileSync(join(out, "assets", "ink.svg"), inkMountains());
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "roadmap/index.html"), roadmapPage());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
@@ -772,6 +809,10 @@ export function buildSite(out) {
     for (const path of ["detector", "downloads"]) {
       if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
     }
+  }
+  if (adminUrl) {
+    mkdirSync(join(out,"admin"),{recursive:true});
+    writeFileSync(join(out,"admin/index.html"),accessPage(adminUrl,process.env.PULSE_SALT));
   }
   return index;
 }

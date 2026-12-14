@@ -1,3 +1,4 @@
+import {googleEndpoint} from "./scripts/pulse-endpoint.mjs";
 import { DOUBAN_MATCHES } from "./src/douban_routes.js";
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, cpSync, mkdirSync, rmSync, readdirSync, linkSync, copyFileSync, existsSync, statSync } from "node:fs";
@@ -5,7 +6,9 @@ import { buildIndex, loadEntries, validateAll } from "./scripts/allowlist.mjs";
 import { toFirefoxManifest } from "./scripts/firefox.mjs";
 // BROWSER=firefox (or --firefox) writes dist-firefox/ instead, so the Chrome package is unchanged.
 const BROWSER = process.env.BROWSER === "firefox" || process.argv.includes("--firefox") ? "firefox" : "chrome";
-const OUT = BROWSER === "firefox" ? "dist-firefox" : "dist";
+const collector = BROWSER==="chrome"?googleEndpoint(process.env.PULSE_DEPLOYMENT):"";
+if (collector && process.env.PULSE_TEST==="1") throw Error("Use only one collector");
+const OUT = process.env.PULSE_TEST === "1" ? "release/pulse-chrome" : BROWSER === "firefox" ? "dist-firefox" : "dist";
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(`${OUT}/ort`, { recursive: true }); mkdirSync(`${OUT}/models`, { recursive: true });
 // MODEL=ms (default): the three-head laya-multilingual model; only its graph is packaged, the weights are downloaded on first use.
@@ -23,7 +26,7 @@ const SITE = process.env.SITE_URL || "https://sibozhu.github.io/ZhiHuman/", REPO
 const entries = loadEntries(), problems = validateAll(entries);
 if (problems.length) throw new Error(`allowlist: ${problems.map((p) => `${p.file}: ${p.message}`).join("; ")}`);
 const allowlist = buildIndex(entries);
-const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
+const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
 if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
   // Firefox runs the background as a classic event page, and the model host lives in it.
@@ -49,6 +52,15 @@ if (BROWSER === "firefox") {
 }
 for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES"]) {
   cpSync(name, `${OUT}/${name}`, { recursive: true });
+}
+if ((collector || process.env.PULSE_TEST === "1") && BROWSER !== "firefox") {
+  const path = OUT + "/manifest.json";
+  const mf = JSON.parse(readFileSync(path, "utf8"));
+  mf.permissions.push("alarms");
+  if (collector) {
+    mf.host_permissions=[...(mf.host_permissions??[]),"https://script.google.com/*","https://script.googleusercontent.com/*"];
+  }
+  writeFileSync(path, JSON.stringify(mf, null, 2));
 }
 if (process.env.TEST_GRANT_ALL_SITES) {
   // Test-only build: grant the optional site access up front, because a headless browser cannot click the permission prompt.

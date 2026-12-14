@@ -1,3 +1,4 @@
+import { observations } from "./sample.js";
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
 // home page, rankings, the recommendations next to a video) and beside the title of a video page.
@@ -56,6 +57,13 @@ export function clipParagraphs(cues, max = LIMITS.MAX_CHARS) {
 export function startBilibiliFeed(connect, { wake = async () => true, read = readBilibiliSubtitles, limits = LIMITS, doc = document, now = () => Date.now() } = {}) {
   const L = { ...LIMITS, ...limits };
   const videos = new Map();   // bvid -> { state, badges: Set, label, tip, level }
+  const research = observations(m => port?.postMessage(m));
+  function clickVideo(e) {
+    if (!e.isTrusted || !research.active || e.target.closest?.(".zhb-badge")) return;
+    const a = e.target.closest?.('a[href*="/video/"]');
+    const id = a && bilibiliVideo(a.href)?.bvid;
+    if (id) research.event("bili:"+id, a.closest(".bili-video-card,.upload-video-card") ?? a,"clicked");
+  }
   const queue = [];           // bvids waiting to be read, the most recently seen last (read first)
   const shared = {};          // request-signing keys, kept between videos
   const waiting = new Map();  // bvid -> resolve, for the host's answer to a score request
@@ -155,6 +163,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   function onHost(m) {
     if (m?.type === "hello" || m?.type === "enabled") {
       enabled = m.enabled !== false; disabledTip = m.tip ?? null;
+      research.set(enabled && m.research);
       owner.ready(enabled);
       if (m.type === "hello") setGate(m.pause ?? null);
       if (enabled) { halted = false; for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } pump(); }
@@ -171,6 +180,14 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (m?.type === "gate-resumed") { setGate(null); return; }
     const bvid = typeof m?.key === "string" && m.key.startsWith("bili:") ? m.key.slice(5) : null;
     if (!bvid) return;
+    if (research.active && m.type==="result" && !m.partial && !m.cached) {
+      const badge = [...(videos.get(bvid)?.badges ?? [])].find(b => b.isConnected);
+      if (badge) {
+        const detail = badge.dataset.kind !== "cover";
+        const node = detail ? doc : badge.closest(".bili-video-card,.upload-video-card,.video-page-card-small") ?? badge.parentElement;
+        research.result(m.key,node,m.result.pct,detail ? "detail" : "unknown");
+      }
+    }
     const finish = () => { waiting.get(bvid)?.(m); waiting.delete(bvid); };
     if (m.type === "known") {
       if (m.result) showResult(bvid, m.result, m.used);
@@ -456,6 +473,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   const interval = setInterval(scan, 3000); // the address can change without the page changing (the next part of a video)
   // A tab in the background reads nothing: what was queued goes back, and is looked at again when the tab returns.
   const onVisibility = () => { if (!visible()) backToIdle(queue.splice(0)); else { scan(); pump(); } };
+  doc.addEventListener("click", clickVideo, true);
   doc.addEventListener("visibilitychange", onVisibility);
   owner.start();
   open();
@@ -465,6 +483,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     stop() {
       stopped = true; enabled = false; kept.clear();
       mutations.disconnect(); observer.disconnect(); clearInterval(interval); clearTimeout(scanTimer); clearTimeout(gateTimer);
+      doc.removeEventListener("click", clickVideo, true);
       doc.removeEventListener("visibilitychange", onVisibility);
       for (const [, done] of waiting) done({ type: "hold" });
       for (const [, done] of slots) done({});

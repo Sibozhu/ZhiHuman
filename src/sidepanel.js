@@ -1,3 +1,5 @@
+import { endpoint } from "./community.js";
+import { mountCommunity } from "./community_panel.js";
 import { mountActivity } from "./activity_panel.js";
 import { sourceOf } from "./activity.js";
 import { BILI_SITES, grantedSites, registerCovers } from "./bilibili_sites.js";
@@ -411,7 +413,7 @@ function onJobMessage(m) {
     if (!els.stop.disabled) setStatus(`正在检测第 ${Math.min(m.index + 2, job.chunks.length)}/${job.chunks.length} 块…`);
   } else if (m.type === "done") {
     if (scoring && !els.stop.disabled && job.results.filter(Boolean).length === job.chunks.length)
-      reportUsage(sourceOf(job.source), countTextChars(job.chunks.join("\n")));
+      reportUsage(sourceOf(job.source), countTextChars(job.chunks.join("\n")), job.summary?.pct, !job.auto);
     scoring = false; remember(job); renderSummary(true); finish("检测完成。");
   } else if (m.type === "cancelled") {
     scoring = false; renderSummary(true); finish("已停止,上面是已完成部分的结果。");
@@ -488,7 +490,7 @@ async function analyse({ paragraphs, sections = null, title, source, sourceLabel
     otherLatin = words.length >= 30 && words.filter((w) => EN_STOP.has(w)).length / words.length < 0.15;
   }
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
-  job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
+  job = { auto: !!auto, id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
     sourceLabel, locatable, tabId, key: source === "selection" ? null : key, lowHan: !SCORES_EN && (BILINGUAL ? hanShare(joined) : han / letters) < 0.5, otherLatin, notes,
     groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0, video };
   document.body.dataset.state = "running";
@@ -878,10 +880,13 @@ els.page.addEventListener("click", () => {
 });
 showInput();
 const normalWindow = ext.windows.getCurrent().then(w => w.incognito === false && !ext.extension?.inIncognitoContext).catch(() => false);
-function reportUsage(source, chars) {
-  normalWindow.then(ok => { if (ok) toEngine({ t: "activity", source, chars }); });
+function reportUsage(source, chars, pct, manual) {
+  normalWindow.then(ok => { if (ok) toEngine({ t: "activity", source, chars, pct, manual }); });
 }
-normalWindow.then(ok => { if (ok) mountActivity(() => reportUsage("clear")); });
+normalWindow.then(ok => { if (ok) {
+  mountActivity(() => reportUsage("clear"), !!endpoint);
+  mountCommunity();
+} });
 
 // The settings replace the main view; the switches in them keep working while hidden.
 function showSettings(on, at) { $("main").hidden = on; $("settings").hidden = !on; if (on) (at ? $(at) : document.documentElement).scrollIntoView(); else scrollTo(0, 0); }

@@ -85,6 +85,8 @@ Every channel except the macOS desktop app runs the model in the browser. The fi
 
 Select **今日检测** (Today) in the side panel to see a seven-day trend, a 13-week activity calendar, character totals and a breakdown by source. You can clear these local counters at any time. Private windows are excluded.
 
+In Chrome, sharing usage statistics is off by default. If enabled, the extension sends totals for new checks, manual checks, characters, active days and score distribution after at least five checks, at most once every 24 hours. A random installation ID limits requests. Turning sharing off clears this ID and unsent counts. Reports exclude post IDs, text, URLs and reading actions. [Privacy policy](https://zhihuman.web.app/privacy/)
+
 Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [Manual ZIP installation (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
 ### Tampermonkey

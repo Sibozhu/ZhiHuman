@@ -19,7 +19,7 @@ export function activity() {
   } catch { /* A missing record must never block detection. */ }
   return { total: 0, chars: 0, reuse: 0, days: {}, sources: {} };
 }
-export function record(source, chars, date = new Date()) {
+export function record(source, chars, date = new Date(), manual = false) {
   try {
     if (source === "clear") { localStorage.removeItem(ACTIVITY); return; }
     const data = activity();
@@ -27,6 +27,8 @@ export function record(source, chars, date = new Date()) {
     else {
       if (!Object.hasOwn(SOURCES, source) || !Number.isSafeInteger(chars) || chars <= 0) return;
       const today = day(date);
+      const kind = manual ? "manual" : "automatic";
+      data[kind] = (data[kind] ?? 0) + 1;
       data.total++;
       data.chars += chars;
       data.sources[source] = (data.sources[source] ?? 0) + 1;
