@@ -39,36 +39,77 @@ for (const gallery of document.querySelectorAll(".gallery")) {
   select(tabs[0]);
 }
 
-// Community totals. The section stays hidden until real numbers have arrived, and it never shows an error:
-// installing and the examples above do not depend on the statistics service being reachable.
+// The three totals on the first screen follow the collector while the page is being looked at: asked every ten
+// seconds at first, every thirty after five minutes, not at all in a background tab. A change counts up to the new
+// value. When the collector cannot be reached the page keeps what it has and says from when; installing and the
+// examples below do not depend on it.
 const pulse = document.querySelector("[data-pulse]");
 if (pulse) {
+  const status = pulse.querySelector("[data-status]");
   const method = document.getElementById("method");
-  const fill = (name, text) => { pulse.querySelector("[data-" + name + "]").textContent = text; };
-  let busy = false;
-  async function refreshTotal() {
+  function openMethod() { if (method) method.open = true; }
+  pulse.querySelector(".caption").addEventListener("click", openMethod);
+  if (location.hash === "#method") openMethod();
+
+  const plain = (n) => n.toLocaleString("zh-CN");
+  const fields = [
+    ["detections", pulse.querySelector("[data-count]"), plain],
+    ["chars", pulse.querySelector("[data-chars]"), (n) => n >= 100000000 ? (n / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : plain(n)],
+    ["activeDays", pulse.querySelector("[data-active]"), plain],
+  ];
+  const valid = (t) => !!t && fields.every(([key]) => Number.isSafeInteger(t[key]) && t[key] >= 0);
+  let built = null;
+  try { built = JSON.parse(pulse.dataset.snapshot || "null"); } catch { /* start from a dash */ }
+  if (!valid(built)) built = null;
+  let shown = built, live = false, frame = 0;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function show(next) {
+    const from = shown;
+    shown = next;
+    cancelAnimationFrame(frame);
+    const write = (at) => { for (const [key, node, format] of fields) node.textContent = format(at(key)); };
+    if (!from || calm || document.hidden || fields.every(([key]) => from[key] === next[key])) { write((key) => next[key]); return; }
+    const began = performance.now();
+    (function step(time) {
+      const t = Math.min(1, (time - began) / 900), eased = 1 - (1 - t) ** 3;
+      write((key) => Math.round(from[key] + (next[key] - from[key]) * eased));
+      if (t < 1) frame = requestAnimationFrame(step);
+    })(began);
+  }
+  function say(ok) {
+    status.classList.toggle("live", ok);
+    if (ok) status.textContent = "实时";
+    else if (live) status.textContent = "显示上次结果，稍后自动重试";
+    else if (built) status.textContent = "暂时连不上，显示 " + Number(built.at.slice(5, 7)) + " 月 " + Number(built.at.slice(8, 10)) + " 日的数字";
+    else status.textContent = "暂时无法读取，稍后自动重试";
+  }
+  const opened = Date.now();
+  let busy = false, timer = 0, failures = 0;
+  function plan() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    const base = failures ? Math.min(60000, 10000 * 2 ** failures) : Date.now() - opened < 300000 ? 10000 : 30000;
+    timer = setTimeout(refresh, base * (0.9 + Math.random() * 0.2));
+  }
+  async function refresh() {
     if (busy || document.hidden) return;
     busy = true;
     try {
       const response = await fetch(pulse.dataset.pulse, {
-        credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
-        redirect: pulse.dataset.pulse.startsWith("https://script.google.com/") ? "follow" : "error",
-        signal: AbortSignal.timeout(15000)
+        cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+        signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) throw Error();
-      const { detections, chars, activeDays } = await response.json();
-      if (![detections, chars, activeDays].every(x => Number.isSafeInteger(x) && x >= 0)) throw Error();
-      fill("count", detections.toLocaleString("zh-CN"));
-      fill("chars", chars >= 100000000 ? (chars / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : chars.toLocaleString("zh-CN"));
-      fill("active", activeDays.toLocaleString("zh-CN"));
-      if (pulse.hidden) {
-        pulse.hidden = false;
-        if (location.hash === "#method") { method.open = true; method.scrollIntoView(); }
-      }
-    } catch { /* Keep what is shown, or stay hidden. The next round tries again. */ }
-    finally { busy = false; }
+      const totals = await response.json();
+      if (!valid(totals)) throw Error();
+      show(totals);
+      live = true; failures = 0;
+      say(true);
+    } catch {
+      failures++;
+      say(false);
+    } finally { busy = false; plan(); }
   }
-  refreshTotal();
-  setInterval(refreshTotal, 60000);
-  document.addEventListener("visibilitychange", refreshTotal);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else refresh(); });
+  refresh();
 }

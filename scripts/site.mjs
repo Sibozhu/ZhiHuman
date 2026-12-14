@@ -14,6 +14,14 @@ import { CHANGELOG } from "../src/changelog.js";
 import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
+// The totals as they stand when the site is built: the first screen shows them at once and then follows the
+// collector. A visitor who cannot reach the collector keeps these, dated. Never invented: without an answer there
+// is no snapshot and the page starts from a dash.
+const snapshot = pulseUrl ? await fetch(pulseUrl, { signal: AbortSignal.timeout(20000), redirect: "follow" }).then((r) => r.json()).then((t) =>
+  ["detections", "chars", "activeDays"].every((k) => Number.isSafeInteger(t[k]) && t[k] >= 0)
+    ? { detections: t.detections, chars: t.chars, activeDays: t.activeDays, at: new Date().toISOString().slice(0, 10) } : null).catch(() => null) : null;
+if (pulseUrl) console.log(snapshot ? `totals at build: ${snapshot.detections} detections, ${snapshot.chars} characters, ${snapshot.activeDays} active days` : "totals at build: unavailable, the page will start empty");
+const chars = (n) => n >= 100000000 ? (n / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : n.toLocaleString("zh-CN");
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
@@ -160,15 +168,24 @@ function home() {
     description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
     progress: true, scripts: progressScript(),
     body: `
-<section class="ink-hero" aria-label="人乎">
+<section class="ink-hero" id="other-installs" aria-label="安装方式">
   <div class="wrap">
-    <strong>人乎 / 开源文本检测</strong>
+    <strong>人 乎　 /　 开 源 文 本 检 测</strong>
     <h1>字里行间，<wbr><span>读出 AI 的痕迹。</span></h1>
     <div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div>
       <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
       <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/latest`, "GitHub 最新版", "channel-version")}</p>
-  </div>
+${pulseUrl ? `    <section class="pulse" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""} aria-label="检测统计">
+      <div>全网已经完成的检测次数 <span data-status>${snapshot ? "正在更新" : "正在读取"}</span></div>
+      <span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span>
+      <div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div>
+      <a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a>
+    </section>
+` : ""}  </div>
 </section>
+${pulseUrl ? `<details class="wrap insights" id="method"><summary>这些数字怎样计算？</summary>
+<p>数字来自在扩展里选择了「分享」的用户，默认不分享，所以实际完成的检测比这里显示的多。每完成一次检测计一次，同一内容多次检测会重复计；长文先出的预览和最终结果合计一次，复用缓存不计。字数是参与检测的文本总字数。</p>
+<p>一个浏览器配置在一天内有检测，记为一个活跃设备日。同一个人可能用多个配置，设备日不能用来推算人数。每个浏览器每天汇总发送一次，离线时会晚到；数字入库后，本页在十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}
 <section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
     <div>
@@ -179,8 +196,7 @@ function home() {
     </div>
     ${platformGallery()}
   </div>
-  <nav class="channel-strip" id="other-installs" aria-label="所有安装方式">
-    <a href="install/chrome/"><strong>Chrome ${arrow}</strong><span>应用店或手动安装</span></a>
+  <nav class="channel-strip" aria-label="其他安装方式">
     <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
     <a href="install/tampermonkey/"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
     <a href="install/dsh/"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
@@ -188,14 +204,6 @@ function home() {
   </nav>
 </section>
 
-${pulseUrl ? `<section class="wrap pulse" data-pulse="${pulseUrl}" aria-label="自愿分享的检测统计" hidden>
-  <h2>大家已经检测了多少</h2>
-  <div class="pulse-row"><span><b data-count></b>次检测</span><span><b data-chars></b>检测字数</span><span><b data-active></b>活跃设备日</span></div>
-  <details id="method"><summary>这些数字怎么来的</summary>
-  <p>数字来自在扩展里选择了「分享」的用户，默认不分享。每完成一次检测计一次，同一内容多次检测会重复计；长文先出的预览和最终结果合计一次，复用缓存不计。字数是参与检测的文本总字数。</p>
-  <p>一个浏览器配置在一天内有检测，记为一个活跃设备日。同一个人可能用多个配置，设备日不能用来推算人数。客户端每天汇总一次，离线时会晚到。本页约每分钟读取一次已入库的累计值。<a href="privacy/#stats">隐私说明</a></p></details>
-</section>
-` : ""}
 <section class="wrap progress-section" id="progress">
   <div class="progress-heading">
     <h2>下一站，你来接手？</h2>
