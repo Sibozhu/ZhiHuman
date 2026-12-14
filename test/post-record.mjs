@@ -50,6 +50,9 @@ const bad = [
 ];
 for (const r of bad) assert.equal(validRecord(r, now), false, JSON.stringify(r));
 assert.equal(validRecord({ ...base, b: 1 }, now, 2), true);
+for (const act of ["folded", "expanded", "clicked"]) assert.equal(validRecord({ ...base, act }, now), true, act);
+for (const act of ["detail", "unknown", "", 1, null]) assert.equal(validRecord({ ...base, act }, now), false, String(act));
+assert.equal(acceptablePost({ ...base, act: "clicked" }), true);
 
 // 5. Builds.
 const builds = [{ v: "0.23.0", model: "laya-multilingual-v3", th: [0.5, 0.42, 0.9] }];

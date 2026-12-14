@@ -341,48 +341,45 @@ th { font: 600 12px/1.4 var(--mono); color: var(--ink-3); letter-spacing: .06em;
 }
 
 /* Ink Blue */
-.ink-hero {
-  position: relative; isolation: isolate; text-align: center;
-  padding: clamp(48px,6vw,94px) 0; border-bottom: 1px solid var(--rule);
-  background: linear-gradient(var(--paper) 40%, var(--paper-3));
-}
-.ink-hero::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: linear-gradient(90deg,var(--blue),transparent 33%,transparent 67%,var(--ink));
-  -webkit-mask: url("./ink.svg") center/100% 100% no-repeat; mask: url("./ink.svg") center/100% 100% no-repeat; opacity: 1;
-}
-.ink-hero strong { color: var(--blue); font: 600 12px/1.5 var(--mono); letter-spacing: .15em; }
-.ink-hero h1 { font: 700 clamp(36px,5.8vw,78px)/1.2 var(--serif); margin: 36px 0 18px; }
-.ink-hero h1 span { white-space: nowrap; }
-.ink-hero p { color: var(--ink-2); line-height: 1.85; }
-.ink-hero .home-actions { justify-content: center; margin-top: 22px; }
-.ink-hero .btn { min-height: 48px; padding: 0 21px; }
-.home-hero .product h2 { font-size: clamp(29px,3.5vw,46px); margin: 18px 0; letter-spacing: -.035em; }
-@media (max-width: 820px) {
-  .ink-hero h1 { font-size: clamp(29px,8vw,49px); margin-top: 20px; }
-  .ink-hero h1 span { display: block; }
-  .ink-hero::before { opacity: .42; }
-  .ink-hero .btn { padding: 0 12px; font-size: 13px; }
-  .ink-hero p { font-size: 14px; }
-}
+/* The first screen and what goes with it: the rules of the Ink Blue design (variant 2), as designed, plus the
+   prefixed mask for browsers that need it. */
+.scene{overflow:hidden;position:relative;isolation:isolate;padding:clamp(50px,6vw,96px) 0}
+.scene canvas,.art{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.scene h1{font:800 clamp(40px,5.2vw,76px)/1.13 var(--sans);letter-spacing:-.055em;margin:24px 0;color:inherit}
+.scene .desc{font-size:16px;line-height:1.85;margin-bottom:22px}
+.scene a{color:inherit}.scene .primary{border:none}.scene .home-actions .btn{padding:0 21px;min-height:48px;border-radius:9px}
+.scene .btn:not(.primary){border-color:currentColor}
+.eyebrow{font:600 12px/1.5 var(--mono);letter-spacing:.15em}
+.scene .number{display:block;font:600 clamp(48px,7.6vw,108px)/1.06 Arial,sans-serif;letter-spacing:-.063em;font-variant-numeric:tabular-nums;margin:8px 0}
+.caption{font-size:12px;opacity:.82}.scene .home-note,.scene .channel-version{color:inherit;background:none;border:0;opacity:.92}
+.scene .home-note{margin:12px 0}.scene .home-note a{text-decoration:underline;text-underline-offset:4px}
+.demo-tag{display:inline-block;border:1px solid currentColor;border-radius:4px;padding:1px 6px;font:11px/1.55 var(--sans);vertical-align:middle;letter-spacing:0;margin-left:6px}
+.details-text{font:15px/1.75 var(--sans);margin-top:24px}.insights{margin:30px auto 44px}.insights summary{cursor:pointer;color:var(--blue);font-weight:600}.insights p{font-size:14px;max-width:720px}
+.scene .columns{display:grid;grid-template-columns:1fr 1.15fr;gap:4vw;align-items:center}
+.home-hero .product{grid-template-columns:3fr 5fr}.product h2{font-weight:800;font-size:clamp(29px,3.5vw,46px);letter-spacing:-.035em}
+.aux{font:14px/1.7 var(--sans);display:flex;gap:24px;flex-wrap:wrap}.aux b{font:600 24px/1.2 Arial;display:block;letter-spacing:-.025em}
+.scene{background:linear-gradient(180deg,var(--paper) 8%,var(--paper-3));color:var(--ink);border-bottom:1px solid var(--rule)}
+.scene .primary{color:var(--on-blue);background:var(--blue)}
+.scene .primary:hover{background:var(--blue-2);box-shadow:none}
+.scene .number,.scene .eyebrow,.scene .aux b,.scene .home-note a{color:var(--blue)}
+.scene .aux b{color:var(--ink)}
+.scene .desc,.scene .aux,.scene .caption,.scene .home-note{color:var(--ink-2);opacity:1}
+.scene .demo-tag{color:var(--blue);border-color:var(--rule);background:var(--paper)}
+.v2 .scene{text-align:center;background:linear-gradient(var(--paper) 45%,var(--paper-3))}
+.v2 .scene h1{font:700 clamp(42px,5.8vw,78px)/1.2 var(--serif);margin:36px 0 18px}
+.v2 .scene .home-actions,.v2 .aux{justify-content:center}
+.v2 .metric{margin:35px auto 0;max-width:660px;padding:16px 0 14px;border-top:3px double var(--rule);border-bottom:1px solid var(--rule)}
+.v2 .number{font:normal clamp(50px,8vw,112px)/1 Georgia,serif;letter-spacing:-.035em}
+.v2 .aux{margin:20px auto 6px}
+.v2 .art{color:var(--blue);-webkit-mask-image:linear-gradient(90deg,#000 0%,transparent 34%,transparent 66%,#000 100%);mask-image:linear-gradient(90deg,#000 0%,transparent 34%,transparent 66%,#000 100%)}
+.v2 .art g+g{color:var(--ink)}
+@media(max-width:820px){.v2 .art{-webkit-mask-image:linear-gradient(to top,black,transparent 60%);mask-image:linear-gradient(to top,black,transparent 60%)}}
+@media(max-width:820px){.scene .columns,.home-hero .product{grid-template-columns:1fr}.scene .columns{gap:15px}.scene h1{margin:14px 0}.aux{gap:15px}.scene .home-actions .btn{padding:0 12px;font-size:13px}.v2 .art{opacity:.3}.scene .number{font-size:clamp(38px,13vw,76px)}.v2 .scene h1{font-size:clamp(29px,8vw,49px);text-wrap:balance}.v2 .scene h1 span{display:block}.v2 .art{opacity:.42;-webkit-mask-image:linear-gradient(90deg,black,transparent 22%,transparent 78%,black);mask-image:linear-gradient(90deg,black,transparent 22%,transparent 78%,black)}}
 
-.ink-hero .desc {color:var(--ink-2);line-height:1.85}
-.ink-hero h1 {letter-spacing:-.055em}
-.ink-hero .home-note {margin:12px 0}
-.ink-hero .home-note a {color:var(--blue);text-decoration:underline;text-underline-offset:4px;background:none;border:0}
-/* The three totals on the first screen. */
-.ink-hero .pulse {max-width:660px;margin:35px auto 0;padding:16px 0 14px;border-top:3px double var(--rule);border-bottom:1px solid var(--rule)}
-.pulse [data-status] {display:inline-block;color:var(--blue);border:1px solid var(--rule);border-radius:4px;background:var(--paper);padding:1px 6px;font:11px/1.55 var(--sans);vertical-align:middle;margin-left:6px}
-/* Following the collector: a dot that breathes. Still for anyone who asked for less motion. */
-.pulse [data-status].live::before {content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px;animation:pulse-live 2.4s ease-in-out infinite}
+/* The chip beside the headline says how fresh the number is. While it follows the collector it carries a dot that
+   breathes, still for anyone who asked for less motion. */
+.demo-tag.live::before {content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px;animation:pulse-live 2.4s ease-in-out infinite}
 @keyframes pulse-live {50%{opacity:.25}}
-@media(prefers-reduced-motion:reduce){.pulse [data-status].live::before{animation:none}}
-.pulse .number {display:block;color:var(--blue);font:normal clamp(50px,8vw,112px)/1 Georgia,serif;letter-spacing:-.035em;font-variant-numeric:tabular-nums;margin:8px 0}
-.pulse .aux {display:flex;justify-content:center;gap:24px;flex-wrap:wrap;color:var(--ink-2);font:14px/1.7 var(--sans);margin:20px auto 6px}
-.pulse .aux b {display:block;font:600 24px/1.2 Arial,sans-serif;letter-spacing:-.025em;color:var(--ink);font-variant-numeric:tabular-nums}
-.pulse .caption {font-size:12px;color:var(--ink-2)}
-.insights {scroll-margin-top:94px;margin:24px auto 0;text-align:center}
-.insights:not([open]) {display:none}
-.insights summary {cursor:pointer;color:var(--blue);font-weight:600}
-.insights p {max-width:700px;font-size:14px;text-align:left;margin:10px auto}
-@media(max-width:820px){.pulse .number{font-size:clamp(38px,12vw,76px)}.pulse .aux{gap:15px}.ink-hero .desc{font-size:14px}}
+@media(prefers-reduced-motion:reduce){.demo-tag.live::before{animation:none}}
+/* As wide as the design's label whatever it says, so the headline does not shift when the state changes. */
+.scene .demo-tag{min-width:58px;text-align:center}

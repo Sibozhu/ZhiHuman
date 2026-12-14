@@ -192,7 +192,7 @@ await test("the website builds with the allowlist and the privacy policy", async
     assert.ok(!home.includes("zhihuman-chrome.zip"));
     assert.ok(home.includes('id="platforms"'));
     assert.ok(home.includes('href="roadmap/"'));
-    assert.ok(home.includes('src="assets/progress.js"'));
+    assert.match(home, /src="assets\/progress\.js\?v=[0-9a-f]{8}"/);
     assert.deepEqual(readFileSync(join(out, "assets", "progress.js")), readFileSync(join(ROOT, "site", "progress.js")));
     const progress = JSON.parse(readFileSync(join(ROOT, "site", "roadmap.json"), "utf8"));
     for (const { image } of progress.platforms) {
@@ -209,7 +209,7 @@ await test("the website builds with the allowlist and the privacy policy", async
     for (const channel of ["chrome", "firefox", "tampermonkey", "dsh", "macos"]) {
       assert.ok(home.includes(`href="install/${channel}/"`));
       const guide = readFileSync(join(out, "install", channel, "index.html"), "utf8");
-      assert.ok(guide.includes('href="../../assets/site.css"'));
+      assert.match(guide, /href="\.\.\/\.\.\/assets\/site\.css\?v=[0-9a-f]{8}"/);
       assert.ok(guide.includes('href="../../#other-installs"'));
     }
     const chromeGuide = readFileSync(join(out, "install", "chrome", "index.html"), "utf8");
@@ -226,7 +226,7 @@ await test("the website builds with the allowlist and the privacy policy", async
     const list = readFileSync(join(out, "allowlist", "index.html"), "utf8");
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
     assert.match(list, /href="https:\/\/www\.zhihu\.com\/answer\/123456789"/);
-    assert.match(readFileSync(join(out, "404.html"), "utf8"), /href="\/ZhiHuman\/assets\/site\.css"/);
+    assert.match(readFileSync(join(out, "404.html"), "utf8"), /href="\/ZhiHuman\/assets\/site\.css\?v=[0-9a-f]{8}"/);
     const empty = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...process.env, ALLOWLIST_DIR: join(out, "none") } });
     assert.equal(empty.status, 0, empty.stderr);
     assert.match(readFileSync(join(out, "allowlist", "index.html"), "utf8"), /名单里还没有记录/);

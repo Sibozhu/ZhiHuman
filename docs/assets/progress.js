@@ -60,27 +60,32 @@ if (pulse) {
   const valid = (t) => !!t && fields.every(([key]) => Number.isSafeInteger(t[key]) && t[key] >= 0);
   let built = null;
   try { built = JSON.parse(pulse.dataset.snapshot || "null"); } catch { /* start from a dash */ }
-  if (!valid(built)) built = null;
+  if (!valid(built) || !/^\d{4}-\d{2}-\d{2}$/.test(built.at)) built = null;
   let shown = built, live = false, frame = 0;
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
   function show(next) {
     const from = shown;
     shown = next;
     cancelAnimationFrame(frame);
     const write = (at) => { for (const [key, node, format] of fields) node.textContent = format(at(key)); };
-    if (!from || calm || document.hidden || fields.every(([key]) => from[key] === next[key])) { write((key) => next[key]); return; }
+    if (!from || calm.matches || document.hidden || fields.every(([key]) => from[key] === next[key])) { write((key) => next[key]); return; }
     const began = performance.now();
     (function step(time) {
-      const t = Math.min(1, (time - began) / 900), eased = 1 - (1 - t) ** 3;
+      const t = Math.max(0, Math.min(1, (time - began) / 900)), eased = 1 - (1 - t) ** 3;
       write((key) => Math.round(from[key] + (next[key] - from[key]) * eased));
       if (t < 1) frame = requestAnimationFrame(step);
     })(began);
   }
   function say(ok) {
     status.classList.toggle("live", ok);
+    status.removeAttribute("title");
     if (ok) status.textContent = "实时";
     else if (live) status.textContent = "显示上次结果，稍后自动重试";
-    else if (built) status.textContent = "暂时连不上，显示 " + Number(built.at.slice(5, 7)) + " 月 " + Number(built.at.slice(8, 10)) + " 日的数字";
+    else if (built) {
+      // Short enough to stay on the label's line on a phone.
+      status.textContent = "显示 " + Number(built.at.slice(5, 7)) + " 月 " + Number(built.at.slice(8, 10)) + " 日的数字";
+      status.title = "暂时连不上统计服务，稍后自动重试";
+    }
     else status.textContent = "暂时无法读取，稍后自动重试";
   }
   const opened = Date.now();

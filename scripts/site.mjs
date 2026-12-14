@@ -6,6 +6,7 @@ import {googleEndpoint} from "./pulse-endpoint.mjs";
 // Static HTML with relative links, so it works at sibozhu.github.io/ZhiHuman/ and on a custom domain.
 // It also publishes allowlist.json, which the extension downloads at most once a day.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildIndex, loadEntries, validateAll } from "./allowlist.mjs";
@@ -16,10 +17,10 @@ import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
 // The totals as they stand when the site is built: the first screen shows them at once and then follows the
 // collector. A visitor who cannot reach the collector keeps these, dated. Never invented: without an answer there
-// is no snapshot and the page starts from a dash.
-const snapshot = pulseUrl ? await fetch(pulseUrl, { signal: AbortSignal.timeout(20000), redirect: "follow" }).then((r) => r.json()).then((t) =>
+// is no snapshot and the page starts from a dash. The date is the reader's: China Standard Time.
+const snapshot = pulseUrl ? await fetch(pulseUrl, { signal: AbortSignal.timeout(20000), redirect: "follow" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((t) =>
   ["detections", "chars", "activeDays"].every((k) => Number.isSafeInteger(t[k]) && t[k] >= 0)
-    ? { detections: t.detections, chars: t.chars, activeDays: t.activeDays, at: new Date().toISOString().slice(0, 10) } : null).catch(() => null) : null;
+    ? { detections: t.detections, chars: t.chars, activeDays: t.activeDays, at: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) } : null).catch(() => null) : null;
 if (pulseUrl) console.log(snapshot ? `totals at build: ${snapshot.detections} detections, ${snapshot.chars} characters, ${snapshot.activeDays} active days` : "totals at build: unavailable, the page will start empty");
 const chars = (n) => n >= 100000000 ? (n / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : n.toLocaleString("zh-CN");
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -27,6 +28,17 @@ const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const GH = `https://github.com/${REPO}`;
 const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+// The newest version that has been published: the first release in the roadmap's updates. package.json runs ahead
+// of it between releases, and a link to a tag that does not exist yet is a 404.
+const RELEASED = roadmap.updates.find((u) => u.kind === "release")?.ref;
+if (!/^v\d+\.\d+\.\d+$/.test(RELEASED ?? "")) throw Error("site/roadmap.json: the first release in updates needs a ref like v0.21.0");
+// The line drawing behind the first screen, inline as in the design so that its two halves take their own colours.
+const INK = readFileSync(join(ROOT, "site/ink.svg"), "utf8").trim().replace(/^<svg[^>]*>/, '<svg class="art" viewBox="0 0 1440 760" preserveAspectRatio="none" fill="none" aria-hidden="true">');
+if (!INK.startsWith('<svg class="art"')) throw Error("site/ink.svg must start with its <svg> tag");
+// A page and its stylesheet or script are cached for an hour each. The address carries the file's hash, so a page
+// never meets the other release's file.
+const stamp = (file) => createHash("sha1").update(readFileSync(join(ROOT, "site", file))).digest("hex").slice(0, 8);
+const CSS_V = stamp("site.css"), JS_V = stamp("progress.js");
 // The newest published extension release, whatever version main has reached. Desktop releases are published with
 // --latest=false, so "latest" is always an extension release.
 const ZIP = `${GH}/releases/latest/download/zhihuman-chrome.zip`;
@@ -52,7 +64,7 @@ const arrow = '<span class="arrow" aria-hidden="true">→</span>';
 
 const NAV = [["", "首页"], ["#other-installs", "安装"], ["#platforms", "已适配平台"], ["roadmap/", "路线图"], ["allowlist/", "白名单"], ["submit/", "申请加入白名单"]];
 function page({ path, title, description, body, scripts = "", progress = false, up = "../".repeat(path.split("/").filter(Boolean).length) || "./" }) {
-  const nav = (path ? NAV : [["#other-installs", "安装"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", "白名单"]]).map(([p, label]) => `<a href="${up}${p}"${p === path ? ' aria-current="page"' : ""}>${label}</a>`).join("");
+  const nav = (path ? NAV : [["#other-installs", "安装"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", "白名单"]]).map(([p, label]) => `<a href="${!path && p.startsWith("#") ? "" : up}${p}"${p === path ? ' aria-current="page"' : ""}>${label}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -70,9 +82,9 @@ ${path === "404" ? '<meta name="robots" content="noindex">' : `<link rel="canoni
 <meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="${up}assets/site.css">
+<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">
 </head>
-<body${progress ? ' class="progress-pages"' : ""}>
+<body${progress ? ` class="progress-pages${path === "" ? " v2" : ""}"` : ""}>
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
@@ -99,7 +111,7 @@ function chromeStoreButton() {
   return ext(CHROME_STORE, `从 Chrome 商店安装 ${arrow}`, "btn primary");
 }
 
-const progressScript = (base = "") => `<script src="${base}assets/progress.js" defer></script>`;
+const progressScript = (base = "") => `<script src="${base}assets/progress.js?v=${JS_V}" defer></script>`;
 
 function platformGallery() {
   const tabs = roadmap.platforms.map(({ zh }, i) =>
@@ -168,30 +180,13 @@ function home() {
     description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
     progress: true, scripts: progressScript(),
     body: `
-<section class="ink-hero" id="other-installs" aria-label="安装方式">
-  <div class="wrap">
-    <strong>人 乎　 /　 开 源 文 本 检 测</strong>
-    <h1>字里行间，<wbr><span>读出 AI 的痕迹。</span></h1>
-    <div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div>
-      <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/latest`, "GitHub 最新版", "channel-version")}</p>
-${pulseUrl ? `    <section class="pulse" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""} aria-label="检测统计">
-      <div>全网已经完成的检测次数 <span data-status>${snapshot ? "正在更新" : "正在读取"}</span></div>
-      <span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span>
-      <div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div>
-      <a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a>
-    </section>
-` : ""}  </div>
-</section>
-${pulseUrl ? `<details class="wrap insights" id="method"><summary>这些数字怎样计算？</summary>
-<p>数字来自在扩展里选择了「分享」的用户，默认不分享，所以实际完成的检测比这里显示的多。每完成一次检测计一次，同一内容多次检测会重复计；长文先出的预览和最终结果合计一次，复用缓存不计。字数是参与检测的文本总字数。</p>
-<p>一个浏览器配置在一天内有检测，记为一个活跃设备日。同一个人可能用多个配置，设备日不能用来推算人数。每个浏览器每天汇总发送一次，离线时会晚到；数字入库后，本页在十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}
-<section class="wrap home-hero" aria-label="平台示例">
+<section class="scene" id="other-installs" aria-label="安装方式">${INK}<div class="wrap"><span class="eyebrow">人 乎　 /　 开 源 文 本 检 测</span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div><div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
     <div>
-      <strong>${roadmap.platforms.map(({ zh }) => esc(zh.name)).join("　 /　 ")}</strong>
+      <strong>知乎　/　B 站　/　豆瓣</strong>
       <h2>分数就在内容旁边。</h2>
-      <p>每条回答、每段视频字幕、每篇长评单独检测。切换平台查看效果。</p>
+      <p>从一条回答、一段字幕，到一篇长评。每条内容单独检测，点击示例切换平台。</p>
       <p class="home-note">首次下载约 653 MB 模型 · 200 字起 · 本机推理</p>
     </div>
     ${platformGallery()}
@@ -236,7 +231,8 @@ ${pulseUrl ? `<details class="wrap insights" id="method"><summary>这些数字�
 <dialog class="shot-dialog" aria-label="扩展演示截图">
   <form method="dialog"><button>关闭</button></form>
   <img alt="">
-</dialog>`,
+</dialog>${pulseUrl ? `
+<details id="method" class="wrap insights"><summary>社区数字怎样计算？</summary><p>仅计入分享了统计的浏览器里的有效检测，实际完成的检测比这里多。长文预览与最终结果合计一次，缓存复用不计。活跃设备日按浏览器配置统计，同一配置一天有检测计一日，不能用来推算人数。统计按收件日汇总，可能包含离线补发。数字入库后，本页十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}`,
   });
 }
 
@@ -784,6 +780,8 @@ export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "roadmap", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
+  // Nothing refers to this file any more (the drawing is inline). It stays for one release: a stylesheet cached from
+  // the previous one still asks for it.
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "roadmap/index.html"), roadmapPage());
