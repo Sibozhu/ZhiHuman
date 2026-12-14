@@ -72,6 +72,13 @@ try {
     if (shots) await panel.screenshot({ path: join(shots, "panel-settings.png"), fullPage: true });
     await panel.click("#share-counts");
     assert.deepEqual([await store(panel, "share-cloud-v4"), await store(panel, "outbox-cloud-v4")], ["0", null]);
+    // Keyboard: the settings open with focus on the back button, and Escape leaves them.
+    // An off switch is visible on its own: 3.4:1 against the page (the colour settles after a short transition).
+    await panel.waitForFunction(() => getComputedStyle(document.querySelector("#share-counts")).backgroundColor === "rgb(134, 140, 149)", { timeout: 3000 });
+    await panel.keyboard.press("Escape");
+    assert.deepEqual([await visible(panel, "#settings"), await visible(panel, "#main"), await panel.evaluate(() => document.activeElement.id)], [false, true, "btn-settings"]);
+    await panel.click("#btn-settings");
+    assert.equal(await panel.evaluate(() => document.activeElement.id), "btn-back");
     await panel.reload();
     await panel.waitForFunction(() => document.querySelector("#btn-page"));
     assert.equal(await visible(panel, "#share-ask"), false, "a no is remembered");

@@ -1,12 +1,12 @@
 :root {
   color-scheme: light dark;
-  --bg: #ffffff; --fg: #1c1e21; --muted: #666c75; --line: #dfe2e6; --card: #f6f7f8;
+  --bg: #ffffff; --fg: #1c1e21; --muted: #666c75; --line: #dfe2e6; --card: #f6f7f8; --tog-off: #868c95;
   --accent: #1f5fbf; --accent-fg: #ffffff;
   --weak: #a15c00; --weak-bg: #fff3d6; --strong: #b3261e; --strong-bg: #fde4e1; --ok: #2f6f3e;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1b1c1f; --fg: #e6e7ea; --muted: #9aa0a8; --line: #33363b; --card: #24262a;
+    --bg: #1b1c1f; --fg: #e6e7ea; --muted: #9aa0a8; --line: #33363b; --card: #24262a; --tog-off: #72777f;
     --accent: #7fb0ff; --accent-fg: #0d1b30;
     --weak: #f0b95a; --weak-bg: #3a2e12; --strong: #ff9a90; --strong-bg: #42201d; --ok: #7fcf93;
   }
@@ -109,7 +109,8 @@ button.link { padding: 0; border: 0; background: transparent; color: var(--muted
 .sw { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; cursor: pointer; }
 .sw > span { min-width: 0; }
 .sw small:not([hidden]) { display: block; color: var(--muted); font-size: 12px; }
-input.tog { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 99px; background: var(--line); cursor: pointer; transition: background .15s; }
+/* The off track has to be visible against the page on its own (3:1), not only next to an on switch. */
+input.tog { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 99px; background: var(--tog-off); cursor: pointer; transition: background .15s; }
 input.tog::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); transition: transform .15s; }
 input.tog:checked { background: var(--accent); }
 input.tog:checked::after { transform: translateX(14px); background: var(--accent-fg); }
