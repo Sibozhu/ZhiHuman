@@ -53,6 +53,9 @@ export function mountActivity(clear, sharingAvailable = false) {
       row.append(label, track, fmt(n));
       return row;
     }));
+    const {manual = 0, automatic = 0} = data;
+    text("foot-mode", "主动检测 " + fmt(manual) + " 次 · 自动检测 " + fmt(automatic) + " 次" +
+      (manual + automatic < data.total ? "（旧记录未分类）" : ""));
     text("foot-reuse", "缓存复用 " + fmt(data.reuse) + " 次");
     const articles = Math.floor(data.chars / 2000);
     text("foot-insight", articles ? "检测过的文字加起来，相当于约 " + fmt(articles) + " 篇两千字的文章。" : "完成检测后，这里会自动更新。");

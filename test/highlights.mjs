@@ -76,13 +76,13 @@ try {
   await panel.click("#activity");
   assert.equal(await panel.$$eval("#calendar span", cells => cells.length), 91);
   assert.equal(await panel.$$eval("#week span", cells => cells.length), 7);
-  await panel.evaluate(() => localStorage.setItem("outbox-v2", "pending"));
+  await panel.evaluate(() => localStorage.setItem("outbox-v3", "pending"));
   panel.once("dialog", d => d.dismiss());
   await panel.click("#foot-clear");
   assert.ok(await panel.evaluate(() => !!localStorage.getItem("activity-v1")));
   panel.once("dialog", d => d.accept());
   await panel.click("#foot-clear");
-  await panel.waitForFunction(() => !localStorage.getItem("activity-v1") && !localStorage.getItem("outbox-v2")
+  await panel.waitForFunction(() => !localStorage.getItem("activity-v1") && !localStorage.getItem("outbox-v3")
     && document.querySelector("#foot-count").textContent === "0", { timeout: 5000 });
   await panel.click("#foot-back");
   const job = await panel.evaluate(() => window.__zhAiDetect.job.id);

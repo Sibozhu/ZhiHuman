@@ -47,6 +47,7 @@ try {
       window.host = { say, enabled: true };
       const port = { onMessage: { addListener: (f) => listeners.push(f) }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage(m) {
+          if(m.type==="research") (window.details??=[]).push(m.sample);
           window.log.push({ t: m.type, key: m.key ?? m.keys?.[0], textType: m.textType, chars: m.paragraphs?.join("").length });
           if (gate.message(hostEnd, m)) return;
           if (m.type === "score" && !window.host.enabled) { say({ type: "hold", key: m.key }); return; }
@@ -54,7 +55,7 @@ try {
           if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => { window.log.push({ t: "result", key: m.key, at: performance.now() }); say({ type: "result", key: m.key, ...(limits.REST_MS ? { partial: true, result: { pct: 10, level: "clear", sents: 1, flagged: 0 } } : { result: { pct: 42, level: "some", sents: 3, flagged: 1 } }) });
             if (limits.REST_MS > 0) setTimeout(() => say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }), limits.REST_MS); }, limits.SCORE_MS ?? 30); }
         } };
-      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
+      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, research:!!limits.REST_MS, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
     }, plan, limits, known);
     return p;
   }
@@ -300,6 +301,7 @@ try {
       await settle(q, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
       assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level])), Array(3).fill(["42% AI", "some"]));
       assert.equal(await q.evaluate(() => window.log.filter((x) => x.t === "read").length), 3);
+      assert.deepEqual(await q.evaluate(()=>window.details.map(x=>x.score)),[42,42,42]);
       ok("a partial result shows on the cover at once, marked as not final, and the whole result replaces it");
       await q.close();
       // The rest never comes: the host says so, or the connection goes. The first result stands, no longer marked as waiting.

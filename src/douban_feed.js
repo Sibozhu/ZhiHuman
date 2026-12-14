@@ -1,4 +1,5 @@
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { observations, doubanId } from "./sample.js";
 import { extraCards, communityCards } from "./douban_cards.js";
 import { restricted, guestView, publicText, publicUrl, route, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
 import { linesFromBlocks } from "./page_text.js";
@@ -80,6 +81,12 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   const finishing = new Map();
   let port = null, connecting = false, stopped = false, serial = 0, frame = 0, retry = 0, pauseTimer = 0, needsScan = false;
   let reason = "starting", enabled = false, pausedUntil = 0, reads = 0, readErrors = 0, reading = null, scoring = null;
+  const research = observations(m => port?.postMessage(m));
+  function clickReview(e) {
+    if (!research.active || !e.isTrusted) return;
+    const a=e.target.closest?.('a[href*="/review/"]');
+    if (a && !a.closest(".unfold,.expand,.short-content")) research.event(doubanId(a.href),a.closest(".review-item") ?? a,"clicked");
+  }
   const pageKind = route(doc.URL);
   const community = ["group", "stream", "doulist", "event", "topic", "diary"].includes(pageKind);
   const readLimit = community ? 12 : MAX_READS;
@@ -214,6 +221,13 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     row.request = pending && !row.deferred ? (fetched?.fallback ? url : expandUrl ?? url) : null;
     const input = local ? formatInput(local, "full") : fetched?.input ?? (row.request ? null : formatInput(preview, scope));
     setInput(row, url, input);
+    if (research.active && url && card.matches(".review-item")) {
+      const full = card.querySelector(".full-content");
+      const expanded = !!full && doubanVisible(full) && !full.hidden;
+      if (expanded && row.collapsedUrl === url) research.event(doubanId(url),card,"expanded");
+      row.collapsedUrl = expanded ? null : url;
+    }
+    else row.collapsedUrl = null;
     row.prefetched = !local && Boolean(fetched?.input);
     row.readTiming = !local ? fetched?.timing : null;
   }
@@ -438,6 +452,9 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     finishing.delete(key);
     if (rows.get(row.card) === row && row.key === key) {
       if (message.type === "result") {
+        if (research.active && !message.partial && !message.cached)
+          research.result(doubanId(row.url), row.card, message.result.pct,
+            row.detail ? "detail" : row.collapsedUrl ? "collapsed" : "unknown");
         row.outcome = { result: message.result, partial: message.partial === true };
         if (message.partial && enabled && inView()) finishing.set(key, row);
       } else if (message.type === "partial-final" && row.outcome?.partial) row.outcome.incomplete = true;
@@ -453,6 +470,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   function onMessage(connection, message) {
     if (message.type === "hello" || message.type === "enabled") {
       enabled = message.enabled;
+      research.set(enabled && message.research);
       owner.ready(!!enabled);
       reason = message.reason;
       if (message.type === "hello") setPause(message.pause?.until);
@@ -501,6 +519,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       rows.clear();
     }
   });
+  doc.addEventListener("click", clickReview, true);
   doc.addEventListener("visibilitychange", onVisibility);
   win.addEventListener("scroll", updateViewport, { passive: true });
   win.addEventListener("resize", updateViewport);
@@ -508,6 +527,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   void reconnect();
   return { reconnect, stop() {
     stopped = true; observer.disconnect(); win.cancelAnimationFrame(frame); clearTimeout(retry); clearTimeout(pauseTimer);
+    doc.removeEventListener("click", clickReview, true);
     doc.removeEventListener("visibilitychange", onVisibility);
     win.removeEventListener("scroll", updateViewport); win.removeEventListener("resize", updateViewport);
     reading?.controller?.abort();

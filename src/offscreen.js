@@ -1,5 +1,5 @@
 import { record as recordLocal, SOURCES } from "./activity.js";
-import { SHARE, sharing, endpoint, outbox } from "./community.js";
+import { QUEUE, SHARE, SAMPLE, detailed, sharing, endpoint, outbox } from "./community.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
@@ -18,19 +18,42 @@ import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
 
 const outgoing = outbox(endpoint);
-function record(source, chars, pct) {
+function record(source, chars, pct, manual = false) {
   try {
     if (source === "clear") outgoing.clear();
-    recordLocal(source, chars);
-    if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct);
+    recordLocal(source, chars, new Date(), manual);
+    if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual);
+    if (endpoint) schedulePulse();
   } catch { /* Statistics must not interrupt inference. */ }
 }
+let scheduled;
+function schedulePulse() {
+  const q = JSON.parse(localStorage.getItem(QUEUE));
+  const when = sharing() && (q?.batch || q?.pending?.detections >= 5) ? q.next : null;
+  if (when === scheduled) return;
+  scheduled = when;
+  ext.runtime.sendMessage({type:"pulse-schedule",when}).then(ok=>{
+    if (!ok && scheduled===when) scheduled=undefined;
+  }).catch(()=>{scheduled=undefined;});
+}
 if (endpoint) {
-  const flush = () => outgoing.flush().catch(() => {});
-  flush();
+  const flush = () => outgoing.flush().finally(schedulePulse).catch(() => {});
+  ext.runtime.onMessage.addListener((m,sender)=>{
+    if(m?.type==="pulse-due" && !sender.tab) {
+      scheduled=undefined;
+      flush();
+    }
+  });
+  // Let an initial clear command arrive before checking for overdue batches.
+  setTimeout(flush, 1500);
   setInterval(flush, 15 * 60000);
   window.addEventListener("storage", e => {
+    if (!e.key || e.key===SHARE || e.key===SAMPLE) {
+      if (!detailed()) outgoing.revoke();
+      syncFeeds();
+    }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
+    if (!e.key || [SHARE,SAMPLE,QUEUE].includes(e.key)) schedulePulse();
   });
 }
 const MODEL = __MODEL__, REMOTE = MODEL.remote === true;
@@ -150,6 +173,7 @@ function timed(site, rec) {
   broadcast({ t: "speed", entry });
 }
 const feed = initFeed({
+  research: () => !!endpoint && detailed(), observe: outgoing.observe,
   staged: true, restDelayMs: 40,
   tabsUrl: ["https://www.zhihu.com/*", "https://zhuanlan.zhihu.com/p/*"],
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
@@ -175,6 +199,7 @@ const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 const biliFeed = initFeed({
+  research: () => !!endpoint && detailed(), observe: outgoing.observe,
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
   onUsage: (chars, pct) => record(chars ? "bili" : "reuse", chars, pct),
   gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
@@ -199,6 +224,7 @@ const DOUBAN_PREVIEW_CHARS = 6000;
 const doubanReason = () => !flag("douban-feed", true) ? "off" : !modelOk ? "model" : !bgOn() && !panels.size ? "panel" : null;
 const encoder = new TextEncoder();
 const doubanFeed = initFeed({
+  research: () => !!endpoint && detailed(), observe: outgoing.observe,
   name: "douban-feed", jobPrefix: "douban:", tabsUrl: DOUBAN_MATCHES,
   onTiming: (rec) => timed("douban", rec),
   onUsage: (chars, pct) => record(chars ? "douban" : "reuse", chars, pct),
@@ -231,7 +257,7 @@ ext.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((m) => {
     touch();
     if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats], speed, doubanReads });
-    else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct);
+    else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct, m.manual === true);
     else if (m.t === "speed-clear") {
       speed = []; doubanReads.total = 0; doubanReads.refused = 0;
       try { localStorage.removeItem(SPEED); } catch { /* storage unavailable */ }

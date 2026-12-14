@@ -28,6 +28,31 @@ async function ensureHost() {
   await creating;
 }
 
+// Keep one deadline, not a periodic wake-up for every idle installation.
+if ((__PULSE_TEST__ || __PULSE_URL__) && ext.alarms && ext.offscreen) {
+  const name = "pulse-due";
+  async function wake() {
+    await ensureHost();
+    // A newly created host also checks due batches on startup.
+    await ext.runtime.sendMessage({type:name}).catch(()=>{});
+  }
+  ext.alarms.onAlarm.addListener(alarm => {
+    if (alarm.name === name) wake().catch(()=>{});
+  });
+  ext.runtime.onStartup.addListener(()=>wake().catch(()=>{}));
+  ext.runtime.onInstalled.addListener(info=>{
+    if(info.reason==="update") wake().catch(()=>{});
+  });
+  ext.runtime.onMessage.addListener((m,sender,respond)=>{
+    if (m?.type!=="pulse-schedule" || sender.url!==ext.runtime.getURL("offscreen.html")) return;
+    const pending = Number.isFinite(m.when)
+      ? ext.alarms.create(name,{when:Math.max(Date.now()+30000,m.when)})
+      : ext.alarms.clear(name);
+    pending.then(()=>respond(true),()=>respond(false));
+    return true;
+  });
+}
+
 ext.runtime.onMessage.addListener((m, sender, respond) => {
   if (m?.type === "wake") {
     ensureHost().then(() => respond(true), (e) => { console.warn("model host failed to start", e); respond(false); });

@@ -38,3 +38,24 @@ for (const gallery of document.querySelectorAll(".gallery")) {
   gallery.querySelector(".example-tabs").hidden = false;
   select(tabs[0]);
 }
+
+const pulse = document.querySelector("[data-pulse]");
+if (pulse) {
+  fetch(pulse.dataset.pulse, {
+    credentials: "omit", referrerPolicy: "no-referrer", redirect: pulse.dataset.pulse.startsWith("https://script.google.com/") ? "follow" : "error",
+    signal: AbortSignal.timeout(15000)
+  }).then(async response => {
+    if (response.status !== 200) return;
+    const { until, detections, chars, activeDays } = await response.json();
+    const age = Date.now() - Date.parse(until + "T00:00:00Z");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || !(age >= 0 && age < 7 * 86400000) ||
+        ![detections, chars, activeDays].every(n => Number.isSafeInteger(n) && n > 0) ||
+        detections < 100 || chars < detections || activeDays > detections) return;
+    const format = n => n.toLocaleString("zh-CN");
+    pulse.querySelector("[data-count]").textContent = format(detections);
+    pulse.querySelector("[data-chars]").textContent = format(chars);
+    pulse.querySelector("[data-active]").textContent = format(activeDays);
+    pulse.querySelector("time").textContent = until + " 00:00";
+    pulse.hidden = false;
+  }).catch(() => {}); // Installation and examples must work independently of this service.
+}

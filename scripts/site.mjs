@@ -1,3 +1,5 @@
+import {accessPage} from "../stats/google/page.mjs";
+import {googleEndpoint} from "./pulse-endpoint.mjs";
 // Build the project website for GitHub Pages, including guides and the reviewed allowlist.
 //
 //   node scripts/site.mjs [outdir]     (default _site)
@@ -12,6 +14,9 @@ import { CONTENT_TYPES, REASON_LABEL, TYPE_LABEL } from "../src/allowlist.js";
 import { CHANGELOG } from "../src/changelog.js";
 import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
+const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
+const adminUrl = googleEndpoint(process.env.PULSE_ADMIN);
+if(adminUrl && adminUrl===pulseUrl) throw Error("Separate deployments required");
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
@@ -172,7 +177,13 @@ function home() {
     <p>在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</p>
       <div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
       <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/v${version}`, `GitHub v${esc(version)}`, "channel-version")}</p>
-  </div>
+${pulseUrl ? `    <section class="pulse" data-pulse="${pulseUrl}" hidden>
+      <strong>社区累计分享的检测次数${process.env.PULSE_TEST === "1" ? " · 本机试运行" : ""}</strong>
+      <b data-count></b>
+      <div><span data-chars></span> 字　·　<span data-active></span> 个活跃设备日</div>
+      <small>截至 <time></time> UTC · 每台设备的每个浏览器配置每天最多计一个活跃日</small>
+    </section>
+` : ""}  </div>
 </section>
 <section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
@@ -798,6 +809,10 @@ export function buildSite(out) {
     for (const path of ["detector", "downloads"]) {
       if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
     }
+  }
+  if (adminUrl) {
+    mkdirSync(join(out,"admin"),{recursive:true});
+    writeFileSync(join(out,"admin/index.html"),accessPage(adminUrl,process.env.PULSE_SALT));
   }
   return index;
 }

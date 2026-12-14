@@ -1,3 +1,4 @@
+import { observations } from "./sample.js";
 import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs elsewhere (the extension's background page, or the hosted detector frame) and is reached
@@ -207,6 +208,7 @@ function report() {
 }
 function reportSoon() { if (reportTimer == null) reportTimer = setTimeout(report, 400); }
 
+const research = observations(m => port?.postMessage(m));
 function connect(openPort) {
   if (port) return;
   let p;
@@ -217,6 +219,7 @@ function connect(openPort) {
     if (port !== p) return;
     if (m.type === "hello" || m.type === "enabled") {
       enabled = m.enabled !== false; idleTip = m.tip ?? null; reason = m.reason ?? null;
+      research.set(enabled && m.research);
       owner.ready(enabled);
       setHighlightsVisible(m.highlights !== false);
       if (enabled) pump(); else idleAll();
@@ -251,6 +254,10 @@ function connect(openPort) {
         setState(m.key, { ...st, state: "running", partial: m.result, sentAt: Date.now() });
       } else if (st) {
         setState(m.key, { ...st, partial: null, state: "done", level: m.result.level, result: m.result });
+        if (research.active && !m.cached) {
+          const node = [...(cards.get(m.key) ?? [])].find(c => c.isConnected);
+          if (node) research.result(m.key, node, m.result.pct, isExpanded(node) ? "unknown" : "collapsed");
+        }
         // Expansion may have happened while an excerpt was still in flight.
         const opened = st.scope === "excerpt" && [...(cards.get(m.key) ?? [])].find(card => card.isConnected && isExpanded(card));
         if (opened) {
@@ -374,6 +381,7 @@ function adopt(card) {
   if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
   // Collapsed last time and expanded now: the reader opened it.
   const expanded = isExpanded(card), opened = wasCollapsed.get(key) === true && expanded;
+  if (opened) research.event(key, card, "expanded");
   wasCollapsed.set(key, !expanded);
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.
@@ -614,6 +622,7 @@ export function startZhihuFeed(openPort, options = {}) {
     document.removeEventListener("scroll", resume);
     document.removeEventListener("click", badgeEvent, true);
     document.removeEventListener("keydown", badgeEvent, true);
+    research.set(false);
     openPortFn = null; enabled = false;
     const old = port; port = null; old?.disconnect();
     owner.stop();
