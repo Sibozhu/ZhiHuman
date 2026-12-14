@@ -1,6 +1,7 @@
 // Test per-answer messaging and badge layout in Chrome without downloading a model.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { buildSync } from "esbuild";
 import puppeteer from "puppeteer";
 import { questionRoute } from "../src/zhihu_cards.js";
 import { answerHtml, answerParagraphs, answers, questionHtml, questionUrl } from "./question-fixture.mjs";
@@ -241,4 +242,125 @@ try {
   await column.evaluate(() => window.message({ type: "column-stop" }));
   assert.equal((await column.$$(".zhai-badge")).length, 0);
   console.log("Titleless cards, exact long IDs and Zhihu column preview, replacement and teardown passed.");
+
+  // ---- The card script against the real model host (src/feed.js), with a stand-in for the worker ----
+  // What is counted is what the worker is asked to score, and what the badges say at each step.
+  const hostCode = buildSync({ entryPoints: ["src/feed.js"], bundle: true, write: false, format: "iife", globalName: "ZhHost" }).outputFiles[0].text;
+  const line = "社区图书馆在入口设置了一张简洁明了的楼层图，突出服务台、热门书区和无障碍通道，周末还安排志愿者轮值，为首次来馆的读者提供引导。";
+  const long = (id) => ({ id, name: `读者 ${id}`, initials: "读", text: Array.from({ length: 18 }, (_, i) => `回答${id}的第${i + 1}段。${line}${line}`).join("\n") }); // three chunks
+  async function hosted(ids) {
+    const p = await browser.newPage();
+    await p.setViewport({ width: 1040, height: 2400 });
+    await p.setRequestInterception(true);
+    p.on("request", (r) => r.url() === questionUrl ? r.respond({ status: 200, contentType: "text/html; charset=utf-8", body: questionHtml(ids.map(long)) }) : r.abort());
+    p.on("pageerror", (e) => { throw e; });
+    await p.goto(questionUrl);
+    await p.addScriptTag({ content: hostCode });
+    await p.evaluate(() => {
+      // A port and its other end, delivering as the browser does: later, and a copy.
+      const link = () => {
+        const ends = [0, 1].map(() => ({ heard: [], gone: [], open: true }));
+        return [0, 1].map((i) => ({ name: "zhihu-feed", sender: { tab: { id: 1, incognito: false } },
+          onMessage: { addListener: (fn) => ends[i].heard.push(fn) }, onDisconnect: { addListener: (fn) => ends[i].gone.push(fn) },
+          postMessage(m) { if (!ends[i].open) throw new Error("port closed"); const copy = structuredClone(m); setTimeout(() => { if (ends[1 - i].open) for (const fn of ends[1 - i].heard) fn(copy); }, 0); },
+          disconnect() { if (!ends[i].open) return; ends[0].open = ends[1].open = false; setTimeout(() => { for (const fn of ends[1 - i].gone) fn(); }, 0); } }));
+      };
+      const host = window.host = { posted: [], scores: [], ports: [], opened: 0, on: true, feed: null,
+        start() {
+          this.feed = ZhHost.initFeed({ name: "zhihu-feed", jobPrefix: `feed${this.ports.length}:`, staged: true, restDelayMs: 0, bilingual: true, ensureWorker: async () => {},
+            postToWorker: (m) => { if (m.type === "score") host.posted.push(m); }, thresholds: () => ({ ai: 0.5, token: 0.4, strong: 0.8 }),
+            chunkStats: (r) => ({ chars: r.chars, weakChars: r.weak, strongChars: 0, sents: 1, flagged: 0, strong: 0 }),
+            isEnabled: () => host.on, disabledReason: () => (host.on ? null : "panel"), disabledTip: () => (host.on ? null : "打开人乎侧栏后继续检测。") });
+        },
+        enable(on) { this.on = on; this.feed.setEnabled(); },
+        // The worker answers the job it was given last. A first chunk has no flagged text, a later one is half flagged.
+        work() {
+          const job = this.posted.at(-1), say = (m) => this.feed.onWorkerMessage({ ...m, job: job.job });
+          if (job.notifyStart) say({ type: "started" });
+          job.chunks.forEach((c, index) => say({ type: "chunk", index, ms: 5, result: { chars: c.length, weak: job.priority === 1 ? 0 : Math.round(c.length / 2), pAi: 0.1, bodyTokens: c.length, tokens: c.length + 2, sentences: [] } }));
+          say({ type: "done" });
+        },
+        // A backend failure, as the model host handles it: the job is told, and the worker is started afresh.
+        fail() { this.feed.onWorkerMessage({ type: "error", job: this.posted.at(-1).job, message: "device lost", fatal: true }); this.feed.onWorkerReset(); },
+        // The host's document closes (nothing is kept) and a new one takes its place.
+        close() { for (const end of this.ports.splice(0)) end.disconnect(); this.start(); },
+      };
+      host.start();
+      chrome.runtime = { id: "fixture", onMessage: { addListener(fn) { window.message = fn; } },
+        sendMessage: async (m) => { if (m.type === "open-panel") host.opened++; return true; },
+        connect() {
+          const [mine, theirs] = link(), post = mine.postMessage;
+          mine.postMessage = (m) => { if (m.type === "score") host.scores.push(structuredClone(m)); post(m); };
+          host.ports.push(theirs); host.feed.attachPort(theirs);
+          return mine;
+        } };
+    });
+    await p.addStyleTag({ content: bundle("zhihu_feed.css") });
+    await p.addScriptTag({ content: bundle("zhihu_feed.js") });
+    const view = { p,
+      // Wait until the worker has been given its n-th job, then answer it (or fail it).
+      async work(n, how = "work") { await p.waitForFunction((n) => host.posted.length === n, { timeout: 8000 }, n); await p.evaluate((how) => host[how](), how); },
+      async posted(n) { await p.waitForFunction((n) => host.posted.length === n, { timeout: 8000 }, n); },
+      badge: (id) => p.$eval(`[name="${id}"] .zhai-badge`, (b) => ({ state: b.dataset.state, text: b.textContent, tip: b.title })),
+      shows: (id, state, text) => p.waitForFunction((id, state, text) => { const b = document.querySelector(`[name="${id}"] .zhai-badge`); return b?.dataset.state === state && (text == null || b.textContent === text); }, { timeout: 8000 }, id, state, text)
+        .catch(async () => assert.fail(`answer ${id} should show ${state} ${text ?? ""}, shows ${JSON.stringify(await view.badge(id))}`)),
+      keys: () => p.evaluate(() => host.scores.map((m) => m.key.split(":")[1]).join(" ")),
+      chunks: (id) => p.evaluate((id) => host.posted.flatMap((j) => j.chunks).filter((c) => c.includes(`回答${id}的`)), id),
+      quiet: async (ms = 400) => { const before = await p.evaluate(() => [host.posted.length, host.scores.length]); await new Promise((r) => setTimeout(r, ms)); assert.deepEqual(await p.evaluate(() => [host.posted.length, host.scores.length]), before, "nothing is asked for meanwhile"); } };
+    return view;
+  }
+  const whole = (id, found, used) => { // every chunk of the text once, in order, and nothing twice
+    assert.equal(found.length, 3, `answer ${id}: three chunks`); assert.equal(new Set(found).size, 3, `answer ${id}: no chunk twice`);
+    assert.equal(found.join("\n"), used.join("\n"), `answer ${id}: the whole text`);
+  };
+
+  { // Detection is switched off while two answers have only their first result, and on again.
+    const v = await hosted([301, 302, 303]);
+    await v.work(1); await v.work(2); await v.work(3); // the first chunk of each
+    await v.work(4); await v.work(5);                 // the rest of 301
+    await v.posted(6);                                // 302's second chunk is with the worker
+    await v.shows(301, "done", "33% AI"); await v.shows(302, "running", "0% AI…"); await v.shows(303, "running", "0% AI…");
+    await v.p.evaluate(() => host.enable(false));
+    for (const id of [302, 303]) {
+      await v.shows(id, "incomplete", "仅开头 0% AI");
+      assert.match((await v.badge(id)).tip, /^检测已暂停，仅检测了开头片段。恢复检测后会继续检测其余文字。$/);
+    }
+    await v.work(6);                                  // the chunk in flight comes back; the host keeps what it has
+    await v.p.waitForFunction(() => host.feed.pending === 0);
+    await v.quiet();
+    assert.equal(await v.keys(), "301 302 303"); assert.equal((await v.badge(302)).text, "仅开头 0% AI");
+    await v.p.evaluate(() => host.enable(true));
+    await v.work(7);                                  // 302's last chunk: its first two are not scored again
+    await v.shows(302, "done", "33% AI"); assert.equal((await v.badge(303)).text, "0% AI…");
+    await v.work(8); await v.work(9);
+    await v.shows(303, "done", "33% AI");
+    assert.equal(await v.keys(), "301 302 303 302 303");
+    const scores = await v.p.evaluate(() => host.scores);
+    assert.deepEqual(scores[3], scores[1]); assert.deepEqual(scores[4], scores[2]); // asked for again exactly as the first time
+    for (const [i, id] of [301, 302, 303].entries()) whole(id, await v.chunks(id), scores[i].paragraphs);
+    assert.equal(await v.p.evaluate(() => host.posted.length), 9);
+    assert.match((await v.badge(303)).tip, /^3 句中 0 句有 AI 信号/);
+    await v.quiet();
+    await v.p.close();
+    console.log("Zhihu: first results held while detection is off are taken up again when it is back; no chunk is scored twice.");
+  }
+  { // The side panel is closed, the model host goes away with what it had, and the panel is opened again.
+    const v = await hosted([401, 402]);
+    await v.work(1); await v.work(2); await v.posted(3);
+    await v.p.evaluate(() => host.enable(false));
+    await v.shows(401, "incomplete", "仅开头 0% AI"); await v.shows(402, "incomplete", "仅开头 0% AI");
+    await v.p.evaluate(() => { host.close(); host.posted.length = 0; });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal((await v.badge(401)).text, "仅开头 0% AI"); assert.equal(await v.keys(), "401 402");
+    await v.p.evaluate(() => { host.on = true; window.message({ type: "zhihu-feed-panel-ready" }); });
+    await v.work(1); await v.shows(401, "running", "0% AI…"); // the new host starts over; the badge stays a preview meanwhile
+    await v.work(2); await v.work(3); await v.work(4); await v.shows(401, "done", "33% AI");
+    await v.work(5); await v.work(6); await v.shows(402, "done", "33% AI");
+    assert.equal(await v.keys(), "401 402 401 402");
+    const scores = await v.p.evaluate(() => host.scores);
+    for (const [i, id] of [401, 402].entries()) whole(id, await v.chunks(id), scores[i].paragraphs);
+    await v.quiet();
+    await v.p.close();
+    console.log("Zhihu: after the model host was closed and started again, held first results are scored to the end.");
+  }
 } finally { await browser.close(); }
