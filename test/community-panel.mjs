@@ -490,6 +490,11 @@ try {
       <span class="allstar50 main-title-rating"></span><span class="main-meta">2024-05-06 21:30:05</span></header>
       <div id="link-report"><div class="review-content" itemprop="reviewBody"><p>${body}</p></div></div>
       <div class="main-panel-useful"><button class="btn useful_count">有用 1.2万</button><button class="btn useless_count">没用 3</button></div></div>`);
+    // A review's own page, with a link to itself (the next page of its comments).
+    const alone = wrap(`<h1><span property="v:summary">一部慢电影 9003</span></h1><div class="main"><header class="main-hd"><a href="https://www.douban.com/people/viewer_9003/"><span>看电影的人 9003</span></a> <a href="${origin}/subject/6078003/">慢电影</a>
+      <span class="allstar30 main-title-rating"></span><span class="main-meta">2024-05-06 21:30:05</span></header>
+      <div id="link-report"><div class="review-content" itemprop="reviewBody"><p>${"乙".repeat(320)}</p></div></div>
+      <div id="comments"><a id="more-comments" href="${origin}/review/9003/?start=100#comments">后页</a></div></div>`);
     const fingerprint = (words) => createHash("sha256").update(words).digest("hex").slice(0, 24);
     // The card that says the counts are on is answered; the question about posts is there the next time the panel
     // opens, and gets its yes.
@@ -504,7 +509,7 @@ try {
         await panel.setViewport({ width: 360, height: 900 });
         await panel.goto(`chrome-extension://${id}/sidepanel.html`);
         await panel.waitForFunction(() => document.querySelector("#btn-page"));
-        const visit = async () => {
+        const visit = async (path = "/subject/6078003/reviews") => {
           const page = await browser.newPage();
           await page.setViewport({ width: 900, height: 900 });
           await page.setRequestInterception(true);
@@ -512,13 +517,14 @@ try {
             const url = new URL(request.url());
             if (url.origin !== origin) return request.abort();
             if (request.isNavigationRequest() && url.pathname === "/subject/6078003/reviews") return request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: list });
+            if (request.isNavigationRequest() && url.pathname === "/review/9003/") return request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: alone });
             if (url.pathname !== "/favicon.ico") asked.push(url.pathname);
             if (url.pathname === "/j/review/9001/full") return request.respond({ status: 404, contentType: "application/json; charset=utf-8", body: "{}" });
             if (url.pathname === "/review/9001/" && !request.isNavigationRequest()) return request.respond({ status: 200, contentType: "text/html; charset=utf-8", body: full });
             return request.abort();
           });
-          await page.goto(`${origin}/subject/6078003/reviews`);
-          for (const [row, label] of [["r9001", "100% AI"], ["r9002", "0% AI"], ["short", "100% AI"]])
+          await page.goto(origin + path);
+          if (path === "/subject/6078003/reviews") for (const [row, label] of [["r9001", "100% AI"], ["r9002", "0% AI"], ["short", "100% AI"]])
             await page.waitForFunction((row, label) => document.querySelector(`#${row} .zh-douban-badge`)?.textContent === label, { timeout: 20000 }, row, label);
           return page;
         };
@@ -560,6 +566,11 @@ try {
       assert.deepEqual(byId["9002"], { p: "douban", t: "movie", id: "9002", title: "一部慢电影 9002", author: { id: "viewer_9002", name: "看电影的人 9002" }, at, n: { comment: 0 },
         x: { stars: 4, subject: "6078003" }, s: 0, c: 260, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(inPlace), day });
       assert.deepEqual([q.pending.detections, q.batch, q.install], [3, undefined, undefined], "the short comment is counted and has no record; nothing has been sent");
+      // A click the page cancelled opened nothing: the record stays as it was.
+      await page.evaluate(() => document.querySelector("#r9002 h2 a").addEventListener("click", (e) => e.preventDefault()));
+      await page.click("#r9002 h2 a");
+      await pause(500);
+      assert.equal((await queue(panel)).pending.posts.find(r => r.id === "9002").act, "folded", "a cancelled click is not a visit");
       // The reader follows the first review to its own page: the waiting record says so.
       await page.click("#r9001 h2 a");
       await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-cloud-v4")).pending.posts.find(r => r.id === "9001").act === "clicked", { timeout: 5000 });
@@ -572,6 +583,17 @@ try {
       assert.deepEqual(await panel.$eval("#waiting-list .post:nth-of-type(2) dl", dl => [...dl.querySelectorAll("dt")].map(dt => [dt.textContent, dt.nextElementSibling.textContent]).filter(([k]) => ["有用", "回应", "没用", "评分（星）", "你的操作"].includes(k))),
         [["有用", "1203"], ["回应", "45"], ["没用", "3"], ["评分（星）", "5"], ["你的操作", "点开过"]]);
       await shot(panel, "panel-waiting-real.png");
+      // A review read on its own page: the reader was on that page, and a link there that leads to the review
+      // itself (more of its comments) is not "followed from a list".
+      const single = await visit("/review/9003/");
+      await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-cloud-v4")).pending.posts.some(r => r.id === "9003"), { timeout: 20000, polling: 200 }); // the panel is in the background now: no frames to wait on
+      const own = () => queue(panel).then(q => q.pending.posts.find(r => r.id === "9003"));
+      assert.deepEqual([(await own()).where, (await own()).act, (await own()).x], ["page", undefined, { stars: 3, subject: "6078003" }]);
+      await single.bringToFront();
+      await single.click("#more-comments");
+      await pause(800);
+      assert.equal((await own()).act, undefined, "a link to the page's own review is not a click from a list");
+      await single.close();
     });
     console.log("ok - the whole way: a review list in Chrome gives two records with the host's score, length and fingerprint; none before the yes, none for reused results; nothing sent");
   }

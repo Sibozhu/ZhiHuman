@@ -64,11 +64,16 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   // read itself, what the video-details response said and how much of the subtitles went to the model.
   const posts = postLog(m => port?.postMessage(m));
   const views = new Map();
+  // "The reader clicked it" is the reader's own click on a link that leads to another video's page. Not a link to
+  // the video this page is about (its parts, its comments), and not a click the page cancelled (a button inside
+  // the cover; our own badge when it is paused or failed): that is known once every handler has run. A finished
+  // badge passes its click on to the cover, and that one counts.
   function clickVideo(e) {
-    if (!e.isTrusted || !posts.active || e.target.closest?.(".zhb-badge")) return;
+    if (!e.isTrusted || !posts.active) return;
     const a = e.target.closest?.('a[href*="/video/"]');
     const id = a && bilibiliVideo(a.href)?.bvid;
-    if (id) posts.event(`bili:video:${id}`, "clicked");
+    if (!id || id === bilibiliVideo(doc.URL)?.bvid) return;
+    setTimeout(() => { if (!e.defaultPrevented) posts.event(`bili:video:${id}`, "clicked"); }, 0);
   }
   const queue = [];           // bvids waiting to be read, the most recently seen last (read first)
   const shared = {};          // request-signing keys, kept between videos

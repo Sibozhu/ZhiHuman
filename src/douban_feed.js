@@ -89,10 +89,15 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   let reason = "starting", enabled = false, pausedUntil = 0, reads = 0, readErrors = 0, reading = null, scoring = null;
   // Post records (src/post_read.js), only while the reader shares them.
   const log = postLog(m => port?.postMessage(m));
+  // "The reader clicked it" is the reader's own click on a link that leads to another review's page: not a link
+  // to the review this page is (its comment pages), and not a click the page cancelled, which is known once every
+  // handler has run.
   function clickReview(e) {
     if (!log.active || !e.isTrusted) return;
     const a=e.target.closest?.('a[href*="/review/"]');
-    if (a && !a.closest(".unfold,.expand,.short-content")) log.event(doubanKey(a.href), "clicked");
+    const key = a && !a.closest(".unfold,.expand,.short-content") ? doubanKey(a.href) : null;
+    if (!key || key === doubanKey(doc.URL)) return;
+    setTimeout(() => { if (!e.defaultPrevented) log.event(key, "clicked"); }, 0);
   }
   // The page part of a review's record: what its card or its own page shows. For a card whose whole page was
   // fetched for the text, what that page said is added; the reader is still looking at the list.

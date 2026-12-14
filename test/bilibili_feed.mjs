@@ -48,6 +48,7 @@ try {
       const port = { onMessage: { addListener: (f) => listeners.push(f) }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage(m) {
           if (m.type === "post") (window.posts ??= []).push(m.page);
+          if (m.type === "post-act") (window.acts ??= []).push(`${m.post} ${m.act}`);
           window.log.push({ t: m.type, key: m.key ?? m.keys?.[0], textType: m.textType, chars: m.paragraphs?.join("").length });
           if (gate.message(hostEnd, m)) return;
           if (m.type === "score" && !window.host.enabled) { say({ type: "hold", key: m.key }); return; }
@@ -306,6 +307,30 @@ try {
       assert.deepEqual((await q.evaluate(() => window.posts)).sort((a, b) => a.id.localeCompare(b.id)), [1, 2, 3].map((n) => ({ p: "bili", t: "video", id: id(n), title: "图书馆的事情",
         author: { id: "7", name: "某位 UP" }, n: { like: 3, view: 0 }, x: { subtitle: "asr" }, scope: "full", where: "list" })));
       ok("a partial result shows on the cover at once, marked as not final, and the whole result replaces it");
+      // "Clicked" is the reader's own click on a link that leads to another video. Leaving the page is stopped here
+      // without touching the click itself (the Navigation API), so that the page stays for the next step.
+      await q.evaluate(() => { window.acts = []; window.left = 0; navigation.addEventListener("navigate", (e) => { if (e.navigationType !== "replace") { window.left++; e.preventDefault(); } }); });
+      const acts = async () => { await new Promise((x) => setTimeout(x, 150)); return q.evaluate(() => [window.acts.map((a) => a.replace(/^bili:video:BV1xx411c7/, "")), window.left]); };
+      const cover = (n) => `a.bili-video-card__image--link[href*="${id(n)}"]`;
+      await q.evaluate((sel) => document.querySelector(sel).click(), cover(1));
+      assert.deepEqual(await acts(), [[], 1], "a click made by a script is not the reader's");
+      await q.click(cover(1), { offset: { x: 200, y: 110 } });
+      assert.deepEqual(await acts(), [["01 clicked"], 2], "the reader's click on a cover");
+      // Our badge on a finished video passes the click on to the cover: the reader opened the video.
+      assert.equal(await q.$eval(`${cover(2)} .zhb-badge`, (b) => b.dataset.state), "done");
+      await q.click(`${cover(2)} .zhb-badge`);
+      assert.deepEqual(await acts(), [["01 clicked", "02 clicked"], 3], "a click on a finished badge goes to the video and counts");
+      // A click the page cancelled (a button inside the cover, such as 稍后再看) opened nothing.
+      await q.evaluate((sel) => document.querySelector(sel).addEventListener("click", (e) => e.preventDefault()), cover(3));
+      await q.click(cover(3), { offset: { x: 200, y: 110 } });
+      assert.deepEqual(await acts(), [["01 clicked", "02 clicked"], 3], "a cancelled click is not a visit");
+      // On a video's own page, a link to that same video (another part of it, its comments) is not "followed from a list".
+      await q.evaluate((path) => history.replaceState({}, "", path), `/video/${id(1)}/`);
+      await q.click(cover(1), { offset: { x: 200, y: 110 } });
+      assert.deepEqual(await acts(), [["01 clicked", "02 clicked"], 4], "a link to the page's own video is not a click from a list");
+      await q.click(`a[href="/video/${id(2)}"]`);
+      assert.deepEqual(await acts(), [["01 clicked", "02 clicked", "02 clicked"], 5], "a link to another video from there is");
+      ok("a click is recorded for the reader's own, uncancelled click on a link to another video, also through a finished badge");
       await q.close();
       // The rest never comes: the host says so, or the connection goes. The first result stands, no longer marked as waiting.
       const r = await open(HOME, page([1, 2].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 60, REST_MS: -1 });

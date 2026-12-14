@@ -206,6 +206,54 @@ try {
   assert.deepEqual(await marked(), { hl: "", shown: "", painted: [] });
   assert.deepEqual(await page.evaluate(() => window.acts[0]), { type: "post-act", post: "zhihu:answer:201", act: "expanded" }, "expanding a post whose record was sent is reported");
   console.log("Highlights requested on a collapsed feed card appear after 阅读全文, survive a re-render, 收起 and expanding again, and a second click removes them.");
+  // "Expanded" is said of the reader's own hand only. The two real clicks on 阅读全文 above were reported.
+  const acts = () => page.evaluate(() => window.acts.map((m) => `${m.post} ${m.act}`));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  assert.deepEqual(await acts(), Array(2).fill("zhihu:answer:201 expanded"));
+  // A script collapses the card and expands it again (a userscript that opens every answer; the site re-rendering),
+  // some time after the reader last touched it: nothing is reported.
+  await wait(5200);
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.evaluate(() => window.fixtureBody(true));
+  await wait(400);
+  assert.equal((await acts()).length, 2, "a card expanded by a script is not the reader expanding it");
+  // … nor is a click made by a script on the page's own button.
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.evaluate(() => document.querySelector('[name="201"] .ContentItem-more').click());
+  await wait(1200);
+  assert.equal((await acts()).length, 2, "a click made by a script is not the reader's");
+  // By keyboard it is the reader: Enter on the focused button.
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.focus('[name="201"] .ContentItem-more');
+  await page.keyboard.press("Enter");
+  await wait(1200);
+  assert.equal((await acts()).length, 3, "expanding with the keyboard is reported");
+  // A card that left the page is forgotten. The reader clicks in the collapsed card (not on the button), the page
+  // moves on and takes the card away, and the same answer is then shown in full: nobody expanded it. (The address
+  // is put back so that only the forgetting stands between this and a report.)
+  await wait(700);
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.click('[name="201"] .RichText');
+  await page.evaluate(() => {
+    history.replaceState({}, "", "?elsewhere");
+    const card = document.querySelector('[name="201"]');
+    window.fixtureHome = [card.parentNode, card.nextSibling, card];
+    card.remove();
+  });
+  await wait(400);
+  await page.evaluate(() => {
+    history.replaceState({}, "", location.pathname);
+    const [parent, next, card] = window.fixtureHome;
+    parent.insertBefore(card, next);
+    window.fixtureBody(true);
+  });
+  await wait(600);
+  assert.equal((await acts()).length, 3, "the same answer shown in full after its card had left the page was not expanded by the reader");
+  console.log("Zhihu reports an expansion only after the reader's own click or key press in that card, and forgets a card that left the page.");
   await page.evaluate((text) => {
     history.replaceState({}, "", "/people/example/answers");
     window.fixtureScores.length = 0;

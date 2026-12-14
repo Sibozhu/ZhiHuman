@@ -390,6 +390,21 @@ const near = new IntersectionObserver((entries) => {
 }, { rootMargin: "600px 0px 1200px 0px" });
 
 const wasCollapsed = new Map(); // item key -> whether its card was collapsed at the last scan (the page may swap the element)
+// "The reader expanded it" is said only of the reader's own hand: a real click or key press inside the card, shortly
+// before the card turned from collapsed to full, on the page as it was then. A script that expands every card, or
+// the site showing the same answer in full somewhere else, is not the reader.
+const touched = new Map(); // item key -> { at, url } of the last real click or key press inside its card
+const TOUCH_MS = 5000;
+function touch(e) {
+  const key = e.isTrusted && e.target instanceof Element ? e.target.closest("[data-zhai-key]")?.dataset.zhaiKey : null;
+  if (!key) return;
+  touched.delete(key); touched.set(key, { at: Date.now(), url: location.href });
+  if (touched.size > 64) touched.delete(touched.keys().next().value);
+}
+function byReader(key) {
+  const t = touched.get(key);
+  return !!t && Date.now() - t.at < TOUCH_MS && t.url === location.href;
+}
 function adopt(card) {
   const key = keyOf(card);
   if (!key) return;
@@ -403,7 +418,7 @@ function adopt(card) {
   if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
   // Collapsed last time and expanded now: the reader opened it.
   const expanded = isExpanded(card), opened = wasCollapsed.get(key) === true && expanded;
-  if (opened) posts.event(`zhihu:${key}`, "expanded");
+  if (opened && byReader(key)) posts.event(`zhihu:${key}`, "expanded");
   wasCollapsed.set(key, !expanded);
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.
@@ -424,6 +439,10 @@ function scan() {
     for (const el of set) if (!el.isConnected) { near.unobserve(el); set.delete(el); }
     if (!set.size) {
       cards.delete(key);
+      // A card that left the page is forgotten: the same answer shown again, in full, was not opened by anybody.
+      // Only while the reader's hand was just on it is it remembered, because expanding re-renders the card and
+      // can take it out of the page for a moment.
+      if (!byReader(key)) wasCollapsed.delete(key);
       const st = states.get(key);
       if (st && (st.state === "queued" || st.state === "running") && !st.pending) {
         try { port?.postMessage({ type: "score-withdraw", key }); } catch { /* port closed */ }
@@ -573,6 +592,7 @@ function badgeEvent(e) {
   if (!owner.active) return;
   const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
   if (!b) {
+    touch(e);
     // A click elsewhere in a card that has highlights requested (阅读全文, 收起): look at its text again once it has settled.
     const card = e.type === "click" && e.target instanceof Element ? e.target.closest(".ContentItem") : null;
     const key = card?.dataset.zhaiKey;
@@ -631,7 +651,7 @@ export function startZhihuFeed(openPort, options = {}) {
         card.querySelectorAll(".zhai-badge, .zhai-answer-badge-row").forEach(el => el.remove());
       cards.clear();
       states.clear();
-      wasCollapsed.clear();
+      wasCollapsed.clear(); touched.clear();
       waiting.length = 0;
     }
   });
