@@ -39,6 +39,11 @@
   <div class="row"><button id="btn-news-ok" class="primary">知道了</button><a id="news-all" class="link" target="_blank" rel="noopener" href="https://sibozhu.github.io/ZhiHuman/changelog/">全部更新记录</a></div>
 </section>
 
+<button id="activity" hidden aria-label="查看检测足迹">
+  <span class="row"><svg width="27" height="20" viewBox="0 0 30 20" aria-hidden="true"><path d="M1 11H7L11 3L16 17L20 8L23 11H29" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>今日检测<span class="muted">近 7 天　›</span></span>
+  <span class="row"><b id="today"></b>次<span id="week"></span></span>
+  <span class="muted" id="all-time"></span>
+</button>
 <section id="controls">
   <div class="compose">
     <textarea id="text" rows="1" placeholder="粘贴文字到这里；留空就检测当前页面" aria-label="要检测的文字"></textarea>
@@ -98,6 +103,19 @@
 <p class="foot-links"><button id="btn-how" class="link">怎么读这个结果</button><a id="feedback" class="link" target="_blank" rel="noopener" title="在新标签页打开反馈表单,会自动填好版本、浏览器和运行方式">反馈问题或建议</a></p>
 </div>
 
+<div id="footprint" hidden>
+  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted">仅存本机</span></header>
+  <div class="foot-total"><span class="muted">累计完成检测</span><div><b id="foot-count"></b> 次</div><span id="foot-chars"></span></div>
+  <h2>近 13 周 <span id="active-days" class="muted"></span></h2>
+  <div id="calendar"></div>
+  <div class="row muted"><span id="foot-start"></span><span id="foot-day"></span></div>
+  <h2>累计检测来源</h2>
+  <div id="sources"></div>
+  <p id="foot-reuse"></p>
+  <p id="foot-insight"></p>
+  <p class="hint">从升级到 0.21.0 或清空后开始统计。手动和自动任务完成各计一次，长文预览、缓存复用和无痕窗口不计入检测次数。每日次数保留最近 91 天。</p>
+  <button id="foot-clear" class="link">清空检测足迹</button>
+</div>
 <div id="settings" hidden>
 <header>
   <button id="btn-back" class="icon" aria-label="返回" title="返回">‹</button>

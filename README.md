@@ -83,6 +83,8 @@
 2. 安装后会打开一个引导页，点**打开侧边栏并下载**。也可以在 Chrome 工具栏的扩展程序菜单打开**人乎**，在侧边栏里点**下载模型**。
 3. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时不用开着侧边栏，回答旁会自动出现检测标记。
 
+点击侧边栏的**今日检测**卡片，可查看七日趋势、近 13 周的检测日历、字数和来源分布。检测足迹仅保存在本机，可随时清空。无痕窗口不计入。
+
 商店版由 Chrome 自动更新。[Chrome 完整指南](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [手动安装 ZIP](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
 ### 油猴

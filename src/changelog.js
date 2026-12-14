@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.21.0", date: "2026-12-14", kind: "feature", items: [
+    { text: "侧边栏新增七日趋势卡，查看今日和累计检测次数。点击卡片可查看近 13 周热力图、累计字数、来源分布和缓存复用次数。" },
+    { text: "检测足迹从本次升级后开始统计，仅保存在本机，可随时清空。无痕窗口不计入。" },
+  ] },
   { version: "0.20.0", date: "2026-12-13", kind: "feature", items: [
     { text: "豆瓣新增读书、音乐、游戏和舞台剧评论标记，也支持游戏攻略、读书笔记和搜索结果中的长文。" },
     { text: "公开小组、日记、广播、活动详情和豆列长文可在页面中查看结果。小组详情仅在能确认访客可读时自动标记。" },
