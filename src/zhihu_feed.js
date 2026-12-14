@@ -148,7 +148,7 @@ function paint(card, st) {
   if (st.partial && (st.state === "running" || st.state === "incomplete")) {
     label = previewLabel(st.partial.pct, st.state === "incomplete", st.scope === "excerpt");
     tip = st.state === "running" ? "仅根据开头片段估算，正在检测其余文字。"
-      : st.held ? "检测已暂停，仅检测了开头片段。恢复检测后会继续检测其余文字。" : "后续检测中断，仅检测了开头片段。";
+      : st.held ? "检测已暂停，仅检测了开头片段。恢复检测后会继续检测其余文字。" : "后续检测中断，仅检测了开头片段。\n点击:继续检测其余文字。";
   } else if (st.state === "running" && st.pending && st.result) {
     label = previewLabel(st.result.pct, false, st.scope === "excerpt");
     tip = `原范围约 ${st.used} 字，正在更新句子高亮。`;
@@ -171,7 +171,7 @@ function paint(card, st) {
     tip = (idleTip ?? (port ? "检测暂时不可用" : "还没有连接到检测模型")) + (hooks.openPanel ? "\n点击:打开人乎的面板。" : "");
   }
   else if (st.state === "skip") { label = st.label; tip = st.tip; }
-  else if (st.state === "error") { label = "出错"; tip = st.tip ?? "检测失败"; }
+  else if (st.state === "error") { label = "出错"; tip = `${st.tip ?? "检测失败"}\n点击:重新检测。`; }
   b.dataset.processing = label === PROCESSING ? "true" : "false";
   weak.style.width = `${pctWeak}%`; strong.style.width = `${pctStrong}%`;
   paintLabel(num, label);
@@ -540,6 +540,13 @@ function onBadge(card) {
     return;
   }
   if (!st) return;
+  // A card that failed is asked for once more when the reader clicks its badge, and only then.
+  if (st.state === "error" || (st.state === "incomplete" && !st.held)) {
+    setState(key, st.state === "error" ? { ...st, state: "idle", tip: null } : { ...st, held: true });
+    if (!waiting.includes(key)) waiting.push(key);
+    pump();
+    return;
+  }
   if (!highlightsVisible && st.state === "done") { hint(key, HIGHLIGHTS_OFF); return; }
   if (st.hl) { dropMarks(key); setState(key, { ...st, hl: null, off: true }); return; }
   if (st.state === "queued" || st.state === "running" || st.state === "idle") { hint(key, "检测完成后再点,可以高亮句子"); return; }

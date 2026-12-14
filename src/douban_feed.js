@@ -109,7 +109,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
         state = "partial";
         if (outcome.incomplete) state = "incomplete";
         label = previewLabel(pct, outcome.incomplete, excerpt);
-        tip = `初步结果覆盖${excerpt ? "摘要" : "正文"}开头约 ${chars} 字。${outcome.incomplete ? "其余部分的检测已中断。" : "其余部分检测完成后会自动更新。"}`;
+        tip = `初步结果覆盖${excerpt ? "摘要" : "正文"}开头约 ${chars} 字。${outcome.incomplete ? "其余部分的检测已中断，点击这个标记可继续检测。" : "其余部分检测完成后会自动更新。"}`;
       } else {
         state = "done";
         label = `${excerpt ? "摘要 " : ""}${pct}% AI`;
@@ -149,6 +149,9 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       label = PROCESSING;
       tip = state === "running" ? "正在本地检测这条内容。" : "等待本地检测。";
     }
+    // A failed badge takes a click or the keyboard: that asks for the card once more.
+    if (state === "error" || state === "incomplete") { badge.tabIndex = 0; badge.setAttribute("role", "button"); }
+    else { badge.removeAttribute("tabindex"); if (row.detail) badge.setAttribute("role", "status"); else badge.removeAttribute("role"); }
     paintLabel(badge, label);
     badge.title = tip;
     badge.setAttribute("aria-label", label === PROCESSING ? tip : label);
@@ -163,6 +166,8 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       const badge = doc.createElement("span"); badge.className = BADGE;
       row = { card, badge, key: null, input: null, outcome: null };
       rows.set(card, row);
+      const again = (e) => { if ((e.type === "click" || e.key === "Enter" || e.key === " ") && tryAgain(row)) { e.preventDefault(); e.stopPropagation(); } };
+      badge.addEventListener("click", again); badge.addEventListener("keydown", again);
     }
     row.anchor = anchor;
     return row;
@@ -188,7 +193,6 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     const row = rowFor(content, heading);
     row.detail = true;
     row.expand = folded && !text;
-    row.badge.setAttribute("role", "status");
     setInput(row, url ?? null, text ? formatInput(text, "full") : null);
   }
 
@@ -438,6 +442,17 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     }
   }
 
+  // The reader clicked a badge whose detection failed: the card is put back in line, or its rest is. Nothing
+  // is asked again without a click. While detection is off the card waits like any other.
+  function tryAgain(row) {
+    const { outcome } = row;
+    if (rows.get(row.card) !== row || !(outcome?.state === "error" || outcome?.incomplete)) return false;
+    if (outcome.incomplete) outcome.incomplete = false; else row.outcome = null;
+    paint(row);
+    updateViewport();
+    return true;
+  }
+
   function scoreResult(message) {
     const { key } = message;
     const first = scoring?.key === key;
@@ -460,7 +475,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       } else if (message.type === "partial-final" && row.outcome?.partial) row.outcome.incomplete = true;
       else if (message.type === "allow") row.outcome = { state: "verified", label: "已核验", tip: message.text };
       else if (message.type === "skip") row.outcome = { state: "short", label: message.label, tip: message.tip };
-      else if (message.type === "error") row.outcome = { state: "error", label: "检测失败", tip: message.message };
+      else if (message.type === "error") row.outcome = { state: "error", label: "检测失败", tip: `${message.message}\n点击这个标记可重新检测。` };
       paint(row);
     }
     if (message.partial && !finishing.has(key)) withdrawRemainder(key);

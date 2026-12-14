@@ -363,4 +363,42 @@ try {
     await v.p.close();
     console.log("Zhihu: after the model host was closed and started again, held first results are scored to the end.");
   }
+  { // A backend failure: the cards it hit say so, and stay as they are until the reader clicks them.
+    const v = await hosted([501, 502, 503]);
+    await v.work(1, "fail");                          // 501's first chunk; starting the worker afresh costs 502 its turn as well
+    await v.shows(501, "error", "出错"); await v.shows(502, "error", "出错");
+    assert.deepEqual([(await v.badge(501)).tip, (await v.badge(502)).tip], ["device lost\n点击:重新检测。", "推理线程已重置\n点击:重新检测。"]);
+    await v.work(2); await v.shows(503, "running", "0% AI…");
+    await v.work(3, "fail");                          // the rest of 503
+    await v.shows(503, "incomplete", "仅开头 0% AI");
+    assert.equal((await v.badge(503)).tip, "后续检测中断，仅检测了开头片段。\n点击:继续检测其余文字。");
+    await v.quiet(5600);                              // longer than the script's own timer: nothing is asked again by itself
+    assert.equal(await v.keys(), "501 502 503");
+    // With detection off a click opens the panel, as on any badge, and sends nothing; switching it on again sends nothing either.
+    await v.p.evaluate(() => host.enable(false));
+    await v.p.waitForFunction(() => document.querySelector('[name="501"] .zhai-badge').title.startsWith("device lost"));
+    await v.p.click('[name="501"] .zhai-badge');
+    await v.p.waitForFunction(() => host.opened === 1);
+    await v.quiet();
+    await v.p.evaluate(() => host.enable(true));
+    await v.quiet();
+    assert.deepEqual([(await v.badge(501)).text, (await v.badge(502)).text, (await v.badge(503)).text], ["出错", "出错", "仅开头 0% AI"]);
+    // A click asks for that card, and only for that one.
+    await v.p.click('[name="501"] .zhai-badge');
+    await v.work(4); await v.shows(501, "running", "0% AI…");
+    await v.work(5); await v.work(6); await v.shows(501, "done", "33% AI");
+    await v.quiet();
+    assert.equal(await v.keys(), "501 502 503 501");
+    assert.deepEqual([(await v.badge(502)).text, (await v.badge(503)).text], ["出错", "仅开头 0% AI"]);
+    await v.p.click('[name="503"] .zhai-badge');
+    await v.shows(503, "running", "0% AI…");          // still a preview while it is scored again
+    await v.work(7); await v.work(8); await v.work(9); await v.shows(503, "done", "33% AI");
+    await v.p.focus('[name="502"] .zhai-badge'); await v.p.keyboard.press("Enter");
+    await v.work(10); await v.work(11); await v.work(12); await v.shows(502, "done", "33% AI");
+    assert.equal(await v.keys(), "501 502 503 501 503 502");
+    assert.equal(await v.p.evaluate(() => host.opened), 1);
+    await v.quiet();
+    await v.p.close();
+    console.log("Zhihu: after a backend failure the cards show it, nothing is asked again by itself, and a click on a badge asks for that card once more.");
+  }
 } finally { await browser.close(); }
