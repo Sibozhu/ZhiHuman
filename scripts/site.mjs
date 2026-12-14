@@ -181,7 +181,7 @@ function home() {
     progress: true, scripts: progressScript(),
     body: `
 <section class="scene" id="other-installs" aria-label="安装方式">${INK}<div class="wrap"><span class="eyebrow">人 乎　 /　 开 源 文 本 检 测</span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div><div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" aria-label="平台示例">
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">匿名计数 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
     <div>
       <strong>知乎　/　B 站　/　豆瓣</strong>
@@ -232,7 +232,7 @@ function home() {
   <form method="dialog"><button>关闭</button></form>
   <img alt="">
 </dialog>${pulseUrl ? `
-<details id="method" class="wrap insights"><summary>社区数字怎样计算？</summary><p>仅计入分享了统计的浏览器里的有效检测，实际完成的检测比这里多。长文预览与最终结果合计一次，缓存复用不计。活跃设备日按浏览器配置统计，同一配置一天有检测计一日，不能用来推算人数。统计按收件日汇总，可能包含离线补发。数字入库后，本页十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}`,
+<details id="method" class="wrap insights"><summary>社区数字怎样计算？</summary><p>计入的是没有关闭使用统计的 Chrome 版安装里的有效检测，实际完成的检测比这里多（Firefox、油猴等版本不上报，关闭统计的也不计）。长文预览与最终结果合计一次，缓存复用不计。活跃设备日按浏览器配置统计，同一配置一天有检测计一日，不能用来推算人数。统计按收件日汇总，可能包含离线补发。数字入库后，本页十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}`,
   });
 }
 
