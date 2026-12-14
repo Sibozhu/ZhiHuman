@@ -35,7 +35,10 @@ try {
         const bvid = /BV\w{10}/.exec(href)[0], what = plan[bvid] ?? "ok";
         window.log.push({ t: "read", bvid, at: performance.now(), overlapping: reading > 0 }); reading++;
         await new Promise((r) => setTimeout(r, 40)); reading--;
-        if (what === "ok") return { status: "ok", cues: cues(40), ai: true, view: { title: "图书馆的事情", owner: { mid: 7, name: "某位 UP" }, stat: { like: 3, view: 0 } } };
+        // "parts": a video in two parts. What was read is part 1 (60 s); the video-details response gives the sum.
+        const view = { title: "图书馆的事情", duration: 3600, owner: { mid: 7, name: "某位 UP" }, stat: { like: 3, view: 0 } };
+        if (what === "ok") return { status: "ok", cues: cues(40), ai: true, part: null, duration: 3600, view };
+        if (what === "parts") return { status: "ok", cues: cues(40), ai: true, part: { p: 1, title: "预告" }, duration: 60, view };
         if (typeof what === "number") return { status: "error", code: what, message: "请求过于频繁" };
         return { status: what };
       };
@@ -295,7 +298,7 @@ try {
     assert.equal((await reads(p)).length, 3, "the video that was read before the host stopped is not read again");
     ok("the host switching off in the middle of a video leaves nothing stuck; switching on again finishes the page");
     { // A text scored in two turns: every cover shows the result of its first stretch, marked as not final, then the whole one.
-      const q = await open(HOME, page([1, 2, 3].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 60, REST_MS: 1500 });
+      const q = await open(HOME, page([1, 2, 3].map(card).join("")), { [id(3)]: "parts" }, { GAP_MS: 50, SCORE_MS: 60, REST_MS: 1500 });
       await settle(q, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 3 && b.every((x) => x.dataset.state === "partial"); });
       const part = await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level, b.title.includes("初步结果")]));
       assert.deepEqual(part, Array(3).fill(["10% AI…", "clear", true]));
@@ -304,8 +307,9 @@ try {
       assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level])), Array(3).fill(["42% AI", "some"]));
       assert.equal(await q.evaluate(() => window.log.filter((x) => x.t === "read").length), 3);
       // One record per video, once its whole result is there: what the video-details response said, no score, no text.
+      // The third video has two parts and only its first was read: its record says "head", with that part's length.
       assert.deepEqual((await q.evaluate(() => window.posts)).sort((a, b) => a.id.localeCompare(b.id)), [1, 2, 3].map((n) => ({ p: "bili", t: "video", id: id(n), title: "图书馆的事情",
-        author: { id: "7", name: "某位 UP" }, n: { like: 3, view: 0 }, x: { subtitle: "asr" }, scope: "full", where: "list" })));
+        author: { id: "7", name: "某位 UP" }, n: { like: 3, view: 0 }, x: { duration: n === 3 ? 60 : 3600, subtitle: "asr" }, scope: n === 3 ? "head" : "full", where: "list" })));
       ok("a partial result shows on the cover at once, marked as not final, and the whole result replaces it");
       // "Clicked" is the reader's own click on a link that leads to another video. Leaving the page is stopped here
       // without touching the click itself (the Navigation API), so that the page stays for the next step.

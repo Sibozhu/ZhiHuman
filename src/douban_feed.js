@@ -100,7 +100,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     setTimeout(() => { if (!e.defaultPrevented) log.event(key, "clicked"); }, 0);
   }
   // The page part of a review's record: what its card or its own page shows. For a card whose whole page was
-  // fetched for the text, what that page said is added; the reader is still looking at the list.
+  // fetched for the text, what that page said is added. `where` is the page the reader was on, so it stays "list".
   function pageOf(row) {
     const url = row.detail ? publicUrl(doc.URL) : row.url, scope = row.input.scope === "excerpt" ? "excerpt" : "full";
     const here = doubanPost(row.detail ? doc : row.card, { url, where: row.detail ? "page" : "list", scope, listUrl: doc.URL });

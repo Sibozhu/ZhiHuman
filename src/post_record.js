@@ -66,7 +66,9 @@ export const PLATFORMS = {
 
 // How much of the post the score is about: all of it, its first part (long posts), or only the folded excerpt.
 export const SCOPES = ["full", "head", "excerpt"];
-// Where the numbers were read: a card in a list, or the post's own page. Lists show fewer of them.
+// The page the reader was on when the post was scored: a list (a feed, a search, a work's page of reviews) or the
+// post's own page. It does not say where each number was read: a list card whose own page was fetched for its
+// text is still "list", and then carries numbers that only that page shows.
 export const WHERE = ["list", "page"];
 // What the reader did with the post, where the page lets that be seen. "folded": it was shown folded and was scored
 // that way; "expanded": the reader opened it in place; "clicked": the reader followed it from a list to its own

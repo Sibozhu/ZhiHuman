@@ -196,7 +196,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (posts.active && m.type === "result" && !m.partial && !m.cached && views.has(bvid)) {
       const live = [...(videos.get(bvid)?.badges ?? [])].filter(b => b.isConnected), had = views.get(bvid);
       if (live.length) posts.result(m.key, () => biliPost(bvid, { view: had.view, subtitle: had.subtitle,
-        where: live.some(b => b.dataset.kind !== "cover") ? "page" : "list", scope: had.total == null ? "full" : "head", total: had.total }));
+        where: live.some(b => b.dataset.kind !== "cover") ? "page" : "list", scope: had.total == null && !had.parts ? "full" : "head", total: had.total }));
     }
     const finish = () => { waiting.get(bvid)?.(m); waiting.delete(bvid); };
     if (m.type === "known") {
@@ -334,7 +334,10 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         const nothing = gone ? "gone" : NOTHING[r.status] ? r.status : null;
         if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", key: `bili:${bvid}`, status: nothing }); continue; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
-        views.delete(bvid); views.set(bvid, { view: r.view, subtitle: r.ai === true ? "asr" : r.ai === false ? "uploaded" : null, total: clip.chars });
+        // Of a video in several parts only the first part's subtitles are read (the address above names no part):
+        // the record is about that part, so it is a "head" and its length is that part's, not the sum of all parts.
+        const parts = !!r.part;
+        views.delete(bvid); views.set(bvid, { view: parts && r.view ? { ...r.view, duration: r.duration } : r.view, parts, subtitle: r.ai === true ? "asr" : r.ai === false ? "uploaded" : null, total: clip.chars });
         if (views.size > 40) views.delete(views.keys().next().value);
         if (!enabled) { keep(bvid, clip, url); hold(bvid); break; }
         if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt ?? t0, lineMs: Math.round(t0 - (v.queuedAt ?? t0)), slotMs: Math.round(t1 - t0), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }

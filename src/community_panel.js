@@ -41,7 +41,7 @@ export function fields(r, build) {
   for (const [key, def] of Object.entries(site.extra)) rows.push([def.name, extra(def, r.x?.[key])]);
   add("检测分数", r.s + "%");
   add("检测的字数", r.c);
-  add("全文字数", r.total, "未发送（只在检测了开头部分时才有）");
+  add("全文字数", r.total, "未发送（只在检测了开头部分、并且知道全文多长时才有）");
   add("句子数", r.sents, "未发送");
   add("检测范围", pick(SCOPE, r.scope));
   add("你当时所在的页面", pick(WHERE, r.where));
