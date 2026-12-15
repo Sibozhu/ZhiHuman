@@ -160,7 +160,7 @@ try {
       assert.deepEqual(await page.$eval(`${headingBadge} > .zh-douban-offer`, (a) => [a.textContent, a.getAttribute("aria-label"), a.parentElement.dataset.zhSide]), ["申诉", TEXT.appealButton, "end"]);
       // The chip comes out on a hover, to the right of the badge, and opens the hand-off for the review's address.
       await page.hover(headingBadge);
-      await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).visibility === "visible", { timeout: 2000 }, `${headingBadge} > .zh-douban-offer`);
+      await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "1", { timeout: 2000 }, `${headingBadge} > .zh-douban-offer`);
       const opened = new Promise((resolve) => browser.once("targetcreated", (t) => resolve(t.url())));
       await page.click(`${headingBadge} > .zh-douban-offer`);
       const handoff = decodeHandoff((await opened).split("#")[1]);

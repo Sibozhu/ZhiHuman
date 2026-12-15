@@ -3,7 +3,7 @@
 // one-click appeal and what the background opens: test/appeals-open.mjs). Run after `npm run build`.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { initFeed } from "../src/feed.js";
 import { cardOffer } from "../src/appeal_offer.js";
@@ -329,8 +329,13 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   // src/post_record.js is as this work found it (the statistics' record contract), and src/extract.js still reads
   // what the records use (the author and the date): its only change since is the answer permalink read as one post
   // (the owner's decisions of 12-15), which takes nothing away.
-  const r = spawnSync("git", ["diff", "--quiet", "ea2d633", "--", "src/post_record.js"], { cwd: ROOT });
-  if (r.error || r.status > 1) console.log("     (no git: extract.js and post_record.js not compared)");
+  // Only in a checkout of this repository that has that commit: elsewhere (a copy from git archive, a shallow clone)
+  // git diff would compare against the working directory as plain files (--no-index) and say they differ.
+  const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
+  const top = git("rev-parse", "--show-toplevel");
+  const repo = !top.error && top.status === 0 && realpathSync(top.stdout.trim()) === realpathSync(ROOT) && git("cat-file", "-e", "ea2d633^{commit}").status === 0;
+  const r = repo && git("diff", "--quiet", "ea2d633", "--", "src/post_record.js");
+  if (!repo || r.error || r.status > 1) console.log("     (not a git checkout with ea2d633: extract.js and post_record.js not compared)");
   else {
     assert.equal(r.status, 0, "src/post_record.js unchanged");
     const was = spawnSync("git", ["show", "ea2d633:src/extract.js"], { cwd: ROOT, encoding: "utf8" }).stdout;

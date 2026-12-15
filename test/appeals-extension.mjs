@@ -72,9 +72,11 @@ try {
   const chip = `${badge} > .zhai-offer`;
   await page.waitForSelector(chip, { timeout: 10000 });
   const look = () => page.$eval(chip, (a) => { const c = getComputedStyle(a), r = a.getBoundingClientRect(), b = a.parentElement.getBoundingClientRect();
-    return { visibility: c.visibility, opacity: Number(c.opacity), clear: r.right <= b.left || r.left >= b.right, height: r.height, side: a.parentElement.dataset.zhSide }; });
+    return { shown: c.scale !== "0", opacity: Number(c.opacity), clear: r.right <= b.left || r.left >= b.right, height: r.height, side: a.parentElement.dataset.zhSide }; });
+  // The pointer leaves the badge (the click on 「有人申诉」 above left it there): the chip goes, 300 ms later.
   await page.mouse.move(0, 0);
-  assert.equal((await look()).visibility, "hidden", "not shown while nothing is on the badge");
+  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "0", { timeout: 2000 }, chip);
+  assert.equal((await look()).shown, false, "not shown while nothing is on the badge");
   // 201 has 「有人申诉」: it stays in the badge, as text, and the chip says 「我也申诉」; its label keeps the shared words.
   assert.deepEqual(await page.$eval(chip, (a) => [a.textContent, a.getAttribute("aria-label"), a.title, a.getAttribute("role"), a.getAttribute("href")]),
     ["我也申诉", TEXT.appealButton, TEXT.appealGoTip, "link", null]);
@@ -86,8 +88,8 @@ try {
   assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest(".zhai-offer, .zhai-appeal") === null, middle), true);
   await page.mouse.move(...middle);
   await new Promise((r) => setTimeout(r, 60));
-  assert.equal((await look()).visibility, "hidden", "a pointer passing over does not bring it out");
-  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).visibility === "visible", { timeout: 2000 }, chip);
+  assert.equal((await look()).shown, false, "a pointer passing over does not bring it out");
+  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "1", { timeout: 2000 }, chip);
   await new Promise((r) => setTimeout(r, 250));
   const out = await look();
   assert.deepEqual([out.opacity, out.clear, out.side], [1, true, "start"], "out beside the badge, toward the card's inside (left of a right-aligned badge)");
@@ -109,16 +111,39 @@ try {
   await page.bringToFront();
   // Gone 300 ms after the pointer leaves.
   await page.mouse.move(0, 0);
-  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).visibility === "hidden", { timeout: 2000 }, chip);
+  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "0", { timeout: 2000 }, chip);
+  // Hidden, no pointer reaches it.
+  assert.equal(await page.$eval(chip, (a) => { const r = a.getBoundingClientRect(); return r.width * r.height; }), 0, "hidden, it covers nothing");
   // The keyboard: on the badge the chip comes out at once, the next Tab is on it, Enter opens, Escape goes back.
   await page.focus(badge);
   await page.keyboard.down("Shift"); await page.keyboard.press("Tab"); await page.keyboard.up("Shift");
   await page.keyboard.press("Tab"); // the badge, by the keyboard, as :focus-visible wants
   assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-badge");
-  assert.equal((await look()).visibility, "visible", "the keyboard on the badge shows it");
+  assert.equal((await look()).shown, true, "the keyboard on the badge shows it");
   await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-appeal zh-seen");
+  // A pause on 「有人申诉」 (longer than the pointer's 300 ms): the chip is still out, and the next Tab is on it.
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal((await look()).shown, true, "the keyboard on 「有人申诉」 keeps it out");
   await page.keyboard.press("Tab");
-  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-offer zh-chip", "Tab: 「有人申诉」, then the chip");
+  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-offer zh-chip", "Tab: 「有人申诉」, then the chip, after a pause too");
+  // Shift+Tab from what follows (here a button after the answer) comes back to it, the last of the badge's, then
+  // 「有人申诉」, the badge.
+  await page.evaluate(() => document.body.append(Object.assign(document.createElement("button"), { id: "after", textContent: "后面" })));
+  await page.keyboard.press("Tab");
+  await page.$eval("#after", (b) => b.focus());
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal((await look()).shown, false, "the keyboard gone, the chip is gone");
+  const back = [];
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.down("Shift"); await page.keyboard.press("Tab"); await page.keyboard.up("Shift");
+    back.push(await page.evaluate(() => document.activeElement.closest("[name]")?.getAttribute("name") + " " + document.activeElement.className));
+    if (i === 0) assert.equal((await look()).shown, true, "Shift+Tab onto the chip shows it");
+  }
+  assert.deepEqual(back, ["201 zhai-offer zh-chip", "201 zhai-appeal zh-seen", "201 zhai-badge"], "Shift+Tab: the chip, 「有人申诉」, the badge");
+  await page.$eval("#after", (b) => b.remove());
+  await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-offer zh-chip");
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-badge", "Escape: back on the badge");
   await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
@@ -172,6 +197,15 @@ try {
     { key: "answer:202", who: `${answers[1].name} 的回答`, pct: scores[1], seen: null, go: TEXT.appealButton, shown: true },
   ]);
   assert.match(await panel.$eval("#status", (s) => s.textContent), /这是知乎问题页，已加载 3 条回答/);
+  // The page reports its answers after every change it sees (a click on a badge, a node added): the rows that did not
+  // change are not drawn again, and the keyboard stays on the entry it was on.
+  await panel.focus("#answer-list li:nth-child(2) button.appeal");
+  await panel.evaluate(() => { window.__on = document.activeElement; window.__redrawn = 0; new MutationObserver((m) => { window.__redrawn += m.length; }).observe(document.getElementById("answer-list"), { childList: true, subtree: true, characterData: true }); });
+  await qPage.click('[name="201"] .zhai-badge');
+  await qPage.evaluate(() => document.body.append(Object.assign(document.createElement("p"), { textContent: "一段新加的内容" })));
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual(await panel.evaluate(() => [window.__on.isConnected, document.activeElement === window.__on, window.__redrawn]), [true, true, 0], "the list is not drawn again, the keyboard stays");
+  await qPage.click('[name="201"] .zhai-badge'); // the highlights off again
   const listed = log.length;
   await panel.evaluate(() => document.querySelectorAll("#answer-list li")[1].querySelector("button.appeal").click());
   const second = decodeHandoff((await waitOpened(6)).split("#")[1]);

@@ -92,10 +92,32 @@ try {
     const e = await p.$eval(sel, (a) => ({ text: a.textContent, label: a.getAttribute("aria-label"), title: a.title, role: a.getAttribute("role"), tab: a.tabIndex, attrs: a.getAttributeNames().sort(), tag: a.tagName }));
     assert.deepEqual(e, { text: "申诉", label: R.TEXT.appealButton, title: R.TEXT.appealGoTip, role: "link", tab: 0, attrs: ["aria-label", "class", "role", "tabindex", "title"], tag: "SPAN" });
     await p.mouse.move(0, 0);
-    await p.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).visibility === "hidden", { timeout: 2000 }, sel);
+    await p.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "0", { timeout: 2000 }, sel);
     await out(p, sel);
     const box = await p.$eval(sel, (a) => { const r = a.getBoundingClientRect(), b = a.parentElement.getBoundingClientRect(); return r.right <= b.left || r.left >= b.right; });
     assert.equal(box, true, "beside the badge, not over it");
+    // The keyboard reaches it from the badge with Tab and back from what follows with Shift+Tab, however long it
+    // waits between keys (hidden, it stays in the Tab order); it is out while the keyboard is on it.
+    await p.mouse.move(0, 0);
+    const where = () => p.evaluate((sel) => { const a = document.activeElement; return a === document.querySelector(sel) ? "chip" : a === document.querySelector(sel).parentElement ? "badge" : a.id === "after" ? "after" : a.className || a.tagName; }, sel);
+    const shown = () => p.$eval(sel, (a) => getComputedStyle(a).scale === "1");
+    await p.evaluate(() => document.body.append(Object.assign(document.createElement("button"), { id: "after", textContent: "后面" })));
+    await p.$eval(sel, (a) => a.parentElement.focus());
+    await p.keyboard.down("Shift"); await p.keyboard.press("Tab"); await p.keyboard.up("Shift");
+    await p.keyboard.press("Tab");
+    assert.deepEqual([await where(), await shown()], ["badge", true]);
+    await pause(1000);
+    await p.keyboard.press("Tab");
+    assert.deepEqual([await where(), await shown()], ["chip", true], "Tab after a pause: on the chip");
+    await p.$eval("#after", (b) => b.focus());
+    await pause(1000);
+    assert.equal(await shown(), false);
+    const back = [];
+    while (back.length < 50 && (await where()) !== "chip") { await p.keyboard.down("Shift"); await p.keyboard.press("Tab"); await p.keyboard.up("Shift"); back.push(await where()); }
+    assert.deepEqual([await where(), await shown()], ["chip", true], "Shift+Tab comes back to the chip: " + back.join(" "));
+    await p.keyboard.down("Shift"); await p.keyboard.press("Tab"); await p.keyboard.up("Shift");
+    assert.equal(await where(), "badge", "then the badge");
+    await p.evaluate(() => { document.activeElement.blur(); document.getElementById("after").remove(); });
     // The page's DOM, without the scripts and styles this test put in it.
     const dom = await p.evaluate(() => { const c = document.documentElement.cloneNode(true); c.querySelectorAll("script, style").forEach((s) => s.remove()); return c.outerHTML; });
     const hit = /#d=|review\/new|zhihuman/.exec(dom);
@@ -106,7 +128,7 @@ try {
     await p.$eval(sel, (a) => a.parentElement.scrollIntoView({ block: "center" }));
     const at = await p.$eval(sel, (a) => { const r = a.parentElement.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
     await p.mouse.move(...at);
-    await p.waitForFunction((sel) => { const c = getComputedStyle(document.querySelector(sel)); return c.visibility === "visible" && c.opacity === "1"; }, { timeout: 2000 }, sel);
+    await p.waitForFunction((sel) => { const c = getComputedStyle(document.querySelector(sel)); return c.scale === "1" && c.opacity === "1"; }, { timeout: 2000 }, sel);
   }
   // What the extension was asked to open is what its background opens, from a page of this site.
   const accepted = (list, pageUrl) => { for (const m of list) assert.equal(openTarget(m, true, pageUrl), m.url, "the background opens it"); };
@@ -152,15 +174,15 @@ try {
     // Reduced motion: it only fades, it does not slide. A touch-only device (no hover, a coarse pointer): always
     // shown, as a small chip after the score, inside the badge's line.
     await p.mouse.move(0, 0);
-    const look = () => p.$eval('[name="201"] .zhai-offer', (a) => { const c = getComputedStyle(a); return [c.visibility, c.position, c.transform]; });
+    const look = () => p.$eval('[name="201"] .zhai-offer', (a) => { const c = getComputedStyle(a); return [c.scale, c.position, c.transform]; });
     const cdp = await p.createCDPSession();
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     await p.waitForFunction(() => getComputedStyle(document.querySelector('[name="201"] .zhai-offer')).transform === "none", { timeout: 2000 });
-    assert.deepEqual(await look(), ["hidden", "absolute", "none"]);
+    assert.deepEqual(await look(), ["0", "absolute", "none"]);
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }] });
-    await p.waitForFunction(() => getComputedStyle(document.querySelector('[name="201"] .zhai-offer')).visibility === "visible", { timeout: 2000 });
-    assert.deepEqual(await look(), ["visible", "static", "none"]);
+    await p.waitForFunction(() => getComputedStyle(document.querySelector('[name="201"] .zhai-offer')).position === "static", { timeout: 2000 });
+    assert.deepEqual(await look(), ["none", "static", "none"]);
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await p.close();
     ok("知乎: the one-click appeal beside both finished scores, with the host's hand-off from the start of each answer; its click and Enter only ask the extension, which opens it; the switch takes it away and back; nothing requested; reduced motion fades only, a touch-only device shows it always");

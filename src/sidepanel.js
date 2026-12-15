@@ -378,32 +378,54 @@ function hideAppeal() {
 // and 「认为误报？去申诉」 with the one-click appeal its badge has (the same conditions: the list's switch, a known
 // build, an excerpt). Here they are always shown, not on hover. `answersTab` is the tab whose answers are listed.
 const ANSWER_LEVEL = { ai: "判为 AI", some: "部分有 AI 信号", clear: "未见明显 AI 信号" };
+// The page reports its answers after every change it sees, mostly with nothing new: a row is redrawn only when what it
+// shows changed, and in place, so that the keyboard (or a screen reader) on one of its entries stays where it was.
 function renderAnswers() {
   const box = els.answers;
   if (!box || answersTab == null) return;
   const list = Array.isArray(feedStats.get(answersTab)?.answers) ? feedStats.get(answersTab).answers : [];
-  box.replaceChildren(...list.filter((a) => a && typeof a.key === "string" && Number.isSafeInteger(a.pct)).map((a, i) => {
-    const li = document.createElement("li");
-    li.dataset.key = a.key;
-    const who = document.createElement("span"); who.className = "who"; who.textContent = a.name ? `${a.name} 的回答` : `第 ${i + 1} 条回答`;
-    const pct = document.createElement("span"); pct.className = "pct"; pct.dataset.level = a.level ?? ""; pct.textContent = `${a.scope === "excerpt" ? "摘要 " : ""}${a.pct}% AI`;
-    pct.title = ANSWER_LEVEL[a.level] ?? "";
-    li.append(who, pct);
-    const acts = document.createElement("span"); acts.className = "acts";
-    if (typeof a.appeal === "string") {
-      const seen = document.createElement("a"); seen.className = "appeal"; seen.href = "#"; seen.textContent = els.appealSeen.textContent; seen.title = els.appealSeen.title;
-      seen.addEventListener("click", (e) => { e.preventDefault(); openInTab({ type: "open-appeal", link: a.appeal }); });
-      acts.append(seen);
-    }
-    if (typeof a.offer === "string") {
-      const go = document.createElement("button"); go.type = "button"; go.className = "appeal"; go.textContent = els.appealGo.textContent; go.title = els.appealGo.title;
-      go.addEventListener("click", () => openInTab({ type: "open-submit", url: a.offer }));
-      acts.append(go);
-    }
-    if (acts.childElementCount) li.append(acts);
+  const had = new Map([...box.children].map((li) => [li.dataset.key, li]));
+  const focused = box.contains(document.activeElement) ? document.activeElement : null;
+  let refocus = null;
+  const rows = list.filter((a) => a && typeof a.key === "string" && Number.isSafeInteger(a.pct)).map((a, i) => {
+    const sig = JSON.stringify([a.name ? a.name : i, a.pct, a.level ?? "", a.scope ?? "", a.appeal ?? null, a.offer ?? null]);
+    const old = had.get(a.key);
+    had.delete(a.key);
+    if (old && old.dataset.sig === sig) return old;
+    const li = answerRow(a, i);
+    li.dataset.sig = sig;
+    // The keyboard was on this row's entry: it goes to the same entry of the row drawn in its place.
+    if (old && focused && old.contains(focused)) refocus = li.querySelector(focused.tagName.toLowerCase() + ".appeal") ?? li.querySelector(".appeal");
+    old?.remove();
     return li;
-  }));
+  });
+  for (const li of had.values()) li.remove();
+  rows.forEach((li, i) => { if (box.children[i] !== li) box.insertBefore(li, box.children[i] ?? null); });
+  // A row that moved keeps the keyboard on its entry too.
+  if (refocus) refocus.focus();
+  else if (focused?.isConnected && document.activeElement !== focused) focused.focus();
   box.hidden = !box.childElementCount;
+}
+function answerRow(a, i) {
+  const li = document.createElement("li");
+  li.dataset.key = a.key;
+  const who = document.createElement("span"); who.className = "who"; who.textContent = a.name ? `${a.name} 的回答` : `第 ${i + 1} 条回答`;
+  const pct = document.createElement("span"); pct.className = "pct"; pct.dataset.level = a.level ?? ""; pct.textContent = `${a.scope === "excerpt" ? "摘要 " : ""}${a.pct}% AI`;
+  pct.title = ANSWER_LEVEL[a.level] ?? "";
+  li.append(who, pct);
+  const acts = document.createElement("span"); acts.className = "acts";
+  if (typeof a.appeal === "string") {
+    const seen = document.createElement("a"); seen.className = "appeal"; seen.href = "#"; seen.textContent = els.appealSeen.textContent; seen.title = els.appealSeen.title;
+    seen.addEventListener("click", (e) => { e.preventDefault(); openInTab({ type: "open-appeal", link: a.appeal }); });
+    acts.append(seen);
+  }
+  if (typeof a.offer === "string") {
+    const go = document.createElement("button"); go.type = "button"; go.className = "appeal"; go.textContent = els.appealGo.textContent; go.title = els.appealGo.title;
+    go.addEventListener("click", () => openInTab({ type: "open-submit", url: a.offer }));
+    acts.append(go);
+  }
+  if (acts.childElementCount) li.append(acts);
+  return li;
 }
 async function renderAppeal(complete, cut) {
   hideAppeal();

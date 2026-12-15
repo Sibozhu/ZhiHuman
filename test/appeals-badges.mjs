@@ -31,6 +31,22 @@ try {
     return { state: b.dataset.state, level: b.dataset.level, label: clone.textContent, title: b.title, aria: b.getAttribute("aria-label"), color: css.color, bg: css.backgroundColor, border: css.borderColor, style: css.borderStyle };
   });
 
+  // The badge's middle, with 「有人申诉」 in it: still the badge's own (its score), as on 知乎; 「有人申诉」 is shown, to its
+  // right, in the badge's line. A real click on the middle does what a click on the score does (`went`: where the page
+  // would have gone), and opens nothing.
+  async function middle(p, badge, seen, went) {
+    const at = await p.$eval(badge, (b) => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    assert.equal(await p.evaluate(([x, y], sel) => document.elementFromPoint(x, y) === document.querySelector(sel), at, badge), true, "the middle of the badge is the badge's");
+    const s = await p.$eval(seen, (a) => { const r = a.getBoundingClientRect(), b = a.parentElement.getBoundingClientRect(), c = getComputedStyle(a);
+      return { left: r.left, shown: r.width > 0 && c.visibility === "visible" && c.opacity === "1", inside: r.top >= b.top - 1 && r.bottom <= b.bottom + 1 && r.right <= b.right }; });
+    assert.ok(s.left > at[0] + 4, "「有人申诉」 is right of the middle");
+    assert.deepEqual([s.shown, s.inside], [true, true], "「有人申诉」 shown, in the badge");
+    await p.evaluate(() => { window.went = []; navigation.addEventListener("navigate", (e) => { window.went.push(e.destination.url); e.preventDefault(); }); });
+    await p.mouse.click(...at);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(await p.evaluate(() => [window.went, window.opened]), [went, []]);
+  }
+
   { // B 站: a cover whose score the host already had.
     const bvid = "BV1xx411c7m1", other = "BV1xx411c7m2";
     const card = (id) => `<div class="bili-video-card"><a class="bili-video-card__image--link" href="https://www.bilibili.com/video/${id}/" style="display:block;width:240px;height:135px"><img width="240" height="135" alt=""></a></div>`;
@@ -56,6 +72,8 @@ try {
     assert.deepEqual(await look(p, badge), before, "score, label and colours as before");
     assert.deepEqual(await p.$eval(`${badge} > .zhb-appeal`, (a) => [a.textContent, a.title, a.getAttribute("role"), a.getAttribute("href")]), [TEXT.appealed, TEXT.appealedTip, "link", null]);
     assert.equal(await p.$(`.zhb-badge[data-bvid="${other}"] .zhb-appeal`), null);
+    // The middle is the score's: a click there is the cover's, the video's page.
+    await middle(p, badge, `${badge} > .zhb-appeal`, [`https://www.bilibili.com/video/${bvid}/`]);
     await p.click(`${badge} > .zhb-appeal`);
     await p.focus(`${badge} > .zhb-appeal`); await p.keyboard.press("Enter");
     await new Promise((r) => setTimeout(r, 200));
@@ -99,6 +117,8 @@ try {
     assert.deepEqual(await look(p, badge), before);
     assert.deepEqual(await p.$eval(`${badge} > .zh-douban-appeal`, (a) => [a.textContent, a.title, a.getAttribute("role")]), [TEXT.appealed, TEXT.appealedTip, "link"]);
     assert.equal(await p.$("#other .zh-douban-appeal"), null);
+    // The middle is the score's: a finished score takes no click, and nothing is opened.
+    await middle(p, badge, `${badge} > .zh-douban-appeal`, []);
     await p.click(`${badge} > .zh-douban-appeal`);
     await p.focus(`${badge} > .zh-douban-appeal`); await p.keyboard.press(" ");
     await new Promise((r) => setTimeout(r, 200));
