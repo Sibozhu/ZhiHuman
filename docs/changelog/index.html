@@ -12,27 +12,29 @@
 <meta property="og:description" content="人乎（ZhiHuman）每个版本改了什么。">
 <meta property="og:url" content="https://zhihuman.web.app/changelog/">
 <meta property="og:image" content="https://zhihuman.web.app/assets/zhihu-hero.jpg">
-<meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../assets/site.css?v=468f24a6">
+<link rel="stylesheet" href="../assets/site.css?v=dade569b">
 </head>
 <body>
+<a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="../"><img src="../assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航"><a href="../">首页</a><a href="../#other-installs">安装</a><a href="../#platforms">已适配平台</a><a href="../roadmap/">路线图</a><a href="../allowlist/">白名单</a><a href="../submit/">申请加入白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
+    <nav aria-label="网站导航"><a href="../#other-installs">安装</a><a href="../#platforms">效果</a><a href="../#progress">参与开发</a><a href="../roadmap/">路线图</a><a href="../allowlist/">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
   </div>
 </header>
-<main>
+<script>{const h=document.querySelector("header.top"),s=()=>document.documentElement.style.setProperty("--header-h",h.offsetHeight+"px");s();if(window.ResizeObserver)new ResizeObserver(s).observe(h)}</script>
+<main id="main">
 
 <section class="wrap page-head guide-head">
   <h1>更新记录</h1>
   <p class="lead">0.12.3 以来每个版本改了什么。更早的版本和安装包在 <a href="https://github.com/Sibozhu/ZhiHuman/releases" target="_blank" rel="noopener">GitHub 的发布页</a>。</p>
-  <p class="muted">新版本先列在这里，随后发布到 GitHub 和 Chrome 应用店。应用店需要审核，通常会晚几天。</p>
+  <p class="muted">新版本先列在这里，标为「尚未发布」，随后发布到 GitHub 和 Chrome 商店。商店需要审核，通常会晚几天。目前最新的发布版是 <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0" target="_blank" rel="noopener">v0.21.0</a>。</p>
 </section>
 <section class="wrap prose guide-body">
-  <h2 id="v0.23.0">0.23.0 <small>2026-12-15</small></h2>
+  <h2 id="v0.23.0">0.23.0 <small>2026-12-15</small> <span class="unreleased">尚未发布</span></h2>
   <ul><li>Chrome 版会在侧边栏问一次要不要分享匿名使用统计，默认不分享。同意后每天最多发送一次检测次数、字数、活跃天数和分数分布，附一个只用来限流的随机编号，不含正文、网址和帖子，随时能在设置里关掉。</li><li>检测足迹改为显示近 7 天的次数、来源以及主动和自动检测各有多少。「检测当前页面」回到侧边栏最上方。</li><li>知乎和豆瓣的标记检测出错后可以点击重试。知乎只出了开头的结果，会在重新开启后补完。</li></ul>
   <h2 id="v0.21.0">0.21.0 <small>2026-12-14</small></h2>
   <ul><li>侧边栏新增七日趋势卡，查看今日和累计检测次数。点击卡片可查看近 13 周热力图、累计字数、来源分布和缓存复用次数。</li><li>检测足迹从本次升级后开始统计，仅保存在本机，可随时清空。无痕窗口不计入。</li></ul>

@@ -12,19 +12,21 @@
 <meta property="og:description" content="需要 Chrome 121 或更新版本。">
 <meta property="og:url" content="https://zhihuman.web.app/install/chrome/">
 <meta property="og:image" content="https://zhihuman.web.app/assets/zhihu-hero.jpg">
-<meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../../assets/site.css?v=468f24a6">
+<link rel="stylesheet" href="../../assets/site.css?v=dade569b">
 </head>
 <body>
+<a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="../../"><img src="../../assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航"><a href="../../">首页</a><a href="../../#other-installs">安装</a><a href="../../#platforms">已适配平台</a><a href="../../roadmap/">路线图</a><a href="../../allowlist/">白名单</a><a href="../../submit/">申请加入白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
+    <nav aria-label="网站导航"><a href="../../#other-installs" aria-current="true">安装</a><a href="../../#platforms">效果</a><a href="../../#progress">参与开发</a><a href="../../roadmap/">路线图</a><a href="../../allowlist/">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
   </div>
 </header>
-<main>
+<script>{const h=document.querySelector("header.top"),s=()=>document.documentElement.style.setProperty("--header-h",h.offsetHeight+"px");s();if(window.ResizeObserver)new ResizeObserver(s).observe(h)}</script>
+<main id="main">
 
 <section class="wrap page-head guide-head">
   <a class="guide-back" href="../../#other-installs">← 所有安装方式</a>
@@ -55,10 +57,10 @@
   <p>在 Chrome 里打开 PDF（比如 arXiv 论文），点工具栏的人乎图标，再点<strong>检测当前页面</strong>。侧边栏读取整个 PDF（最多前 80 页），略过页眉页脚、公式、表格和参考文献后检测，结果只显示在侧边栏。网页里嵌入的 PDF 预览也能检测。电脑上的 PDF 可以点<strong>打开 PDF</strong>或拖进侧边栏。arXiv 的 HTML 全文按网页检测，可以在网页里高亮。</p>
 
   <h2>管理自动标记</h2>
-  <p>点侧边栏底部的<strong>自动标记</strong>，分别管理知乎、哔哩哔哩和豆瓣。后台检测也可以在这里关闭。</p>
+  <p>点侧边栏底部的<strong>自动标记</strong>，分别管理知乎、B 站（开关名为<strong>哔哩哔哩</strong>）和豆瓣。后台检测也可以在这里关闭。</p>
   <p>新版自动标记中，「…」表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。</p>
   <h2>在 B 站浏览</h2>
-  <p>登录 B 站，开启<strong>哔哩哔哩</strong>并授权访问主站、个人空间和搜索页。已开启的用户可点<strong>补齐个人空间和搜索页授权</strong>。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
+  <p>登录 B 站，开启<strong>哔哩哔哩</strong>（B 站）并授权访问主站、个人空间和搜索页。已开启的用户可点<strong>补齐个人空间和搜索页授权</strong>。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
   <h2>在知乎浏览</h2>
   <p>在知乎下点<strong>授权专栏文章页</strong>，即可在专栏标题旁查看标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>关闭侧边栏后继续检测</strong>。</p>
