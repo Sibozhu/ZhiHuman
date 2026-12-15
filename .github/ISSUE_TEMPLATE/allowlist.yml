@@ -1,12 +1,14 @@
-name: 申请加入白名单
-description: 内容被误判为 AI 写作？提交证据，申请加入人乎白名单。
-title: "[白名单申请] "
+name: 申请核验
+description: 内容被误报为 AI 写作？提交证据申请核验，通过后加入人乎白名单。
+title: "[申请核验] "
 labels: ["allowlist"]
 body:
   - type: markdown
     attributes:
       value: |
         这份申请会公开显示在 GitHub 上。审核通过后，维护者会把对应内容加进[白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。规则见 [allowlist/README.md](https://github.com/Sibozhu/ZhiHuman/blob/main/allowlist/README.md)。
+
+        读到这份申请、也觉得这篇内容是人写的，可以给这个 Issue 点 👍。👍 只用来安排审核的先后，不决定是否收录。
   - type: dropdown
     id: type
     attributes:
