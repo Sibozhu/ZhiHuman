@@ -1,4 +1,4 @@
-// Built by scripts/site.mjs from src/appeal_rules.js (sha256 127a697fe278) and site/appeals.js.
+// Built by scripts/site.mjs from src/appeal_rules.js (sha256 79feda5d0b61) and site/appeals.js.
 (function () {
 "use strict";
 const R = (function () {
@@ -51,14 +51,17 @@ const FIREBASE_PROJECT = "zhihuman-review";
 
 // Sizes and counts. Excerpt lengths count characters (code points) with all white space removed.
 const LIMITS = {
-  body: 4000, // bytes of one POST body (UTF-8)
+  // Bytes of one POST body (UTF-8). A submit with the longest address, token and excerpt the checks let through,
+  // every character of them at its longest in JSON, fits (test/appeal-rules.mjs works it out).
+  body: 8192,
   excerptMin: 20,
   excerptMax: 300,
   excerptLines: 12,
   excerptChars: 600, // all characters of one excerpt, white space included
   excerptInput: 20000, // longer input is refused before any work is done on it
   token: 2048, // characters of a Turnstile token
-  url: 2048,
+  url: 2048, // characters of a link pasted into the form or given to postFromUrl
+  postUrl: 512, // characters of the post's address in a request: printable ASCII (the pages send postLink's)
   key: 64,
   handoff: 8000, // characters of the base64url data after #d=
   page: 20, // claims on one page of the list
@@ -193,6 +196,7 @@ const TEXT = {
   appealed: "有人申诉",
   appealedTip: "有读者认为这篇被误报，点开看申诉和投票（人乎不对申诉做评价）",
   appealButton: "认为误报？去申诉",
+  appealGoTip: "打开人乎网站的提交页：先给你看将要发送的帖子链接、开头一段摘录和分数，你确认后才会发送",
   noExcerpt: "这篇的文字无法自动生成摘录，可以到网站表单提交",
 };
 
@@ -248,6 +252,14 @@ const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
 const plain = (o) => !!o && typeof o === "object" && !Array.isArray(o);
 const whole = (v, min, max) => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
 const validId = (p, id) => typeof id === "string" && new RegExp(PLATFORMS[p].id).test(id);
+// 知乎 and 豆瓣 number their posts: 0123 is post 123, so the leading zeros go before any key is made (one post, one
+// appeal), and a number of zeros only is no post at all. null when there is no such post. B 站 ids stay as they are.
+function canonicalId(p, id) {
+  if (!validId(p, id)) return null;
+  if (p !== "zhihu" && p !== "douban") return id;
+  const n = id.replace(/^0+/, "");
+  return n || null;
+}
 
 // The post a link names: { p, t, id } in the vocabulary's terms, or null. Accepted: http or https, the mobile hosts,
 // a trailing slash, any query (tracking parameters, B 站's ?p= part number) and any #fragment. Not accepted: short
@@ -277,9 +289,12 @@ function postFromUrl(href) {
   } else if (host === "m.douban.com") {
     if ((g = /^\/(movie|book|music)\/review\/(\d{1,24})\/?$/.exec(path))) r = { p: "douban", t: g[1], id: g[2] };
   }
-  return r && validId(r.p, r.id) ? r : null;
+  const id = r ? canonicalId(r.p, r.id) : null;
+  return id ? { p: r.p, t: r.t, id: id } : null;
 }
 
+// The key of an appeal is made from the canonical id (no leading zeros: canonicalId), so parseKey refuses any other
+// spelling of it.
 // A review on 豆瓣 has one number across the site: on any of movie., book., music. and www.douban.com it is the same
 // review, and every host but its own redirects to its own (checked on real reviews, see test/appeal-rules.mjs).
 // So an appeal about a 豆瓣 review is keyed `douban:www:<id>` whatever address it came by (decision 20), and the
@@ -287,9 +302,10 @@ function postFromUrl(href) {
 function appealOf(post) {
   if (!plain(post) || typeof post.p !== "string" || !own(PLATFORMS, post.p)) return null;
   const site = PLATFORMS[post.p];
-  if (typeof post.t !== "string" || !own(site.types, post.t) || !validId(post.p, post.id)) return null;
-  if (post.p === "douban") return { key: "douban:www:" + post.id, p: "douban", t: "www", id: post.id, t0: post.t };
-  return { key: post.p + ":" + post.t + ":" + post.id, p: post.p, t: post.t, id: post.id };
+  const id = typeof post.t === "string" && own(site.types, post.t) ? canonicalId(post.p, post.id) : null;
+  if (!id) return null;
+  if (post.p === "douban") return { key: "douban:www:" + id, p: "douban", t: "www", id: id, t0: post.t };
+  return { key: post.p + ":" + post.t + ":" + id, p: post.p, t: post.t, id: id };
 }
 function appealKey(post) {
   const a = appealOf(post);
@@ -333,9 +349,11 @@ function postLabel(claim) {
   const site = PLATFORMS[claim.p], t = claim.p === "douban" && own(site.types, claim.t0) ? claim.t0 : claim.t;
   return own(site.types, t) ? site.name + " · " + site.types[t].name : "";
 }
-// The form of the submit page with a post's address filled in (no words): /submit/#u=<address>.
+// The submit page: /review/new/. The old /submit/ only forwards there, for older links and older extensions.
+const SUBMIT_PATH = "/review/new/";
+// The form of the submit page with a post's address filled in (no words): /review/new/#u=<address>.
 function submitFormUrl(link) {
-  return SITE + "/submit/" + (typeof link === "string" && postFromUrl(link) ? "#u=" + encodeURIComponent(link) : "");
+  return SITE + SUBMIT_PATH + (typeof link === "string" && postFromUrl(link) ? "#u=" + encodeURIComponent(link) : "");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -485,7 +503,8 @@ const excerptLines = (text) => String(text).split("\n").length;
 const PHONE = /(?<![0-9])1[3-9](?:[ -]?[0-9]){9}(?![0-9])/;
 const ID_CARD = /(?<![0-9])[1-9][0-9]{5}(?:18|19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{3}[0-9Xx](?![0-9A-Za-z])/;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
-const LINK = /https?:\/\/|www\./i;
+// "www." only where a word starts: 「Awww.」 and 「wwwwww.」 are no address.
+const LINK = /https?:\/\/|(?<![A-Za-z0-9])www\./i;
 // The checks every excerpt passes, on the endpoint and before: { ok: true, text } with the text as it is kept, or
 // { ok: false, code } with the first rule it breaks: chars, length, personal, link (invalid when it is no text).
 // Personal details and links are looked for in the NFKC form too, so that full-width digits do not slip through.
@@ -698,7 +717,7 @@ const listHash = (key) => sha256Hex(listHashInput(key)).slice(0, 12);
 const rejectDigest = () => sha256Hex(REJECT.join(",")).slice(0, 16);
 
 // ---------------------------------------------------------------------------------------------------------------
-// The one-click hand-off: what the extension puts after #d= of /submit/, and what the page reads back.
+// The one-click hand-off: what the extension puts after #d= of /review/new/, and what the page reads back.
 
 // The excerpt, score, scope and build of a one-click appeal, checked and encoded; null if any of it would be
 // refused (the extension shows no button then).
@@ -711,7 +730,7 @@ function encodeHandoff(h) {
 }
 function handoffUrl(h) {
   const d = encodeHandoff(h);
-  return d ? SITE + "/submit/#d=" + d : null;
+  return d ? SITE + SUBMIT_PATH + "#d=" + d : null;
 }
 // The data of a #d= fragment (with or without the "#d="), or null.
 function decodeHandoff(fragment) {
@@ -769,7 +788,8 @@ function checkSubmit(b) {
   const base = ["op", "src", "url", "text", "vid", "token", "xb"], ext = base.concat(["s", "sc", "m", "x"]);
   if (!plain(b) || b.op !== "submit" || (b.src !== "ext" && b.src !== "web") || !exactly(b, b.src === "ext" ? ext : base)) return { ok: false, code: "invalid" };
   if (b.xb !== XB || typeof b.vid !== "string" || !VID_RE.test(b.vid) || typeof b.token !== "string" || !TOKEN_RE.test(b.token)) return { ok: false, code: "invalid" };
-  const post = postFromUrl(b.url), appeal = post && appealOf(post);
+  // The address is bounded on its own: the pages send the post's own address (postLink), a few dozen characters.
+  const post = typeof b.url === "string" && b.url.length <= LIMITS.postUrl && /^[\x21-\x7e]+$/.test(b.url) ? postFromUrl(b.url) : null, appeal = post && appealOf(post);
   if (!appeal) return { ok: false, code: "url" };
   const ex = checkExcerpt(b.text);
   if (!ex.ok) return { ok: false, code: ex.code };
@@ -892,7 +912,7 @@ function dayOf(ms) {
   return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
 }
 
-return { PLATFORMS, SCOPES, HOST, SITE, FIREBASE_PROJECT, LIMITS, HOURLY, LIST, PICKS, ACTIONS, STORAGE, XB, BUILDS, MIN_VERSION, REPORT_REASONS, PARTS, DELETE_REASONS, TEXT, ERRORS, errorText, fill, BANNED, NEGATIONS, bannedIn, postFromUrl, appealOf, appealKey, parseKey, reviewPath, reviewUrl, keyFromPath, postLink, linkHost, postLabel, submitFormUrl, UNICODE_VERSION, REJECT, REJECT_SHA, isRejected, rejectedIn, stripRejected, codePointLabel, normalizeExcerpt, excerptLength, excerptLines, checkExcerpt, sameExcerpt, excerptFromStart, versionAtLeast, MODEL_RE, VERSION_RE, knownBuild, scoreLine, utf8, fromUtf8, base64url, fromBase64url, sha256Hex, listHashInput, listHash, rejectDigest, encodeHandoff, handoffUrl, decodeHandoff, checkHandoff, VID_RE, TOKEN_RE, PASS_RE, UT_RE, RC_RE, byteLength, checkRequest, checkSubmit, checkVote, checkReport, PUBLIC_FIELDS, claimDocUrl, boardDocUrl, boardFromDoc, fromFirestore, publicClaim, claimFromDoc, dayOf };
+return { PLATFORMS, SCOPES, HOST, SITE, FIREBASE_PROJECT, LIMITS, HOURLY, LIST, PICKS, ACTIONS, STORAGE, XB, BUILDS, MIN_VERSION, REPORT_REASONS, PARTS, DELETE_REASONS, TEXT, ERRORS, errorText, fill, BANNED, NEGATIONS, bannedIn, postFromUrl, appealOf, appealKey, parseKey, reviewPath, reviewUrl, keyFromPath, postLink, linkHost, postLabel, SUBMIT_PATH, submitFormUrl, UNICODE_VERSION, REJECT, REJECT_SHA, isRejected, rejectedIn, stripRejected, codePointLabel, normalizeExcerpt, excerptLength, excerptLines, checkExcerpt, sameExcerpt, excerptFromStart, versionAtLeast, MODEL_RE, VERSION_RE, knownBuild, scoreLine, utf8, fromUtf8, base64url, fromBase64url, sha256Hex, listHashInput, listHash, rejectDigest, encodeHandoff, handoffUrl, decodeHandoff, checkHandoff, VID_RE, TOKEN_RE, PASS_RE, UT_RE, RC_RE, byteLength, checkRequest, checkSubmit, checkVote, checkReport, PUBLIC_FIELDS, claimDocUrl, boardDocUrl, boardFromDoc, fromFirestore, publicClaim, claimFromDoc, dayOf };
 })();
 // The appeals pages (申诉公示): the board (/allowlist/), one appeal (/review/<p>/<t>/<id>) and the form
 // (/review/new/), told apart by data-page on #appeals. scripts/site.mjs builds assets/appeals.js from

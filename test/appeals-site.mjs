@@ -83,11 +83,21 @@ await test("the website builds its pages, the board's three pages and the files 
   }
 });
 
-await test("no word the evidence-based allowlist used is left on the website", () => {
+await test("no word the evidence-based allowlist used is left on the website, in the READMEs or in .github", () => {
+  const OLD = ["已核验", "已人工核验", "核验名单", "证明身份", "可核对的证据", "申请核验", "申请加入白名单"];
   for (const path of [...PAGES, "submit/"]) {
     const html = read(site, path + "index.html");
-    for (const w of ["已核验", "已人工核验", "核验名单", "证明身份", "可核对的证据", "申请核验"]) assert.ok(!html.includes(w), `${path}: ${w}`);
+    for (const w of OLD) assert.ok(!html.includes(w), `${path}: ${w}`);
   }
+  for (const f of ["README.md", "README.en.md", "BUILD.md", "BUILD.en.md", "allowlist/README.md"]) {
+    const md = readFileSync(join(ROOT, f), "utf8");
+    for (const w of [...OLD, "核验", "证据"]) assert.ok(!md.includes(w), `${f}: ${w}`);
+    assert.doesNotMatch(md, /evidence|verified (entr|list)|reviewed allowlist/i, f);
+  }
+  assert.ok(/^## 申诉公示$/m.test(readFileSync(join(ROOT, "README.md"), "utf8")), "README.md has its 申诉公示 section");
+  // The old list's process is gone from .github: no workflow, owners file or issue form of its own.
+  for (const f of ["workflows/allowlist.yml", "CODEOWNERS", "ISSUE_TEMPLATE/allowlist.yml"]) assert.ok(!existsSync(join(ROOT, ".github", f)), f);
+  assert.doesNotMatch(readFileSync(join(ROOT, ".github/workflows/pages.yml"), "utf8"), /allowlist\.(mjs|js)\b/);
 });
 
 await test("the appeals pages are written for their CSP: no inline script, style or handler, scripts from the site only", () => {
@@ -313,7 +323,7 @@ class StandIn {
 // is Cloudflare's documented dummy token. What each widget was asked for is kept for the tests to look at.
 const TURNSTILE_JS = `window.turnstile = { _n: 0,
   render(el, o) { const id = "w" + (++this._n), all = JSON.parse(sessionStorage.getItem("__renders") || "[]");
-    all.push({ sitekey: o.sitekey, action: o.action, appearance: o.appearance }); sessionStorage.setItem("__renders", JSON.stringify(all));
+    all.push({ sitekey: o.sitekey, action: o.action, appearance: o.appearance, size: o.size, width: el.parentElement ? el.parentElement.clientWidth : 0 }); sessionStorage.setItem("__renders", JSON.stringify(all));
     setTimeout(() => { if (o.sitekey === "${BLOCK_KEY}") o["error-callback"]("110200"); else o.callback("${DUMMY_TOKEN}"); }, 25); return id; },
   remove() {}, reset() {}, ready(cb) { cb(); } };`;
 
@@ -473,7 +483,7 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   await untilText(page, R.fill(T.total, { h: 3, a: 5, n: 8 }));
   await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
   assert.equal(cloudflare(page).length, 1);
-  assert.deepEqual(await renders(page, (r) => [r.sitekey, r.action, r.appearance]), [[PASS_KEY, R.ACTIONS.pass, "interaction-only"]]);
+  assert.deepEqual(await renders(page, (r) => [r.sitekey, r.action, r.appearance, r.size]), [[PASS_KEY, R.ACTIONS.pass, "interaction-only", "normal"]]);
   assert.deepEqual(posts(page).map((e) => e.op), ["pass", "vote"]);
   const first = posted(posts(page, "vote")[0]);
   assert.deepEqual(Object.keys(first).sort(), ["key", "op", "pass", "pick", "vid", "xb"]);
@@ -521,6 +531,23 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   await untilText(other, R.fill(T.total, { h: 3, a: 6, n: 9 }));
   assert.notEqual(posted(posts(other, "vote")[0]).vid, first.vid);
   for (const p of [page, tab2, other]) await clean(p);
+});
+
+await test("a 320 px phone: the widget is the compact one where the normal one would not fit", async () => {
+  const s = new StandIn();
+  s.seed("bili:video:BV1xx411c7mD", { h: 2, a: 5, xw: { text: WEB_TEXT, at: s.clock } });
+  for (const [width, size] of [[320, "compact"], [390, "normal"]]) {
+    const page = await tab(s, { width, height: 800 });
+    await go(page, "/review/bili/video/BV1xx411c7mD");
+    await click(page, '.pick[data-pick="h"]');
+    await agree(page);
+    await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
+    const [r] = await renders(page, (x) => x);
+    assert.equal(r.size, size, `${width}: ${r.width} px for the widget`);
+    assert.equal(r.width < 300, size === "compact");
+    await clean(page);
+    await page.close();
+  }
 });
 
 await test("a used-up pass is renewed once and the vote goes through; a blocked Turnstile sends nothing", async () => {
@@ -805,6 +832,7 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   await go(page, "/review/new/");
   assert.equal(await page.title(), T.submitPageTitle);
   assert.equal(await page.$eval("[data-send]", (b) => b.disabled), true);
+  assert.equal(await shownOn(page, "[data-strip]"), false, "「去掉这些字符」 is out of sight until there is something to strip");
   await page.type("#post-url", "https://b23.tv/abc");
   await untilText(page, R.ERRORS.url);
   await page.$eval("#post-url", (i) => { i.value = ""; });
@@ -815,7 +843,7 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   await untilText(page, R.ERRORS.chars);
   assert.ok((await text(page)).includes("U+200B、U+200D"));
   assert.equal(await page.$eval("[data-send]", (b) => b.disabled), true, "refused characters: no sending");
-  assert.equal(await page.$eval("[data-strip]", (b) => b.hidden), false);
+  assert.equal(await shownOn(page, "[data-strip]"), true);
   await page.click("[data-strip]");
   assert.equal(await page.$eval("#excerpt", (t) => t.value), R.stripRejected(typed));
   assert.equal(await page.$eval("[data-send]", (b) => b.disabled), false);
@@ -834,6 +862,8 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   const sent = posted(posts(page, "submit")[0]);
   assert.deepEqual(Object.keys(sent).sort(), ["op", "src", "text", "token", "url", "vid", "xb"], "no score from the form");
   assert.equal(sent.src, "web");
+  assert.equal(sent.url, R.postLink(R.appealOf(R.postFromUrl("https://www.zhihu.com/question/123/answer/4567?utm_source=x"))), "the post's own address, not the pasted one");
+  assert.ok(!sent.url.includes("utm_source"));
   assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.submit]);
   // The same browser again: already. Another browser: merged into the same appeal, its excerpt not kept.
   await go(page, "/review/new/");
@@ -960,6 +990,36 @@ await test("320, 390 and 1440 wide, light and dark: nothing wider than the scree
       });
       assert.deepEqual(wide.out, [], `${name} at ${width}${dark ? " dark" : ""}`);
       assert.ok(wide.scroll <= wide.w, `${name} at ${width}${dark ? " dark" : ""}: no horizontal scroll`);
+      // Every piece of text the reader sees, the small print included, has WCAG AA contrast against what is behind
+      // it (4.5:1; 3:1 from 24 px, or 18.66 px bold). A disabled button is exempt, as WCAG has it.
+      const faint = await page.evaluate(() => {
+        // rgb()/rgba() in 0–255, or color(srgb …) in 0–1 (what color-mix() computes to).
+        const rgb = (c) => {
+          const k = c.startsWith("color(srgb") ? 255 : 1, m = c.replace(/^color\(srgb/, "").match(/[\d.]+/g).map(Number);
+          return { r: m[0] * k, g: m[1] * k, b: m[2] * k, a: m.length > 3 ? m[3] : 1 };
+        };
+        const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+        const lum = (c) => [c.r, c.g, c.b].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+        const behind = (el) => {
+          const layers = [];
+          for (let e = el; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.a > 0) layers.push(c); if (c.a === 1) break; }
+          return layers.reverse().reduce((b, c) => over(c, b), { r: 255, g: 255, b: 255, a: 1 });
+        };
+        const out = [];
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+          const el = t.parentElement;
+          if (!t.textContent.trim() || !el || el.closest(".sr, [disabled], [aria-hidden=true], noscript") || !el.getClientRects().length) continue;
+          const st = getComputedStyle(el);
+          if (st.visibility === "hidden" || Number(st.opacity) === 0) continue;
+          const bg = behind(el), fg = over(rgb(st.color), bg), size = parseFloat(st.fontSize), bold = Number(st.fontWeight) >= 700;
+          const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a), ratio = (hi + 0.05) / (lo + 0.05);
+          const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+          if (ratio < need) out.push(`${el.tagName.toLowerCase()}.${el.className} ${size}px ${ratio.toFixed(2)}:1 「${t.textContent.trim().slice(0, 16)}」`);
+        }
+        return [...new Set(out)].slice(0, 8);
+      });
+      assert.deepEqual(faint, [], `${name} at ${width}${dark ? " dark" : ""}: text below AA contrast`);
       backgrounds[dark] = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       // APPEALS_SHOTS=<dir> keeps a picture of each, for looking at the design.
       if (process.env.APPEALS_SHOTS) await page.screenshot({ path: join(process.env.APPEALS_SHOTS, `${name}-${width}${dark ? "-dark" : ""}.png`), fullPage: true });
