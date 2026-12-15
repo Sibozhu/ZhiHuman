@@ -1,4 +1,5 @@
-# Publishes the project website and the latest allowlist.json to GitHub Pages.
+# Publishes the old GitHub Pages address: pages that redirect to zhihuman.web.app, and the files installed copies
+# still fetch from it (allowlist.json, detector/, downloads/). The website itself is published separately.
 # One-time setup by a repository admin: Settings -> Pages -> Source: GitHub Actions.
 name: Deploy website
 

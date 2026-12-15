@@ -1,10 +1,13 @@
 import {googleEndpoint} from "./pulse-endpoint.mjs";
-// Build the project website for GitHub Pages, including guides and the reviewed allowlist.
+// Build the project website, including guides and the reviewed allowlist.
 //
 //   node scripts/site.mjs [outdir]     (default _site)
 //
-// Static HTML with relative links, so it works at sibozhu.github.io/ZhiHuman/ and on a custom domain.
-// It also publishes allowlist.json, which the extension downloads at most once a day.
+// Static HTML with relative links. The website is zhihuman.web.app (SITE_URL=https://zhihuman.web.app/,
+// SITE_BASE=/). Without SITE_URL this builds the old GitHub Pages copy at sibozhu.github.io/ZhiHuman/ (docs/ on
+// main): every page there only sends the reader on to the same page on zhihuman.web.app, while the files that
+// installed copies still fetch from it stay as they are (allowlist.json, the schema, the assets, detector/ and
+// downloads/).
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
@@ -49,6 +52,8 @@ const [owner, repoName] = REPO.split("/");
 const BASE = process.env.SITE_BASE || `/${repoName}/`;
 const SITE = new URL((process.env.SITE_URL || `https://${owner.toLowerCase()}.github.io${BASE}`).replace(/\/?$/, "/"));
 const CANONICAL = new URL(process.env.CANONICAL_URL || (REPO === "Sibozhu/ZhiHuman" ? "https://zhihuman.web.app/" : SITE.href));
+// A build for another address than the website's own is the old copy: its pages are redirects (see the top).
+const MIRROR = SITE.href !== CANONICAL.href;
 const SCRIPT_FILE = "downloads/zhihuman-zhihu.user.js";
 const DSH_FILE = "downloads/zhihuman-dsh.tgz";
 const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
@@ -741,6 +746,25 @@ function notFound() {
 </section>` });
 }
 
+// A page of the old copy: straight on to the same page of the website. The 404 page goes to the home page.
+function moved(path) {
+  const to = new URL(path === "404" ? "" : path, CANONICAL).href;
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人乎的网站已经搬到 ${esc(CANONICAL.host)}</title>
+${path === "404" ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${esc(to)}">`}
+<meta http-equiv="refresh" content="0; url=${esc(to)}">
+</head>
+<body>
+<p>人乎的网站已经搬到 ${esc(CANONICAL.host)}：<a href="${esc(to)}">${esc(to)}</a></p>
+</body>
+</html>
+`;
+}
+
 // The policy text lives in site/privacy.html; the Chrome Web Store listing links to /privacy/.
 function changelogPage() {
   return page({
@@ -783,18 +807,11 @@ export function buildSite(out) {
   // Nothing refers to this file any more (the drawing is inline). It stays for one release: a stylesheet cached from
   // the previous one still asks for it.
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
-  writeFileSync(join(out, "index.html"), home());
-  writeFileSync(join(out, "roadmap/index.html"), roadmapPage());
-  writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
-  writeFileSync(join(out, "install/firefox/index.html"), firefoxGuide());
-  writeFileSync(join(out, "install/tampermonkey/index.html"), tampermonkeyGuide());
-  writeFileSync(join(out, "install/dsh/index.html"), dshGuide());
-  writeFileSync(join(out, "install/macos/index.html"), macosGuide());
-  writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
-  writeFileSync(join(out, "submit", "index.html"), submitPage());
-  writeFileSync(join(out, "privacy", "index.html"), privacyPage());
-  writeFileSync(join(out, "changelog", "index.html"), changelogPage());
-  writeFileSync(join(out, "404.html"), notFound());
+  const pages = [["", home], ["roadmap/", roadmapPage], ["install/chrome/", chromeGuide], ["install/firefox/", firefoxGuide],
+    ["install/tampermonkey/", tampermonkeyGuide], ["install/dsh/", dshGuide], ["install/macos/", macosGuide],
+    ["allowlist/", () => allowlistPage(items, index)], ["submit/", submitPage], ["privacy/", privacyPage], ["changelog/", changelogPage]];
+  for (const [path, render] of pages) writeFileSync(join(out, path, "index.html"), MIRROR ? moved(path) : render());
+  writeFileSync(join(out, "404.html"), MIRROR ? moved("404") : notFound());
   writeFileSync(join(out, "allowlist.json"), JSON.stringify(index));
   copyFileSync(join(ROOT, "allowlist", "schema.json"), join(out, "allowlist", "schema.json"));
   copyFileSync(join(ROOT, "site", "site.css"), join(out, "assets", "site.css"));

@@ -8,7 +8,7 @@ npm run build
 npm test
 ```
 
-`npm run build` 生成可加载的 `dist/`，`npm run build:firefox` 生成 Firefox 用的 `dist-firefox/`（侧边栏用 `sidebar_action`，后台是事件页，检测模型运行在后台页面里），白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
+`npm run build` 生成可加载的 `dist/`，`npm run build:firefox` 生成 Firefox 用的 `dist-firefox/`（侧边栏用 `sidebar_action`，后台是事件页，检测模型运行在后台页面里），白名单 `allowlist/entries/` 会编进侧边栏。官网是 zhihuman.web.app：`SITE_URL=https://zhihuman.web.app/ SITE_BASE=/ npm run site` 在 `_site/` 生成它，维护者另行发布。不带 `SITE_URL` 时生成的是 GitHub Pages 上的旧地址（`main` 的 `docs/`）：那里每个页面都转到 zhihuman.web.app 的同一页，已安装的旧版本还要用的文件（`allowlist.json`、`detector/`、`downloads/` 等）照常提供。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 

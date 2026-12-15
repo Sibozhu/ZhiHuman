@@ -174,16 +174,32 @@ await test("the side panel skips reviewed Zhihu cards and notes reviewed authors
   delete globalThis.chrome;
 });
 
+// The website as zhihuman.web.app is built (see the private hosting runbook), and the old GitHub Pages copy, which
+// is what a build without SITE_URL makes (docs/ on main).
+const WEBSITE = { SITE_URL: "https://zhihuman.web.app/", SITE_BASE: "/" };
+const buildAt = (out, env) => {
+  const { SITE_URL, SITE_BASE, CANONICAL_URL, REPO, ...rest } = process.env;
+  const r = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...rest, ALLOWLIST_DIR: EXAMPLES, ...env } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return r;
+};
+const PAGES = ["", "roadmap/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "submit/", "privacy/", "changelog/"];
+
 await test("the website builds with the allowlist and the privacy policy", async () => {
   const out = mkdtempSync(join(tmpdir(), "aitext-site-"));
   try {
-    const r = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...process.env, ALLOWLIST_DIR: EXAMPLES } });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
+    buildAt(out, WEBSITE);
     for (const f of ["index.html", "allowlist/index.html", "submit/index.html", "404.html", "allowlist.json", "allowlist/schema.json", "assets/site.css", "assets/allowlist.js", "assets/icon.svg", "assets/zhihu-question.png"]) {
       assert.ok(existsSync(join(out, f)), f);
     }
     assert.deepEqual(JSON.parse(readFileSync(join(out, "allowlist.json"), "utf8")), index);
-    assert.deepEqual(readFileSync(join(out, "privacy", "index.html")), readFileSync(join(ROOT, "docs", "privacy", "index.html")));
+    assert.ok(readFileSync(join(out, "privacy", "index.html"), "utf8").includes(readFileSync(join(ROOT, "site", "privacy.html"), "utf8")));
+    for (const path of PAGES) {
+      const html = readFileSync(join(out, path, "index.html"), "utf8");
+      assert.ok(!html.includes('http-equiv="refresh"'), `${path}: the website's own pages are not redirects`);
+      assert.ok(html.includes(`<link rel="canonical" href="https://zhihuman.web.app/${path}">`), path);
+      assert.ok(!html.includes("github.io"), `${path}: no link to the old copy`);
+    }
     const home = readFileSync(join(out, "index.html"), "utf8");
     const storeLink = 'href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"';
     assert.ok(home.includes('<a href="./privacy/">隐私政策</a>'));
@@ -226,10 +242,42 @@ await test("the website builds with the allowlist and the privacy policy", async
     const list = readFileSync(join(out, "allowlist", "index.html"), "utf8");
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
     assert.match(list, /href="https:\/\/www\.zhihu\.com\/answer\/123456789"/);
-    assert.match(readFileSync(join(out, "404.html"), "utf8"), /href="\/ZhiHuman\/assets\/site\.css\?v=[0-9a-f]{8}"/);
-    const empty = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...process.env, ALLOWLIST_DIR: join(out, "none") } });
-    assert.equal(empty.status, 0, empty.stderr);
+    assert.match(readFileSync(join(out, "404.html"), "utf8"), /href="\/assets\/site\.css\?v=[0-9a-f]{8}"/);
+    for (const [file, url] of [["install/tampermonkey/index.html", "https://zhihuman.web.app/downloads/zhihuman-zhihu.user.js"], ["install/dsh/index.html", "https://zhihuman.web.app/downloads/zhihuman-dsh.tgz"]]) {
+      assert.ok(readFileSync(join(out, file), "utf8").includes(url), `${file} installs from ${url}`);
+    }
+    buildAt(out, { ...WEBSITE, ALLOWLIST_DIR: join(out, "none") });
     assert.match(readFileSync(join(out, "allowlist", "index.html"), "utf8"), /名单里还没有记录/);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+await test("the old GitHub Pages copy sends every page on to zhihuman.web.app and keeps its files", async () => {
+  const out = mkdtempSync(join(tmpdir(), "aitext-mirror-"));
+  try {
+    buildAt(out, {});
+    const message = (to) => `<p>人乎的网站已经搬到 zhihuman.web.app：<a href="${to}">${to}</a></p>`;
+    for (const path of PAGES) {
+      const html = readFileSync(join(out, path, "index.html"), "utf8"), to = `https://zhihuman.web.app/${path}`;
+      assert.ok(html.includes(`<meta http-equiv="refresh" content="0; url=${to}">`), `${path}: refresh to ${to}`);
+      assert.ok(html.includes(`<link rel="canonical" href="${to}">`), `${path}: canonical`);
+      assert.ok(html.includes(message(to)), `${path}: the visible line`);
+      // Nothing else: no stylesheet, no script, no navigation, one link.
+      assert.ok(!/<(script|style|nav|header|footer|img)\b|stylesheet/.test(html), `${path}: nothing but the redirect`);
+      assert.equal(html.match(/<a /g).length, 1, path);
+      // The copy in docs/ is this build.
+      assert.equal(html, readFileSync(join(ROOT, "docs", path, "index.html"), "utf8"), `docs/${path}index.html is up to date`);
+    }
+    const notFound = readFileSync(join(out, "404.html"), "utf8");
+    assert.ok(notFound.includes('<meta http-equiv="refresh" content="0; url=https://zhihuman.web.app/">'), "404 goes to the home page");
+    assert.ok(notFound.includes(message("https://zhihuman.web.app/")) && notFound.includes('<meta name="robots" content="noindex">'));
+    assert.equal(notFound, readFileSync(join(ROOT, "docs", "404.html"), "utf8"));
+    // What installed copies fetch from the old address is still served, unchanged.
+    assert.deepEqual(JSON.parse(readFileSync(join(out, "allowlist.json"), "utf8")), index);
+    assert.deepEqual(readFileSync(join(out, "allowlist", "schema.json")), readFileSync(join(ROOT, "allowlist", "schema.json")));
+    for (const f of ["assets/site.css", "assets/allowlist.js", "assets/install.js", "assets/progress.js", "assets/icon.svg", "assets/zhihu-question.png", "assets/zhihu-hero.jpg"]) assert.ok(existsSync(join(out, f)), f);
+    for (const f of ["detector/index.html", "detector/detector.js", "downloads/zhihuman-zhihu.user.js", "downloads/zhihuman-dsh.tgz"]) {
+      assert.deepEqual(readFileSync(join(out, f)), readFileSync(join(ROOT, "docs", f)), f);
+    }
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
