@@ -55,12 +55,14 @@ async function capped(res, max) {
 
 // ---- IndexedDB, one object store of keyed values. Every call resolves; null or false when storage failed. ----
 function request(r) { return new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); }); }
-function openDb(idb) {
+// `closed()` is called when another page deletes or upgrades the database and this connection is closed for it: the
+// next call opens it again, so that a page that stays open keeps seeing what the others write.
+function openDb(idb, closed) {
   return new Promise((resolve) => {
     try {
       const open = idb.open(DB_NAME, 1);
       open.onupgradeneeded = () => { try { open.result.createObjectStore(STORE); } catch { /* already there */ } };
-      open.onsuccess = () => { const db = open.result; db.onversionchange = () => db.close(); resolve(db); };
+      open.onsuccess = () => { const db = open.result; db.onversionchange = () => { db.close(); closed?.(); }; resolve(db); };
       open.onerror = () => resolve(null);
       open.onblocked = () => resolve(null);
     } catch { resolve(null); }
@@ -107,7 +109,7 @@ export function createAppealsStore({ site, fetchFn = (...a) => globalThis.fetch(
   try { bc = channel && typeof BroadcastChannel === "function" ? new BroadcastChannel(channel) : null; } catch { bc = null; }
   if (bc) bc.onmessage = () => { reread().then(changed).catch(() => {}); };
   const changed = () => { for (const fn of listeners) { try { fn(); } catch { /* a listener's problem */ } } };
-  const db = () => (dbPromise ??= idb ? openDb(idb) : Promise.resolve(null));
+  const db = () => (dbPromise ??= idb ? openDb(idb, () => { dbPromise = null; }) : Promise.resolve(null));
 
   // Puts the saved state on show. `all` maps storage keys to values: META, REMOVED and "m:<month>".
   function show(all) {

@@ -15,7 +15,8 @@ import { Sha256 } from "./sha256.js";
 import { summarizeChunk } from "./score_summary.js";
 import { modelStatus } from "./modelstore.js";
 import { createAppealsStore } from "./appeals_store.js";
-import { postFromUrl } from "./appeal_rules.js";
+import { excerptFromStart, postFromUrl } from "./appeal_rules.js";
+import { cardOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
 
 const outgoing = outbox(endpoint);
@@ -194,11 +195,14 @@ const appeals = createAppealsStore({ site: __SITE__ });
 const zhihuAppeal = (key) => { const m = /^(answer|article):(\d{1,24})$/.exec(key); return m ? { p: "zhihu", t: m[1], id: m[2] } : null; };
 const biliAppeal = (key) => { const m = /^bili:(BV[A-Za-z0-9]{10})$/.exec(key); return m ? { p: "bili", t: "video", id: m[1] } : null; };
 const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? postFromUrl(meta.url) : null);
+// 「认为误报？去申诉」 beside a finished score on a card (decision 21): made here from the start of the text the card
+// was scored on, with this build's model and version, while the list's switch is on (src/feed.js, appeal_offer.js).
+const offer = { excerpt: excerptFromStart, url: (o) => cardOffer({ ...o, m: MODEL.name, x: VERSION }), on: () => appeals.submit };
 const feed = initFeed({
   ...postRecords("zhihu"),
   staged: true, restDelayMs: 40,
   tabsUrl: ["https://www.zhihu.com/*", "https://zhuanlan.zhihu.com/p/*"],
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: zhihuAppeal, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: zhihuAppeal, offer, onActivity: touch,
   isEnabled: () => disabledReason() == null, disabledReason, disabledTip: () => TIPS[disabledReason()] ?? null,
   highlightsOn: () => flag("page-highlights", false),
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
@@ -231,7 +235,7 @@ const biliFeed = initFeed({
     save: (all) => store(BILI_KNOWN, { v: VERSION, all }),
     ttlMs: 14 * 86400e3, statusTtlMs: 86400e3, max: 400,
   },
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: biliAppeal, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: biliAppeal, offer, onActivity: touch,
   isEnabled: () => biliReason() == null, disabledReason: biliReason, disabledTip: () => BILI_TIPS[biliReason()] ?? null,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
   postToWorker: (m) => worker?.postMessage(m),
@@ -259,7 +263,7 @@ const doubanFeed = initFeed({
       broadcast({ t: "douban-reads", reads: doubanReads });
     } }),
   scoreIdentity: (chunks, meta, textType) => new Sha256().update(encoder.encode(JSON.stringify([VERSION, MODEL.name, meta.scope, textType, chunks]))).hex(),
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: doubanAppeal, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: doubanAppeal, offer, onActivity: touch,
   isEnabled: () => doubanReason() == null, disabledReason: doubanReason,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
   postToWorker: (m) => worker?.postMessage(m),

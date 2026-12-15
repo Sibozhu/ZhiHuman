@@ -44,6 +44,20 @@ export function appealLink(doc, link, className) {
   return a;
 }
 
+// 「认为误报？去申诉」 beside a finished score on a card (decision 21): the one-click appeal, made by the model host
+// and opened by the background (which checks it again) on the website's submit page, where nothing is sent until
+// the reader confirms. Like 「有人申诉」 it is no <a href>, and its address stays with the content script, out of
+// the page's DOM. A click on it is neither the card's link nor a reader's click on the post.
+// The words are the shared module's (TEXT.appealButton, TEXT.appealGoTip; a test holds them equal).
+export const APPEAL_GO = "认为误报？去申诉";
+export const APPEAL_GO_TIP = "打开人乎网站的提交页：先给你看将要发送的帖子链接、开头一段摘录和分数，你确认后才会发送";
+export function offerLink(doc, className) {
+  const a = doc.createElement("span");
+  a.className = className; a.setAttribute("role", "link"); a.tabIndex = 0;
+  a.textContent = APPEAL_GO; a.title = APPEAL_GO_TIP;
+  return a;
+}
+
 export function previewLabel(pct, interrupted = false, excerpt = false) {
   return (excerpt ? "摘要 " : "") + (interrupted ? "仅开头 " : "") + pct + "% AI" + (interrupted ? "" : PROCESSING);
 }

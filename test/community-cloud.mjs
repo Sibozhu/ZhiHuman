@@ -390,7 +390,18 @@ for (const [status, answer] of Object.entries(proxies)) {
   await box0.flush();
   assert.deepEqual([mem.has("post-comparison-v1"), mem.has("automatic-detail-v1")], [false, false]);
   assert.deepEqual([c0.calls.length, c0.calls[0].schema, c0.calls[0].id, c0.calls[0].samples], [1, 4, old.id, undefined], "the waiting batch keeps its id and goes without the reports");
-  assert.equal(/12345|777|888|samples|comparisons|receivedDetails/.test(mem.get(QUEUE)), false, mem.get(QUEUE));
+  // Read as JSON, key by key: the queue's own numbers (its random times, its ids) can hold any run of digits.
+  {
+    const left = JSON.parse(mem.get(QUEUE)), keys = [], values = [];
+    (function walk(v) {
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { keys.push(k); walk(x); }
+      else values.push(v);
+    })(left);
+    for (const k of ["samples", "comparisons", "receivedDetails"]) assert.ok(!keys.includes(k), `${k} is gone: ${mem.get(QUEUE)}`);
+    for (const id of ["12345", "777", "888"]) assert.ok(!values.includes(id) && !values.includes(Number(id)), `the report about ${id} is gone: ${mem.get(QUEUE)}`);
+    assert.deepEqual(Object.keys(left.pending).sort(), ["activeDays", "chars", "detections", "manual", "scores"], "the waiting counts are the plain counts");
+  }
 
   // Off until asked for; needs the counts to be on; refused before any detection was counted.
   mem.clear();
@@ -666,5 +677,29 @@ for (const away of [8, 10, 30]) {
   await box.flush();
   assert.deepEqual([c.calls.length, c.calls[1].id, c.calls[1].posts.map((r) => r.id)], [2, c.calls[0].id, ["800", "801"]]);
   assert.deepEqual([queue().batch, queue().received, queue().receivedPosts], [undefined, 5, 1], "the counts and the record still in the window are in");
+}
+// A damaged queue: a record without a day (or no record at all: null, a string) is about no day the collector keeps
+// and is invalid; it is dropped at the next flush and at the next record added, like one about an old day. A record
+// this version cannot draw but with a day in the window stays where the reader can see and delete it (the side
+// panel's 「无法显示的记录」, test/community-panel.mjs 2c); it is never sent.
+for (const how of ["flush", "post"]) {
+  mem.clear(); mem.set(SHARE, "1"); mem.set(POSTS, "1");
+  const c = collector(), box = store.outbox(URL_, c.send, now), today = Math.floor(time / DAY);
+  for (let i = 0; i < 5; i++) box.add(600, 60);
+  box.post(record(900), build);
+  const q = queue(), undrawable = { p: "constructor", t: "x", id: "1", s: 1, day: today }, dayless = { ...record(901) };
+  delete dayless.day;
+  q.pending.posts.push(dayless, null, "text", undrawable, { ...record(902), day: "today" });
+  mem.set(QUEUE, JSON.stringify(q));
+  // A flush before the batch is due (nothing is sent within the first day) tidies the queue all the same.
+  if (how === "flush") await box.flush(); else box.post(record(903), build);
+  assert.deepEqual(queue().pending.posts.map((r) => r.id), how === "flush" ? ["900", "1"] : ["900", "1", "903"], how + ": only the records about a day in the window are left");
+  assert.deepEqual(queue().pending.posts.find((r) => r.id === "1"), undrawable, how + ": the undrawable record with a day stays, for the reader to delete");
+  assert.equal(c.calls.length, 0);
+  if (how === "flush") {
+    time = queue().next;
+    await box.flush();
+    assert.deepEqual([c.calls.length, c.calls[0].posts.map((r) => r.id)], [1, ["900"]], "the batch carries the one valid record, never the undrawable one");
+  }
 }
 console.log("Cloud statistics: on until switched off, nothing within a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");

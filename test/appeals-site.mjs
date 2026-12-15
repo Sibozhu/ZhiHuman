@@ -142,8 +142,10 @@ await test("/submit/ forwards: a one-click appeal or a form link to /review/new/
   const html = read(site, "submit/index.html");
   assert.ok(html.includes('<script src="../assets/submit.js"></script>'));
   assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="0; url=../allowlist/#how"></noscript>'));
-  assert.ok(R.handoffUrl({ url: "https://www.zhihu.com/answer/1", text: "这是一段用来测试一键申诉的摘录，长度足够通过检查。", s: 50, sc: "full", m: R.BUILDS[0].m, x: R.BUILDS[0].x }).startsWith(R.SITE + "/submit/#d="),
-    "the extension's hand-off still opens /submit/ (the forward keeps it working)");
+  // The extension opens the form itself now; /submit/#d=… and #u=… are what older extensions and links still open.
+  assert.ok(R.handoffUrl({ url: "https://www.zhihu.com/answer/1", text: "这是一段用来测试一键申诉的摘录，长度足够通过检查。", s: 50, sc: "full", m: R.BUILDS[0].m, x: R.BUILDS[0].x }).startsWith(R.SITE + "/review/new/#d="),
+    "the extension's hand-off opens /review/new/");
+  assert.ok(R.submitFormUrl("https://www.zhihu.com/answer/1").startsWith(R.SITE + "/review/new/#u="));
 });
 
 await test("the old GitHub Pages copy sends every page on to zhihuman.web.app, an appeal's address with its path", () => {
@@ -852,17 +854,26 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   for (const p of [page, other]) await clean(p);
 });
 
-await test("the one-click appeal: /submit/#d=… forwards, the data leaves the address bar, nothing is sent before 「确认提交」", async () => {
+await test("the one-click appeal: /review/new/#d=… (and /submit/#d=… forwarded), the data leaves the address bar, nothing is sent before 「确认提交」", async () => {
   const s = new StandIn();
   const body = "这是一篇被检测的回答。" + "开头这一段会被扩展取作摘录，和分数无关。".repeat(3) + "后面还有很多很多文字。".repeat(40);
   const hand = { url: "https://www.zhihu.com/answer/8080", text: R.excerptFromStart(body), s: 82, sc: "head", m: BUILD.m, x: BUILD.x };
   const url = R.handoffUrl(hand);
+  assert.ok(url.startsWith(R.SITE + "/review/new/#d="));
+  // What an older extension opens: /submit/#d=…, forwarded with its # part.
+  const old = await tab(s);
+  await old.goto(R.SITE + "/submit/" + url.slice(url.indexOf("#")), { waitUntil: "load" });
+  await until(old, () => location.pathname === "/review/new/");
+  await untilText(old, T.willSend);
+  assert.ok(old.log.some((e) => e.path === "/submit/"), "it came by /submit/");
+  assert.ok((await text(old)).includes(hand.text));
+  await clean(old);
   const page = await tab(s);
   await page.goto(url, { waitUntil: "load" });
-  await until(page, () => location.pathname === "/review/new/");
   await untilText(page, T.willSend);
+  assert.equal(new URL(page.url()).pathname, "/review/new/");
   assert.equal(new URL(page.url()).hash, "", "#d= is gone from the address bar");
-  assert.ok(page.log.some((e) => e.path === "/submit/"), "it came by /submit/");
+  assert.ok(!page.log.some((e) => e.path === "/submit/"), "straight to the form");
   const shown = await text(page);
   for (const want of ["知乎 · 回答", hand.text, T.sourceExt, `提交人的人乎扩展测得：82% AI（模型 ${BUILD.m}，扩展 ${BUILD.x}；只测了开头）`, "另外会发送本浏览器的随机编号", T.confirm, T.cancel]) assert.ok(shown.includes(want), want);
   assert.equal(await page.$eval("[data-form]", (f) => f.hidden), true, "no form, nothing to edit");
@@ -902,10 +913,17 @@ await test("a hand-off from an unregistered build, a broken one, a form link, an
   assert.equal(await page.$eval("[data-handoff]", (h) => h.hidden), true);
   await page.goto(R.SITE + "/submit/#d=not-base64-json", { waitUntil: "load" });
   await untilText(page, T.handoffBroken);
-  await page.goto(R.submitFormUrl("https://book.douban.com/review/271828/"), { waitUntil: "load" });
-  await until(page, () => location.pathname === "/review/new/" && document.querySelector("#post-url").value !== "");
-  assert.equal(await page.$eval("#post-url", (i) => i.value), "https://book.douban.com/review/271828/");
-  assert.equal(new URL(page.url()).hash, "");
+  // A form link, as the shared rules write it now (/review/new/#u=…), and as older links still are (/submit/#u=…). In
+  // a tab of its own: from /review/new/ itself it would only change the # part, and the form reads it on loading.
+  for (const link of [R.submitFormUrl("https://book.douban.com/review/271828/"), R.SITE + "/submit/#u=" + encodeURIComponent("https://book.douban.com/review/271828/")]) {
+    const form = await tab(s);
+    await form.goto(link, { waitUntil: "load" });
+    await until(form, () => location.pathname === "/review/new/" && document.querySelector("#post-url").value !== "");
+    assert.equal(await form.$eval("#post-url", (i) => i.value), "https://book.douban.com/review/271828/", link);
+    assert.equal(new URL(form.url()).hash, "");
+    assert.equal(posts(form).length + cloudflare(form).length, 0);
+    await clean(form);
+  }
   await page.goto(R.SITE + "/submit/", { waitUntil: "load" });
   await until(page, () => location.pathname === "/allowlist/" && location.hash === "#how");
   assert.equal(posts(page).length + cloudflare(page).length, 0, "nothing sent, nothing loaded from Cloudflare");

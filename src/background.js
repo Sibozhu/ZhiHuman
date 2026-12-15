@@ -59,10 +59,11 @@ ext.runtime.onMessage.addListener((m, sender, respond) => {
     ensureHost().then(() => respond(true), (e) => { console.warn("model host failed to start", e); respond(false); });
     return true;
   }
-  // 「有人申诉」 from a badge or the side panel, and 「认为误报？去申诉」 from the side panel: opened here, in a new tab,
-  // so no platform page can see or stop it. Only the appeals board's own pages are opened (src/appeal_offer.js).
+  // 「有人申诉」 and 「认为误报？去申诉」, from a card's badge or the side panel: opened here, in a new tab, so no
+  // platform page can see or stop it. Only the appeals board's own pages are opened, and a one-click appeal only
+  // after its hand-off passed every check again (src/appeal_offer.js).
   if (m?.type === "open-appeal" || m?.type === "open-submit") {
-    const url = openTarget(m, !!sender.tab);
+    const url = openTarget(m, !!sender.tab, sender.tab ? sender.url ?? sender.tab.url ?? null : null);
     if (!url) { respond(false); return; }
     ext.tabs.create({ url, ...(sender.tab ? { index: sender.tab.index + 1, windowId: sender.tab.windowId } : {}) }).then(() => respond(true), () => respond(false));
     return true;

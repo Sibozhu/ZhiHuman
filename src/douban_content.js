@@ -14,7 +14,9 @@ if (route(location.href) && !globalThis.__zhDoubanFeed) {
     queueMicrotask(() => feed.stop());
     return false;
   },
-  // 「有人申诉」: the background opens the appeal page in a new tab (no page script, no referrer).
-  openAppeal: (link) => { if (alive()) ext.runtime.sendMessage({ type: "open-appeal", link }).catch(() => {}); } });
+  // 「有人申诉」 and 「认为误报？去申诉」: the background opens the appeal page, or the one-click appeal after checking
+  // it again, in a new tab (no page script, no referrer).
+  openAppeal: (link) => { if (alive()) ext.runtime.sendMessage({ type: "open-appeal", link }).catch(() => {}); },
+  openSubmit: (url) => { if (alive()) ext.runtime.sendMessage({ type: "open-submit", url }).catch(() => {}); } });
   ext.runtime.onMessage.addListener((m) => { if (m?.type === "douban-feed-panel-ready") feed.reconnect(); });
 }

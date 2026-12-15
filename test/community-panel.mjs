@@ -527,11 +527,13 @@ try {
   console.log("ok - store build: 关闭 on the card, post records only after their own yes, every waiting record shown field by field with focus kept, deleted one by one, all at once after a question, or by switching off here or elsewhere; what is said about deliveries");
 
   // 2c. A queue with records this version cannot draw (damaged storage, another version's). The settings still
-  // show both switches, the other records are listed, and each bad one has a line of its own that deletes it.
+  // show both switches, the other records are listed, and each bad one has a line of its own that deletes it. Each
+  // has a day in the collector's window: a record without one is invalid and the queue drops it at its next flush
+  // or added record (test/community-cloud.mjs), so it is not something the panel can be counted on to show.
   await open(release, async (panel) => {
     const day = Math.floor(Date.now() / 86400000), made = { v: version, model: "laya-test-023", th: [0.5, 0.4, 0.8] };
     const good = (id) => ({ p: "zhihu", t: "article", id: String(id), title: "一篇专栏 " + id, s: 10, c: 300, scope: "full", where: "page", fp: "01".repeat(12), day });
-    const bad = [{ p: "constructor", t: "x", id: "1", s: 1 }, null, { p: "zhihu", t: "toString", id: "7" }, "text"];
+    const bad = [{ p: "constructor", t: "x", id: "1", s: 1, day }, { p: "bili", t: "constructor", id: "BV1", s: 5, day }, { p: "zhihu", t: "toString", id: "7", day }, { p: "valueOf", t: "answer", id: "3", day }];
     await panel.evaluate((q) => { localStorage.setItem("share-cloud-v4", "1"); localStorage.setItem("share-posts-v1", "1"); localStorage.setItem("stats-notice-v1", "1"); localStorage.setItem("outbox-cloud-v4", JSON.stringify(q)); },
       { next: Date.now() + 3600000, pending: { detections: 9, manual: 0, chars: 2700, activeDays: 1, scores: Array(101).fill(0), builds: [made], posts: [good(1), bad[0], bad[1], good(2), bad[2], bad[3]] } });
     await reopen(panel);

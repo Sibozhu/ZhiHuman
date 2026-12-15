@@ -12,8 +12,10 @@ if (!globalThis.__zhBiliFeed) {
     return port;
   }, {
     wake: () => (alive() ? ext.runtime.sendMessage({ type: "wake" }) : Promise.reject(new Error("extension reloaded"))),
-    // 「有人申诉」: the background opens the appeal page in a new tab (no page script, no referrer).
+    // 「有人申诉」 and 「认为误报？去申诉」: the background opens the appeal page, or the one-click appeal after checking
+    // it again, in a new tab (no page script, no referrer).
     openAppeal: (link) => { if (alive()) ext.runtime.sendMessage({ type: "open-appeal", link }).catch(() => {}); },
+    openSubmit: (url) => { if (alive()) ext.runtime.sendMessage({ type: "open-submit", url }).catch(() => {}); },
   });
   function off() { feed.stop(); if (globalThis.__zhBiliFeed === feed) globalThis.__zhBiliFeed = null; }
   ext.runtime.onMessage.addListener((m) => {

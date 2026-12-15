@@ -1,7 +1,7 @@
 // The appeals board's parts of the extension, all the way through the real extension in Chrome: the model host and
 // the side panel download the public list from a stand-in website; a 知乎 answer shows 「有人申诉」 once the list is
 // there, also when it arrives after the score; the side panel shows the same link and, when the list's switch is
-// on, 「认为误报？去申诉」, which the background opens as /submit/#d=… without any request. A deterministic worker
+// on, 「认为误报？去申诉」, which the background opens as /review/new/#d=… without any request. A deterministic worker
 // stands in for the model. Run after `npm run build`.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -81,6 +81,24 @@ try {
   await page.bringToFront();
   console.log("ok   「有人申诉」 opens the answer's appeal page in a new tab, through the background");
 
+  // The card's own 「认为误报？去申诉」 (decision 21), beside the finished score: the model host made it, the
+  // background checks it again and opens it; nothing is sent, and the page's DOM never holds its address.
+  await page.waitForSelector(`${badge} > .zhai-offer`, { timeout: 10000 });
+  assert.deepEqual(await page.$eval(`${badge} > .zhai-offer`, (a) => [a.textContent, a.title, a.getAttribute("role"), a.getAttribute("href")]), [TEXT.appealButton, TEXT.appealGoTip, "link", null]);
+  assert.doesNotMatch(await page.content(), /review\/new|#d=/, "the one-click appeal's address is not in the page");
+  assert.deepEqual(await page.$eval(`${badge} > .zhai-offer`, (a) => a.getAttributeNames().sort()), ["class", "role", "tabindex", "title"]);
+  const quiet = log.length;
+  await page.click(`${badge} > .zhai-offer`);
+  const card = await waitOpened(2);
+  assert.match(card, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
+  const c = decodeHandoff(card.split("#")[1]);
+  assert.deepEqual({ ...c, text: null }, { v: 1, url: "https://www.zhihu.com/answer/201", text: null, s: Number(early.num.replace(/\D+/g, "")), sc: "full", m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" });
+  assert.ok(answers[0].text.startsWith(c.text) && c.text.length >= 20, "from the start of the answer");
+  assert.equal(checkHandoff(c).ok, true);
+  assert.equal(log.length, quiet, "nothing reached the website");
+  await page.bringToFront();
+  console.log("ok   the answer's card offers 「认为误报？去申诉」 beside its score; the background opens /review/new/#d= with its address, the excerpt from the start, its score and scope, and no request");
+
   // The side panel, on the same answer.
   await extension.triggerAction(page);
   const panel = await (await browser.waitForTarget((t) => t.url() === `chrome-extension://${id}/sidepanel.html`)).asPage();
@@ -92,12 +110,12 @@ try {
   assert.equal(await panel.$eval("#appeal-form", (p) => p.hidden), true);
   const job = await panel.evaluate(() => ({ pct: window.__zhAiDetect.job.summary.pct, body: window.__zhAiDetect.lastInput.paragraphs.join("\n") }));
 
-  // The click: no request from the panel, none to the website; the background opens /submit/#d=….
+  // The click: no request from the panel, none to the website; the background opens /review/new/#d=….
   const before = log.length;
   await panel.evaluate(() => { window.__fetches = []; const f = window.fetch; window.fetch = (...a) => { window.__fetches.push(String(a[0])); return f(...a); }; });
   await panel.click("#appeal-go");
-  const submit = await waitOpened(2);
-  assert.match(submit, /^https:\/\/zhihuman\.web\.app\/submit\/#d=[A-Za-z0-9_-]+$/);
+  const submit = await waitOpened(3);
+  assert.match(submit, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
   const d = decodeHandoff(submit.split("#")[1]);
   assert.deepEqual(d, { v: 1, url: "https://www.zhihu.com/answer/201", text: excerptFromStart(job.body), s: job.pct, sc: "full", m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" });
   assert.ok(job.body.startsWith(d.text) && d.text.length > 0);
@@ -105,8 +123,8 @@ try {
   assert.deepEqual(await panel.evaluate(() => window.__fetches), [], "the panel made no request");
   assert.equal(log.length, before, "nothing reached the website");
   await panel.click("#appeal-seen");
-  assert.equal(await waitOpened(3), "https://zhihuman.web.app/review/zhihu/answer/201");
-  console.log("ok   side panel: 「有人申诉」 and 「认为误报？去申诉」; the button opens /submit/#d= with the post's address, the excerpt from the start, the score, scope, model and version, and no request");
+  assert.equal(await waitOpened(4), "https://zhihuman.web.app/review/zhihu/answer/201");
+  console.log("ok   side panel: 「有人申诉」 and 「认为误报？去申诉」; the button opens /review/new/#d= with the post's address, the excerpt from the start, the score, scope, model and version, and no request");
 
   // The list was asked for once for every page: its three files, without cookies or a referrer.
   assert.deepEqual(log.map((x) => x.url.replace(/\?h=.*/, "?h=")), ["/appeals/index.json", "/appeals/m/2026-12.json?h=", "/appeals/removed.json?h="]);
@@ -124,6 +142,9 @@ try {
   await panel.waitForSelector("#appeal-seen:not([hidden])", { timeout: 10000 });
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(await panel.$$eval("#appeal-go, #appeal-form", (els) => els.map((e) => e.hidden)), [true, true], "no button while the switch is off");
+  // The model host hears of the new list from the panel: the card's entry goes too, its 「有人申诉」 stays.
+  await page.waitForSelector(`${badge} > .zhai-offer`, { hidden: true, timeout: 10000 });
+  assert.ok(await page.$(`${badge} > .zhai-appeal`));
   assert.equal(log.at(-3).url, "/appeals/index.json");
   console.log("ok   with the list's switch off there is no 「认为误报」 button; the 「有人申诉」 link stays");
 } finally {

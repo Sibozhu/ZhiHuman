@@ -31,7 +31,7 @@ export function hostRecord(page, fact, now = Date.now()) {
 export const textFingerprint = (text) => fingerprint(new Sha256().update(new TextEncoder().encode(forFingerprint(text))).hex());
 export const SOME_PCT = 10; // share of flagged text at which a card not judged AI is still marked amber (this extension's own cut-off)
 
-export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, appeals = null, appealPost = null, onActivity, onTiming, onUsage, platform = null, posts, onPost, onAct, staged = false, restDelayMs = 150 }) {
+export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, appeals = null, appealPost = null, offer = null, onActivity, onTiming, onUsage, platform = null, posts, onPost, onAct, staged = false, restDelayMs = 150 }) {
   const zhihu = name === "zhihu-feed";
   // Post records, only while `posts()` says the reader shares them. `platform` is this feed's name in the records.
   // What the model found is kept here, per page and card, until that page says what it shows about the post: a
@@ -56,20 +56,54 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // which post a card is ({ p, t, id }); `appeals.lookup(post)` gives its appeal page or null. Cards that were
   // shown a score are kept per page, so that they are told when the list arrives or changes. Nothing here changes
   // what is scored or how.
-  const shown = new Map(); // port -> Map(key -> { post, link })
-  function noteShown(port, key, meta) {
+  //
+  // 「认为误报？去申诉」 beside a finished score (decision 21) is told the same way, as { type: "appeal-offer", key,
+  // url }: `url` is the one-click appeal (/review/new/#d=…) or null to take it away. `offer` (offscreen.js) makes it:
+  // offer.excerpt(text) takes the excerpt from the start of the text a page sent to be scored (the side panel's
+  // rule), offer.url({ post, text, s, sc }) the address, with this build's model and version, or null; offer.on()
+  // is the list's switch. Only the excerpt is kept here, never the text; nothing is asked of any website.
+  // `fact` is { text, s, sc } for a whole result, null for a first part (the card is being scored again), and left
+  // out where the result is known without its text (what the host already knew): the last one stands then.
+  const shown = new Map(); // port -> Map(key -> { post, link, fact, offered })
+  function noteShown(port, key, meta, fact) {
     if (!appeals || !appealPost || typeof key !== "string") return;
     let post = null;
     try { post = appealPost(key, meta && typeof meta === "object" ? meta : {}); } catch { post = null; }
     if (!post) return;
     const mine = shown.get(port) ?? new Map();
     shown.set(port, mine);
-    const had = mine.get(key), entry = had?.post && JSON.stringify(had.post) === JSON.stringify(post) ? had : { post, link: null };
+    const had = mine.get(key), entry = had?.post && JSON.stringify(had.post) === JSON.stringify(post) ? had : { post, link: null, fact: null, offered: null };
     mine.delete(key); mine.set(key, entry);
     if (mine.size > SHOWN_MAX) mine.delete(mine.keys().next().value);
     if (entry.link) send(port, { type: "appeal", key, link: entry.link });
     else lookUp(port, key, entry);
+    if (fact !== undefined) entry.fact = fact;
+    offerTo(port, key, entry, true);
   }
+  // Sentences asked for (detail) change the score a card shows: its offer follows, for a card shown a score before.
+  function noteDetail(port, key, fact) {
+    const entry = typeof key === "string" ? shown.get(port)?.get(key) : null;
+    if (!entry) return;
+    entry.fact = fact;
+    offerTo(port, key, entry, true);
+  }
+  // `again`: told even when it is what the card was told last (the page may have drawn the card anew since).
+  function offerTo(port, key, entry, again) {
+    let url = null;
+    try { url = entry.fact && offer?.on() ? offer.url({ post: entry.post, ...entry.fact }) : null; } catch { url = null; }
+    if (typeof url !== "string") url = null;
+    if (url ? again || url !== entry.offered : entry.offered) send(port, { type: "appeal-offer", key, url });
+    entry.offered = url;
+  }
+  // What a page asked to have scored, for its offer: the excerpt from the start of the text and how much of the post
+  // the text is (full, head or excerpt, as the page says).
+  function factOf(text, sc) {
+    if (!offer || !appeals || !appealPost) return null;
+    let excerpt = null;
+    try { excerpt = offer.excerpt(text); } catch { excerpt = null; }
+    return typeof excerpt === "string" ? { text: excerpt, sc: typeof sc === "string" ? sc : null } : null;
+  }
+  const withScore = (f, result) => (f && Number.isSafeInteger(result?.pct) ? { text: f.text, sc: f.sc, s: result.pct } : null);
   function lookUp(port, key, entry) {
     Promise.resolve().then(() => appeals.lookup(entry.post)).then((link) => {
       if (typeof link !== "string" || entry.link || !ports.has(port) || shown.get(port)?.get(key) !== entry) return;
@@ -77,8 +111,9 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       send(port, { type: "appeal", key, link });
     }).catch(() => { /* the list is optional */ });
   }
+  // The list arrived or changed: cards are told what is new, an appeal page or the switch of the one-click appeal.
   function recheckAppeals() {
-    for (const [port, mine] of shown) for (const [key, entry] of mine) if (!entry.link) lookUp(port, key, entry);
+    for (const [port, mine] of shown) for (const [key, entry] of mine) { if (!entry.link) lookUp(port, key, entry); offerTo(port, key, entry, false); }
   }
   const digest = chunks => new Sha256().update(new TextEncoder().encode(JSON.stringify(chunks))).hex();
   const ports = new Set();
@@ -136,9 +171,14 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   const send = (port, m) => { try { port.postMessage(m); } catch { /* tab gone */ } };
   const recipients = (job) => job.readers ?? [job];
   const tell = (job, m) => {
-    const scored = m.type === "result";
-    for (const { port, key, meta } of recipients(job)) { send(port, { ...m, key }); if (scored) noteShown(port, key, meta); }
-    for (const port of job.followers ?? []) if (port !== job.port) { send(port, { ...m, key: job.key }); if (scored) noteShown(port, job.key, job.meta); }
+    const scored = m.type === "result", whole = scored && !m.partial;
+    for (const r of recipients(job)) {
+      send(r.port, { ...m, key: r.key });
+      if (scored) noteShown(r.port, r.key, r.meta, whole ? withScore(r.fact, m.result) : null);
+      else if (m.type === "detail") noteDetail(r.port, r.key, withScore(r.fact, m.result));
+    }
+    // A page following another's job sent no text of its own here: what it was told before stands.
+    for (const port of job.followers ?? []) if (port !== job.port) { send(port, { ...m, key: job.key }); if (scored) noteShown(port, job.key, job.meta, whole ? undefined : null); }
   };
   const partialMessage = (job) => ({ type: "result", partial: true, result: summarise([job.results[0]]) });
   const ms = (x) => Math.max(0, Math.round(x));
@@ -313,7 +353,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
             if (!remember || !ports.has(half.port)) half.port = port;
             else if (half.port !== port) (half.followers ??= new Set()).add(port);
             send(port, { ...partialMessage(half), key });
-            noteShown(port, key, null);
+            noteShown(port, key, null, null);
           }
           else {
             if (e?.result && !quiet) onUsage?.(0);
@@ -345,14 +385,15 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       const num = (x) => (Number.isFinite(x) && x >= 0 && x < 36e5 ? Math.round(x) : null);
       const pageTiming = m.timing && typeof m.timing === "object"
         ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
-      const reader = { port, key: m.key, queuedAt: performance.now(), timing: pageTiming, load, quiet, meta };
+      const reader = { port, key: m.key, queuedAt: performance.now(), timing: pageTiming, load, quiet, meta, fact: factOf(text, m.sc) };
       const share = (scoreIdentity || zhihu) && !detail;
       const cacheKey = zhihu ? `${quiet}|${m.key}|${digest(chunks)}` : share ? `${quiet}|${scoreIdentity(chunks, meta, textType)}` : `${m.key}|${used}`;
       if (cache.has(cacheKey)) {
         const hit = cache.get(cacheKey);
         if (!quiet && !detail) onUsage?.(0);
         send(port, detail ? { type: "detail", key: m.key, ...hit } : { type: "result", key: m.key, cached: true, result: hit.result });
-        if (!detail) noteShown(port, m.key, meta);
+        if (!detail) noteShown(port, m.key, meta, withScore(reader.fact, hit.result));
+        else noteDetail(port, m.key, withScore(reader.fact, hit.result));
         if (share) timing(reader, { chars: used, chunks: chunks.length, inferMs: 0, loadMs: 0, waitMs: 0, reuse: "cache" });
         return;
       }
@@ -372,7 +413,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
           (same.followers ??= new Set()).add(port);
         } else same.port = port;
         send(port, { ...(part ? partialMessage(same) : { type: "running" }), key: m.key });
-        if (part) noteShown(port, m.key, meta);
+        if (part) noteShown(port, m.key, meta, null);
         return;
       }
       const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text, meta) : staged);

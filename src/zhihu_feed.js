@@ -1,5 +1,5 @@
 import { postLog, zhihuPost } from "./post_read.js";
-import { appealLink, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { appealLink, badgeOwner, offerLink, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs elsewhere (the extension's background page, or the hosted detector frame) and is reached
 // through a port. Clicking a scored badge highlights that card's flagged sentences; clicking an idle one
@@ -73,6 +73,9 @@ function readCard(card, max = MAX_CHARS) {
   return { ...clip(text.split(/\n+/).map((t) => t.trim()).filter(Boolean), max), scope: expanded ? "full" : "excerpt", via: "dom", post };
 }
 
+// How much of the post a text is, as post records and one-click appeals say it: only the folded excerpt, its first
+// part (paid content shown as a preview, or a long text of which only the beginning is taken), or all of it.
+const scopeOf = (t) => (t.scope === "excerpt" ? "excerpt" : t.scope === "preview" || t.total > t.used ? "head" : "full");
 // The page part of a post record for a card that has just been scored (src/post_read.js). `st.scope` says how
 // much of the post the site gave; the record also says when only the beginning of that was scored.
 function pageOf(key, card, st) {
@@ -96,6 +99,7 @@ function keyOf(card) {
 // ---- badge ----
 const BADGE = "zhai-badge";
 const APPEAL = "zhai-appeal";
+const OFFER = "zhai-offer";
 const ANSWER_BADGE_ROW = "zhai-answer-badge-row";
 
 function badgeHost(card) {
@@ -192,6 +196,11 @@ function paint(card, st) {
   const appeal = b.querySelector(`:scope > .${APPEAL}`), wanted = st.appeal && hooks.openAppeal && (st.result || st.partial) ? st.appeal : null;
   if (!wanted) appeal?.remove();
   else if (appeal?.dataset.link !== wanted) { appeal?.remove(); b.append(appealLink(document, wanted, APPEAL)); }
+  // 「认为误报？去申诉」 beside a finished score only (not a first part, not while sentences are being scored), when the
+  // host offered it (the list's switch is on, the build is one the board takes) and the extension can open it.
+  const go = b.querySelector(`:scope > .${OFFER}`), offered = st.offer && hooks.openSubmit && st.state === "done" && st.result && !st.pending;
+  if (!offered) go?.remove();
+  else if (!go) b.append(offerLink(document, OFFER));
   b.title = tip; b.setAttribute("aria-label", label === PROCESSING ? tip : `AI 检测:${label}。${tip}`);
 }
 
@@ -260,6 +269,11 @@ function connect(openPort) {
       // The host found this post on the appeals list, after its score: a link beside the score, nothing else.
       const st = states.get(m.key);
       if (st && typeof m.link === "string") setState(m.key, { ...st, appeal: m.link });
+    }
+    else if (m.type === "appeal-offer") {
+      // The one-click appeal for this card's finished score, or null to take it away. Kept here, not in the page.
+      const st = states.get(m.key);
+      if (st && (typeof m.url === "string" || m.url === null) && st.offer !== m.url) setState(m.key, { ...st, offer: m.url });
     }
     else if (m.type === "partial-final") {
       const st = states.get(m.key);
@@ -367,7 +381,7 @@ function pump() {
     const held = st?.state === "incomplete" && st.held;
     if (!st || (st.state !== "idle" && !held)) continue;
     setState(key, held ? { ...st, state: "running", held: false, resent: true, sentAt: Date.now() } : { ...st, state: "queued", sentAt: Date.now() });
-    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta }); out++; } catch { setState(key, held ? st : { ...st, partial: null, state: "idle" }); waiting.push(key); return; }
+    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta, sc: scopeOf(st) }); out++; } catch { setState(key, held ? st : { ...st, partial: null, state: "idle" }); waiting.push(key); return; }
   }
 }
 
@@ -550,7 +564,7 @@ function requestMarks(card) {
   if (st.flagged && (!full || full.used <= st.used)) { setState(key, { ...st, hl: true, want: false }); showMarks(key); return; }
   if (!full) return;
   setState(key, { ...st, hl: true, want: false, state: "running", sentAt: Date.now(), pending: { scope: full.scope, via: full.via, used: full.used, total: full.total } });
-  try { port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta }); } catch { setState(key, { ...st, hl: null }); }
+  try { port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta, sc: scopeOf(full) }); } catch { setState(key, { ...st, hl: null }); }
 }
 
 function highlightExpanded(key, st) {
@@ -593,11 +607,14 @@ function onBadge(card) {
 }
 function badgeEvent(e) {
   if (!owner.active) return;
-  const appeal = e.target instanceof Element ? e.target.closest(`.${BADGE} > .${APPEAL}`) : null;
+  const appeal = e.target instanceof Element ? e.target.closest(`.${BADGE} > .${APPEAL}, .${BADGE} > .${OFFER}`) : null;
   if (appeal) {
     if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault(); e.stopPropagation(); // not the badge's click, and not the title link around it
-    hooks.openAppeal?.(appeal.dataset.link);
+    // Not the badge's click, not the title link around it, and not the reader's hand on the card (touch).
+    e.preventDefault(); e.stopPropagation();
+    if (appeal.classList.contains(APPEAL)) { hooks.openAppeal?.(appeal.dataset.link); return; }
+    const url = states.get(appeal.closest("[data-zhai-key]")?.dataset.zhaiKey)?.offer;
+    if (typeof url === "string") hooks.openSubmit?.(url);
     return;
   }
   const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
@@ -629,6 +646,7 @@ function tryConnect(force = false) {
 
 // hooks.wake(): make sure the model's host exists before connecting. hooks.openPanel(): show the panel.
 // hooks.openAppeal(link): open a post's appeal page (「有人申诉」 is shown only where this exists).
+// hooks.openSubmit(url): open a one-click appeal (「认为误报？去申诉」 is shown only where this exists).
 export function startZhihuFeed(openPort, options = {}) {
   openPortFn = openPort; hooks = options;
   const observer = new MutationObserver(records => {

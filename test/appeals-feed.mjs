@@ -6,8 +6,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { initFeed } from "../src/feed.js";
+import { cardOffer } from "../src/appeal_offer.js";
 import { createAppealsStore } from "../src/appeals_store.js";
-import { APPEALED, APPEALED_TIP } from "../src/badges.js";
+import { createHash } from "node:crypto";
+import { APPEALED, APPEALED_TIP, APPEAL_GO, APPEAL_GO_TIP } from "../src/badges.js";
 import * as R from "../src/appeal_rules.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -144,6 +146,112 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   ok("B 站 results the host already knew are told too; 豆瓣 reviews by their address on any host and scope; notes and comments never; sentences are no score");
 }
 
+{ // 「认为误报？去申诉」 on cards (decision 21): the host makes the one-click appeal from the start of the text the card
+  // sent, with the score it was told and the scope the page gave, and tells the card in a message of its own after a
+  // whole result, only while the list's switch is on and the build is one the board takes. Nothing is fetched.
+  const realFetch = globalThis.fetch; let fetches = 0;
+  globalThis.fetch = async () => { fetches++; throw new Error("no requests"); };
+  const BUILD = R.BUILDS[0];
+  let on = true, build = BUILD;
+  const offer = { excerpt: R.excerptFromStart, url: (o) => cardOffer({ ...o, m: build.m, x: build.x }), on: () => on };
+  const body = (c) => [`${c}第一句是开头，讲的是图书馆的事情。`, "第二句接着讲，书架之间的距离太窄了，推车过不去。", "后面还有很多很多的内容，一直写下去。".repeat(30)];
+  const decode = (m) => R.decodeHandoff(m.url.split("#")[1]);
+  const run = async (options, say) => { const h = host(options); const p = h.page(options.name); say(p); await h.run(); await later(); return { h, p }; };
+
+  // 知乎: a whole result, its offer after it; the offer is the side panel's hand-off for the same text and score.
+  const { h, p } = await run({ appeals: listed(), appealPost: zhihuAppeal, offer }, (p) => {
+    p.say({ type: "score", key: "answer:11", paragraphs: body("甲"), sc: "full" });
+    p.say({ type: "score", key: "article:12", paragraphs: body("乙"), sc: "excerpt" });
+    p.say({ type: "score", key: "answer:13", paragraphs: body("丙") }); // no scope said: no offer
+  });
+  const offers = p.of("appeal-offer");
+  assert.deepEqual(offers.map((m) => m.key), ["answer:11", "article:12"]);
+  const result = p.sent.find((m) => m.type === "result" && m.key === "answer:11");
+  assert.ok(p.sent.indexOf(result) < p.sent.indexOf(offers[0]), "after the score");
+  assert.deepEqual(decode(offers[0]), { v: 1, url: "https://www.zhihu.com/answer/11", text: R.excerptFromStart(body("甲").join("\n")), s: result.result.pct, sc: "full", m: BUILD.m, x: BUILD.x });
+  assert.deepEqual([decode(offers[1]).url, decode(offers[1]).sc], ["https://zhuanlan.zhihu.com/p/12", "excerpt"]);
+  assert.ok(body("甲").join("\n").startsWith(decode(offers[0]).text), "the excerpt is the start of the text the card sent");
+  assert.equal(R.checkHandoff(decode(offers[0])).ok, true);
+  // The same text again (another card of the answer): from the cache, with its offer.
+  p.say({ type: "score", key: "answer:11", paragraphs: body("甲"), sc: "full" });
+  await later();
+  assert.deepEqual(p.of("appeal-offer").slice(-1), [offers[0]], "the cached result is offered too");
+  // The switch goes off: the cards that have an offer are told it is gone; on again: told again.
+  on = false; h.feed.recheckAppeals(); await later();
+  const byKey = (list) => list.map((m) => [m.key, m.url]).sort((a, b) => a[0].localeCompare(b[0]));
+  assert.deepEqual(byKey(p.of("appeal-offer").slice(-2)), [["answer:11", null], ["article:12", null]]);
+  h.feed.recheckAppeals(); await later();
+  assert.equal(p.of("appeal-offer").length, 5, "nothing twice");
+  on = true; h.feed.recheckAppeals(); await later();
+  assert.deepEqual(byKey(p.of("appeal-offer").slice(-2)), [["answer:11", offers[0].url], ["article:12", offers[1].url]]);
+  // The scores and everything else are as without any offer.
+  const { p: plain } = await run({ appeals: listed(), appealPost: zhihuAppeal }, (p) => {
+    p.say({ type: "score", key: "answer:11", paragraphs: body("甲"), sc: "full" });
+    p.say({ type: "score", key: "article:12", paragraphs: body("乙"), sc: "excerpt" });
+    p.say({ type: "score", key: "answer:13", paragraphs: body("丙") });
+  });
+  assert.deepEqual(p.sent.filter((m) => m.type !== "appeal-offer").slice(0, plain.sent.length), plain.sent, "the results are unchanged");
+  assert.equal(plain.of("appeal-offer").length, 0, "no offer without the host's offer maker");
+
+  // Switch off from the start, a build the board does not take, a text with no excerpt that passes: nothing.
+  for (const [what, set] of [["switch off", () => { on = false; }], ["unknown build", () => { build = { m: "verified-human", x: "0.23.0" }; }]]) {
+    on = true; build = BUILD; set();
+    const { p: q } = await run({ appeals: listed(), appealPost: zhihuAppeal, offer }, (q) => q.say({ type: "score", key: "answer:21", paragraphs: body("丁"), sc: "full" }));
+    assert.deepEqual([q.of("result").length, q.of("appeal-offer").length], [1, 0], what);
+  }
+  on = true; build = BUILD;
+  const phones = Array.from({ length: 30 }, (_, i) => `请拨打电话 1380013${String(8000 + i).padStart(4, "0")} 联系我们的客服人员。`);
+  const { p: r } = await run({ appeals: listed(), appealPost: zhihuAppeal, offer }, (r) => r.say({ type: "score", key: "answer:22", paragraphs: phones, sc: "full" }));
+  assert.deepEqual([r.of("result").length, r.of("appeal-offer").length], [1, 0], "no excerpt passes: no offer, no form link");
+
+  // A first part is no finished score: the offer comes with the whole result, and a card scored again (a first part
+  // once more) has it taken away until its whole result is there.
+  const long = (c) => body(c).concat(["再写一段新的内容，这样就超过了一块的长度。".repeat(60)]);
+  const staged = host({ appeals: listed(), appealPost: zhihuAppeal, offer, staged: true, restDelayMs: 0 });
+  const s1 = staged.page();
+  s1.say({ type: "score", key: "answer:31", paragraphs: long("戊"), sc: "head" });
+  await staged.run(); await later();
+  const kinds = s1.sent.filter((m) => m.key === "answer:31").map((m) => (m.type === "result" ? (m.partial ? "part" : "whole") : m.type));
+  assert.deepEqual(kinds.filter((k) => k !== "running"), ["part", "whole", "appeal-offer"]);
+  assert.equal(decode(s1.of("appeal-offer")[0]).sc, "head");
+  s1.say({ type: "score", key: "answer:31", paragraphs: long("己"), sc: "full" });
+  await staged.run(); await later();
+  assert.deepEqual(s1.of("appeal-offer").map((m) => (m.url ? decode(m).sc : null)), ["head", null, "full"], "taken away at the first part, offered again with the whole result");
+
+  // Sentences asked for (detail) change the score a card shows: its offer follows; a card never shown a score gets none.
+  const d = host({ appeals: listed(), appealPost: zhihuAppeal, offer });
+  const dp = d.page();
+  dp.say({ type: "score", key: "answer:41", paragraphs: body("庚"), sc: "head" });
+  await d.run();
+  dp.say({ type: "detail", key: "answer:41", paragraphs: body("庚").concat(body("辛")), sc: "full" });
+  dp.say({ type: "detail", key: "answer:42", paragraphs: body("壬"), sc: "full" });
+  await d.run(); await later();
+  assert.deepEqual(dp.of("appeal-offer").map((m) => [m.key, decode(m).sc]), [["answer:41", "head"], ["answer:41", "full"]]);
+
+  // B 站: the video's own address and the scope the page gave; a result the host already knew (no text) offers nothing.
+  const saved = {};
+  const b = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember: { load: () => saved, save: () => {}, ttlMs: 1e9, statusTtlMs: 1e9, max: 10 } });
+  const ba = b.page("bili-feed");
+  ba.say({ type: "score", key: "bili:BV1xx411c7mD", paragraphs: body("癸"), meta: { url: "https://www.bilibili.com/video/BV1xx411c7mD/" }, sc: "head" });
+  await b.run(); await later();
+  assert.deepEqual([decode(ba.of("appeal-offer")[0]).url, decode(ba.of("appeal-offer")[0]).sc], ["https://www.bilibili.com/video/BV1xx411c7mD", "head"]);
+  const bb = b.page("bili-feed");
+  bb.say({ type: "peek", keys: ["bili:BV1xx411c7mD"] });
+  await later();
+  assert.deepEqual([bb.of("known").length, bb.of("appeal-offer").length], [1, 0], "known without its text: no offer");
+  // 豆瓣: by the review's address (its own host), never for a note or a comment.
+  const db = host({ name: "douban-feed", jobPrefix: "douban:", appeals: listed(), appealPost: doubanAppeal, offer, scoreIdentity: (chunks, meta) => JSON.stringify([meta.scope, chunks]) });
+  const dq = db.page("douban-feed");
+  dq.say({ type: "score", key: "n:1", paragraphs: body("子"), meta: { url: "https://book.douban.com/review/042/", scope: "full" }, sc: "full" });
+  dq.say({ type: "score", key: "n:2", paragraphs: body("丑"), meta: { url: "https://www.douban.com/note/42/", scope: "full" }, sc: "full" });
+  dq.say({ type: "score", key: "n:3", paragraphs: body("寅"), meta: { url: null, scope: "full" }, sc: "full" });
+  await db.run(); await later();
+  assert.deepEqual(dq.of("appeal-offer").map((m) => [m.key, decode(m).url]), [["n:1", "https://book.douban.com/review/42/"]], "the review's own host, its number without zeros");
+  assert.equal(fetches, 0, "nothing was asked of any website");
+  globalThis.fetch = realFetch;
+  ok("「认为误报？去申诉」 on cards: after a whole result, from the start of the card's text, its score and scope; the cache too; the switch takes it away and back; nothing without the switch, a known build, an excerpt or a scope; a first part takes it away; sentences update it; no request");
+}
+
 { // What is gone from the extension, and what it must not have.
   const walk = (dir) => readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
   const files = [...walk("src"), ...walk("static")].filter((f) => /\.(js|html|css|json)$/.test(f));
@@ -166,8 +274,19 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
     assert.doesNotMatch(t, /zhihuman\.web\.app|appeals\//, `dist/${f} names neither the website nor the list`);
   }
   for (const f of ["offscreen.js", "sidepanel.js"]) assert.match(readFileSync(join(dist, f), "utf8"), /appeals\/index\.json/, f);
+  // The built extension refuses the same characters as the website and the endpoint (spec 16.1): the code-point table
+  // in every bundle that checks an excerpt has the shared fingerprint. The content scripts carry no table: the
+  // model host makes a card's one-click appeal.
+  const table = (t) => { const m = /\bREJECT\d*\s*=\s*\[([^\]]*)\]/.exec(t); return m ? m[1].split(",").map((n) => n.trim()).filter(Boolean).map(Number) : null; };
+  for (const f of ["background.js", "sidepanel.js", "offscreen.js"]) {
+    const numbers = table(readFileSync(join(dist, f), "utf8"));
+    assert.ok(numbers && numbers.length === R.REJECT.length && numbers.every(Number.isSafeInteger), `dist/${f} has the table`);
+    assert.equal(createHash("sha256").update(numbers.join(",")).digest("hex").slice(0, 16), R.REJECT_SHA, `dist/${f}: the table's fingerprint is REJECT_SHA`);
+  }
+  for (const f of ["zhihu_feed.js", "bilibili_feed.js", "douban_feed.js"]) assert.equal(table(readFileSync(join(dist, f), "utf8")), null, `dist/${f} carries no table`);
   // The badge's words and the side panel's are the shared module's.
   assert.equal(APPEALED, R.TEXT.appealed); assert.equal(APPEALED_TIP, R.TEXT.appealedTip);
+  assert.equal(APPEAL_GO, R.TEXT.appealButton); assert.equal(APPEAL_GO_TIP, R.TEXT.appealGoTip);
   const panel = readFileSync(join(ROOT, "static", "sidepanel.html"), "utf8");
   for (const [id, words] of [["appeal-seen", R.TEXT.appealed], ["appeal-go", R.TEXT.appealButton], ["appeal-form", R.TEXT.noExcerpt]])
     assert.match(panel, new RegExp(`id="${id}"[^>]*>(<a href="#">)?${words.replace(/[？?]/g, "\\$&")}<`), id);

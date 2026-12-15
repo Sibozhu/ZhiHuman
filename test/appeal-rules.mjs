@@ -82,6 +82,22 @@ for (const bad of [
   "https://www.zhihu.com/answer/" + "1".repeat(25), "https://www.zhihu.com/answer/45%36", "https://www.zhihu.com/answer/456/comments",
 ]) assert.equal(R.postFromUrl(bad), null, String(bad));
 assert.equal(R.postFromUrl("https://www.zhihu.com/answer/456?" + "x".repeat(R.LIMITS.url)), null, "too long");
+// 知乎 and 豆瓣 numbers: leading zeros go before the key is made (one post, one appeal); zeros only are no post.
+// B 站 ids are not numbers and keep every character.
+for (const [href, p, t, id] of [["https://www.zhihu.com/answer/0123", "zhihu", "answer", "123"], ["https://www.zhihu.com/question/0042/answer/000456", "zhihu", "answer", "456"],
+  ["https://zhuanlan.zhihu.com/p/0789", "zhihu", "article", "789"], ["https://movie.douban.com/review/017948149/", "douban", "movie", "17948149"],
+  ["https://m.douban.com/book/review/00017940617/", "douban", "book", "17940617"], ["https://www.zhihu.com/answer/10", "zhihu", "answer", "10"],
+  ["https://www.zhihu.com/answer/" + "0".repeat(20) + "1", "zhihu", "answer", "1"], ["https://www.bilibili.com/video/BV10x411c7mD", "bili", "video", "BV10x411c7mD"]])
+  assert.deepEqual(R.postFromUrl(href), { p, t, id }, href);
+assert.equal(R.appealKey(R.postFromUrl("https://www.zhihu.com/answer/0123")), R.appealKey(R.postFromUrl("https://www.zhihu.com/answer/123")), "one post, one key");
+assert.equal(R.listHash(R.appealKey(R.postFromUrl("https://book.douban.com/review/042/"))), R.listHash("douban:www:42"), "one post, one list hash");
+for (const zeros of ["https://www.zhihu.com/answer/0", "https://www.zhihu.com/answer/000", "https://zhuanlan.zhihu.com/p/00", "https://movie.douban.com/review/0/", "https://m.douban.com/music/review/0000/"])
+  assert.equal(R.postFromUrl(zeros), null, zeros);
+assert.deepEqual(R.appealOf({ p: "zhihu", t: "answer", id: "0123" }), { key: "zhihu:answer:123", p: "zhihu", t: "answer", id: "123" }, "a post named with zeros is the same post");
+assert.deepEqual(R.appealOf({ p: "douban", t: "movie", id: "07" }), { key: "douban:www:7", p: "douban", t: "www", id: "7", t0: "movie" });
+for (const id of ["0", "00", "000000000000000000000000"]) for (const p of ["zhihu", "douban"]) assert.equal(R.appealOf({ p, t: p === "zhihu" ? "answer" : "www", id }), null, p + " " + id);
+for (const key of ["zhihu:answer:0123", "zhihu:article:0", "douban:www:007"]) assert.equal(R.parseKey(key), null, key + ": only the canonical spelling is a key");
+for (const path of ["/review/zhihu/answer/0123", "/review/douban/www/0"]) assert.equal(R.keyFromPath(path), null, path);
 // links() and postFromUrl are each other's inverse, for every type of the vocabulary.
 for (const [p, site] of Object.entries(VOCAB)) for (const t of Object.keys(site.types)) {
   const id = p === "bili" ? "BV1xx411c7mD" : "1234567";
@@ -134,8 +150,10 @@ assert.equal(R.keyFromPath("/review/zhihu/answer/123"), "zhihu:answer:123");
 assert.equal(R.keyFromPath("/review/douban/www/17948149/"), "douban:www:17948149");
 for (const bad of ["/review/douban/movie/123", "/review/zhihu/answer/12a", "/review/zhihu/answer", "/review/", "/review/zhihu/answer/123/x", "/allowlist/"])
   assert.equal(R.keyFromPath(bad), null, bad);
-assert.equal(R.submitFormUrl("https://www.zhihu.com/answer/456"), "https://zhihuman.web.app/submit/#u=" + encodeURIComponent("https://www.zhihu.com/answer/456"));
-assert.equal(R.submitFormUrl("https://b23.tv/x"), "https://zhihuman.web.app/submit/");
+// The form is /review/new/ (the old /submit/ only forwards there, for older links and extensions).
+assert.equal(R.SUBMIT_PATH, "/review/new/");
+assert.equal(R.submitFormUrl("https://www.zhihu.com/answer/456"), "https://zhihuman.web.app/review/new/#u=" + encodeURIComponent("https://www.zhihu.com/answer/456"));
+assert.equal(R.submitFormUrl("https://b23.tv/x"), "https://zhihuman.web.app/review/new/");
 assert.equal(R.linkHost("https://www.zhihu.com/answer/1"), "zhihu.com");
 assert.equal(R.linkHost("https://movie.douban.com/review/1/"), "movie.douban.com");
 
@@ -253,8 +271,15 @@ for (const s of ["https://example.com/x", "http://x.cn", "www.example.com", "WWW
   assert.equal(R.checkExcerpt(around(s)).code, "link", s);
 // Like them, but not them.
 for (const s of ["商品编号 10012345678", "订单 12345678901", "138123456789", "编号 2138123456789", "1.5 万次播放", "第 12 期", "20231231",
-  "ISBN 9787020002207", "身份证要带好", "邮箱@", "user at example dot com", "www", "http 协议", "5.0 版", "110105194913310021"])
+  "ISBN 9787020002207", "身份证要带好", "邮箱@", "user at example dot com", "www", "http 协议", "5.0 版", "110105194913310021",
+  // "www." in the middle of a word is no address.
+  "Awww. 真可爱", "wwwwww. 笑死", "AWWW.", "Twww.", "1www.", "ｗｗｗｗ．哈哈"])
   assert.equal(R.checkExcerpt(around(s)).ok, true, s);
+assert.equal(R.checkExcerpt("Awww. 这只猫真的太可爱了，我看了好几遍都没看够呢。").ok, true);
+assert.equal(R.checkExcerpt("…他一直在说 wwwwww. 笑死我了，这个视频真的太好笑了吧哈哈。").ok, true);
+// … and where a word starts, it is one: after a space, punctuation, a Chinese character, or at the very start.
+for (const s of ["看www.example.com", " www.x.cn", "（www.x.cn）", "：www.x.cn", "Awww. 和 www.x.cn"]) assert.equal(R.checkExcerpt(around(s)).code, "link", s);
+assert.equal(R.checkExcerpt("www.example.com 这个网站上面有很多内容，值得去看一看的。").code, "link");
 
 // 8. The builds a one-click appeal may name: released pairs only, from 0.23.0 on, and the extension's own.
 {
@@ -356,7 +381,7 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   const text = "这是扩展从正文开头取出的摘录，长度够了，也没有特殊字符。";
   const h = { url: "https://www.zhihu.com/question/1/answer/456", text, s: 82, sc: "head", m: R.BUILDS[0].m, x: R.BUILDS[0].x };
   const url = R.handoffUrl(h);
-  assert.ok(url.startsWith("https://zhihuman.web.app/submit/#d="));
+  assert.ok(url.startsWith("https://zhihuman.web.app/review/new/#d="));
   const back = R.decodeHandoff(url.slice(url.indexOf("#")));
   assert.deepEqual(back, { v: 1, url: h.url, text, s: 82, sc: "head", m: h.m, x: h.x });
   assert.deepEqual(Object.keys(back), ["v", "url", "text", "s", "sc", "m", "x"]);
@@ -400,7 +425,39 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   fails(req({ ...web, title: "x" }), "invalid", "no other field");
   fails(req({ ...web, note: "x" }), "invalid");
   fails(R.checkRequest(JSON.stringify(web).slice(0, -1)), "invalid");
-  fails(R.checkRequest(JSON.stringify({ ...web, text: "字".repeat(1400) })), "invalid", "over 4,000 bytes");
+  fails(R.checkRequest(JSON.stringify({ ...web, text: "字".repeat(1400) })), "length", "within the body limit, the excerpt is too long");
+  fails(R.checkRequest(JSON.stringify({ ...web, text: text + " ".repeat(R.LIMITS.body) })), "invalid", "over the body limit");
+  // The post's address in a request: printable ASCII, at most LIMITS.postUrl characters (the pages send postLink's).
+  fails(req({ ...web, url: "https://www.zhihu.com/answer/456?" + "x".repeat(R.LIMITS.postUrl) }), "url", "too long an address");
+  fails(req({ ...web, url: "https://www.zhihu.com/answer/456?q=中文" }), "url", "not ASCII");
+  fails(req({ ...web, url: "https://www.zhihu.com/answer/456? x" }), "url", "a space");
+  fails(req({ ...web, url: 456 }), "url");
+  fails(req({ ...web, url: "https://www.zhihu.com/answer/0" }), "url", "zeros only");
+  assert.equal(req({ ...web, url: "https://www.zhihu.com/answer/0456" }).key, "zhihu:answer:456", "leading zeros");
+  // The longest submit the checks let through, every part at its longest in JSON, fits the body limit: an address of
+  // LIMITS.postUrl characters each escaped (a quotation mark), a token of LIMITS.token the same, an excerpt of
+  // excerptMax characters of four bytes and the rest of excerptChars white space of three (U+3000), lines and all,
+  // and the longest model name and version.
+  {
+    const link = "https://www.zhihu.com/answer/" + "9".repeat(24) + "?";
+    const url = link + '"'.repeat(R.LIMITS.postUrl - link.length), token = '"'.repeat(R.LIMITS.token);
+    // 12 lines of 25 four-byte characters, white space between them: 300 + 289 + 11 line breaks = 600 characters.
+    const text = Array.from({ length: R.LIMITS.excerptLines }, (_, i) => "\u{1F600}".repeat(13) + "\u3000".repeat(i < 11 ? 24 : 25) + "\u{1F600}".repeat(12)).join("\n");
+    const kept = R.checkExcerpt(text);
+    assert.equal(kept.ok, true, "the longest excerpt passes");
+    assert.deepEqual([R.excerptLength(kept.text), Array.from(kept.text).length, R.excerptLines(kept.text), R.byteLength(kept.text)],
+      [R.LIMITS.excerptMax, R.LIMITS.excerptChars, R.LIMITS.excerptLines, 300 * 4 + 289 * 3 + 11]);
+    const body = { op: "submit", src: "ext", url, text: kept.text, vid, token, xb: "v1", s: 100, sc: "excerpt", m: "m".repeat(80), x: "9999.99999.99999.99999" };
+    const raw = JSON.stringify(body);
+    assert.ok(R.MODEL_RE.test(body.m) && R.VERSION_RE.test(body.x) && R.TOKEN_RE.test(token) && R.postFromUrl(url));
+    assert.ok(R.byteLength(raw) <= R.LIMITS.body, `${R.byteLength(raw)} bytes within ${R.LIMITS.body}`);
+    const r = R.checkRequest(raw);
+    assert.equal(r.ok ? "ok" : r.code, R.knownBuild(body.m, body.x) ? "ok" : "build", "every check up to the build passes: the size is not what refuses it");
+    // A bound worked out, not only one example: each part at most its limit times the longest JSON form of a character.
+    const parts = R.LIMITS.postUrl * 2 + R.LIMITS.token * 2 + R.LIMITS.excerptMax * 4 + (R.LIMITS.excerptChars - R.LIMITS.excerptMax) * 3 + 80 + 22 + 22 + 7 + 3 + 3 + 2;
+    const keys = JSON.stringify({ op: "", src: "", url: "", text: "", vid: "", token: "", xb: "", s: 0, sc: "", m: "", x: "" }).length;
+    assert.ok(parts + keys <= R.LIMITS.body, `${parts + keys} bytes at most, within ${R.LIMITS.body}`);
+  }
   fails(R.checkRequest("[]"), "invalid");
   fails(R.checkRequest(null), "invalid");
   fails(req({ op: "export" }), "invalid");
@@ -495,6 +552,13 @@ assert.equal(R.TEXT.rules.length, 8);
 assert.equal(R.TEXT.rules[2], "扩展一键提交的摘录，固定从扩展检测所用正文的开头取，不超过 300 字，在句末截断；开头有无法通过自动检查的内容时，从下一句起取。这个取法与分数无关。网站表单的摘录由提交人自己粘贴。本站都无法核对摘录是否与原文一致，请点原文链接自己看。");
 assert.equal(R.TEXT.rules[4], "人乎不评价、不建议、不下结论；票数不说明作者是否用了 AI，也不改变人乎的检测结果。");
 assert.equal(R.TEXT.rules[7], "白名单已于 2026-12-15 取消。");
+// The other rules, word for word too (the board shows all eight).
+assert.equal(R.TEXT.rules[0], "什么可以申诉：知乎回答、专栏文章，B 站视频，豆瓣影评、书评、乐评、长评。不论人乎给它打了多少分。");
+assert.equal(R.TEXT.rules[1], "提交是匿名的，提交人不写任何文字。每条申诉最多显示两段摘录（人乎扩展一键提交的一段、网站表单提交的一段），每段不超过 300 字，附原文链接。");
+assert.equal(R.TEXT.rules[3], "投票只有「像人写」「像 AI」两个选项，每个浏览器每条一票，可以改，也可以撤回。投票永久开放，结果公开。");
+assert.equal(R.TEXT.rules[5], "内容提交后立即公开，不经人工审核，也不核对帖子是否存在。3 个不同的浏览器举报后自动隐藏，由维护者查看后恢复或删除；维护者恢复过的申诉，之后的举报只交给维护者查看。某一段摘录被 3 个不同的浏览器举报「摘录不是原文或与原文不符」时，只隐藏这一段。");
+assert.equal(R.TEXT.rules[6], "作者要求删除的：只有内容违法或侵犯权利、并经维护者确认时才删除。其他情况不删除，作者可以和其他读者一样投票。");
+assert.equal(R.TEXT.appealGoTip, "打开人乎网站的提交页：先给你看将要发送的帖子链接、开头一段摘录和分数，你确认后才会发送");
 assert.equal(R.fill(R.TEXT.merged, { n: 3 }), "这篇帖子已经有人申诉过，你的申诉已并入（共 3 次）。");
 assert.equal(R.fill(R.TEXT.total, { h: 12, a: 7, n: 19 }), "像人写 12 · 像 AI 7 · 共 19 票");
 assert.equal(R.fill("{n} {x}", { n: 1 }), "1 {x}");
@@ -511,6 +575,28 @@ assert.equal(R.errorText("already", "report"), "你已经举报过这条申诉")
 assert.equal(R.errorText("hot"), "这条申诉这一小时的投票太多了，请稍后再来");
 assert.equal(R.errorText("stale"), "请从第一页重新浏览");
 assert.equal(R.errorText("notfound", "claim"), "这不是一个有效的申诉地址");
+// Every sentence, word for word.
+assert.deepEqual(R.ERRORS, {
+  invalid: "提交的内容格式不对，请刷新页面后再试。",
+  chars: "含有不可见或特殊字符，请删去（部分表情符号也含这类字符，例如 FE0F、零宽连接符）",
+  length: "摘录去掉空白后要有 20 到 300 字，最多 12 行。",
+  url: "只收知乎回答或专栏、B 站视频、豆瓣评论的帖子地址；短链请先在浏览器里打开，再复制地址栏里的地址。",
+  link: "摘录里不能有网址。",
+  personal: "摘录里不能有手机号、身份证号或邮箱。",
+  build: "这个扩展版本还没有登记，可以改用网站表单提交。",
+  notAccepted: "这篇帖子不再接受申诉。",
+  already: "你已经申诉过这篇",
+  verify: "人机验证没有通过，请再试一次。",
+  quota: "这一小时的额度已经用完了，请稍后再来。",
+  hot: "这条申诉这一小时的投票太多了，请稍后再来",
+  frozen: "这一项暂时停止受理，请稍后再来。",
+  paused: "申诉公示暂时停止显示，请稍后再来。",
+  busy: "现在人多，请过一会儿再试。",
+  notfound: "这条申诉已经不存在了。",
+  stale: "请从第一页重新浏览",
+  unavailable: "人机验证暂时不可用，请稍后再试。",
+  network: "连不上服务器，请稍后再试。",
+});
 assert.equal(R.errorText("no-such-code"), R.ERRORS.invalid);
 assert.equal(R.errorText("constructor"), R.ERRORS.invalid);
 // Red line 1.
@@ -524,7 +610,8 @@ assert.deepEqual(R.bannedIn(R.TEXT.disclaimer + R.TEXT.lede), []);
 for (const w of ["已核验", "已人工核验", "核验名单"]) assert.ok(!SOURCE.includes(w), w);
 
 // 15. Limits and constants the pages and the endpoint share.
-assert.deepEqual([R.LIMITS.body, R.LIMITS.excerptMin, R.LIMITS.excerptMax, R.LIMITS.excerptLines, R.LIMITS.page, R.LIMITS.pages, R.LIMITS.mine, R.LIMITS.passHours, R.LIMITS.passVotes], [4000, 20, 300, 12, 20, 10, 500, 2, 30]);
+assert.deepEqual([R.LIMITS.body, R.LIMITS.excerptMin, R.LIMITS.excerptMax, R.LIMITS.excerptLines, R.LIMITS.page, R.LIMITS.pages, R.LIMITS.mine, R.LIMITS.passHours, R.LIMITS.passVotes], [8192, 20, 300, 12, 20, 10, 500, 2, 30]);
+assert.deepEqual([R.LIMITS.url, R.LIMITS.postUrl, R.LIMITS.token, R.LIMITS.excerptChars, R.LIMITS.handoff], [2048, 512, 2048, 600, 8000]);
 assert.equal(R.HOURLY.claim + R.HOURLY.list + R.HOURLY.pass + R.HOURLY.vote + R.HOURLY.submitFetch + R.HOURLY.reportFetch, R.HOURLY.external);
 assert.equal(R.HOURLY.external + R.HOURLY.maintain, R.HOURLY.total);
 assert.ok((R.HOURLY.total + 625) * 24 <= 20000 - 1160, "with the collector's 625 an hour, within the account's 20,000 a day less the reserve");

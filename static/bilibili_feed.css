@@ -15,7 +15,7 @@
 .zhb-badge[data-level="ai"] { --zhb-fg: #b3261e; --zhb-bg: #fdeceb; --zhb-bd: #e9a59f; }
 .zhb-badge[data-level="some"] { --zhb-fg: #8a5200; --zhb-bg: #fff6e2; --zhb-bd: #ecc98a; }
 .zhb-badge[data-level="clear"] { --zhb-fg: #2f6f3e; }
-/* 「有人申诉」 beside the score: one neutral colour whatever the score. */
-.zhb-appeal { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--zhb-bd); color: #5b6270; font-weight: 500; text-decoration: underline; cursor: pointer; }
-.zhb-appeal:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 1px; }
+/* 「有人申诉」 and 「认为误报？去申诉」 beside the score: one neutral colour whatever the score. */
+.zhb-appeal, .zhb-offer { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--zhb-bd); color: #5b6270; font-weight: 500; text-decoration: underline; cursor: pointer; }
+.zhb-appeal:focus-visible, .zhb-offer:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 1px; }
 .zhb-badge[data-state="incomplete"] { border-style: dashed; }
