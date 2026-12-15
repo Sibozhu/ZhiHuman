@@ -21,24 +21,27 @@ const build = { v: "0.23.0", model: "laya-test-023", th: [0.5, 0.4, 0.8] };
 const record = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id), title: "一个问题", author: { id: "someone", name: "某人" }, n: { like: 12000, comment: 3 }, approx: ["like"],
   s: 40, c: 300, scope: "full", where: "list", fp: "ab".repeat(12), day: Math.floor(time / DAY), ...more });
 
-// A collector that keeps receipts the way the real one does.
-function collector(replies = []) {
-  const seen = new Map(), calls = [];
+// A collector that keeps receipts the way the real one does, and says how many post records of a batch it stored
+// (`skip` says which it leaves out: a list of posts not to record).
+function collector(replies = [], skip = () => false) {
+  const seen = new Map(), calls = [], stored = new Map();
   const send = async (url, opts) => {
     assert.equal(url, URL_);
     assert.deepEqual([opts.method, opts.credentials, opts.redirect, opts.headers["Content-Type"]], ["POST", "omit", "follow", "text/plain;charset=UTF-8"]);
     const b = JSON.parse(opts.body);
     calls.push(b);
     const forced = replies.shift();
-    if (forced === "lost") { seen.set(b.id, opts.body); throw Error("reply lost"); }
+    if (forced === "lost") { seen.set(b.id, opts.body); if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r)).length); throw Error("reply lost"); }
     if (forced) return Response.json(forced);
     const keys = Object.keys(b).sort().join();
     const ok = b.schema === 4 ? keys === "activeDays,chars,detections,id,install,manual,schema,scores" :
       b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections);
     if (!ok || b.detections > LIMITS.detections || b.chars > LIMITS.chars || b.activeDays > LIMITS.activeDays) return Response.json({ error: "invalid" });
-    if (seen.has(b.id)) return Response.json(seen.get(b.id) === opts.body ? { id: b.id } : { error: "conflict" });
+    const answer = () => (b.schema === 6 ? { id: b.id, received: stored.get(b.id) } : { id: b.id });
+    if (seen.has(b.id)) return Response.json(seen.get(b.id) === opts.body ? answer() : { error: "conflict" });
     seen.set(b.id, opts.body);
-    return Response.json({ id: b.id });
+    if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r)).length);
+    return Response.json(answer());
   };
   return { send, calls, seen };
 }
@@ -81,10 +84,13 @@ function collector(replies = []) {
   assert.equal(c.calls.length, 1);
   const b = c.calls[0];
   assert.deepEqual([b.schema, b.detections, b.manual, b.chars, b.activeDays, b.scores[50], Object.keys(b).length], [4, 5, 1, 1500, 2, 5, 8]);
-  assert.deepEqual([queue().batch, queue().received, queue().next], [undefined, 5, time + DAY]);
+  assert.deepEqual([queue().batch, queue().received], [undefined, 5]);
+  // The next one a day and a random part of six hours later, never at the same hour every day, and never sooner
+  // than a day and half a minute (the collector takes one a day).
+  assert.ok(queue().next - time >= DAY + 30000 && queue().next - time <= DAY + 6 * 3600000, `due ${queue().next - time} ms after the delivery`);
   // Fewer than five detections are never sent.
   for (let i = 0; i < 4; i++) box.add(300, 50);
-  time += DAY;
+  time = queue().next;
   await box.flush();
   assert.equal(c.calls.length, 1);
   // Post records were not agreed to: none is kept, and the batch is the plain counts.
@@ -250,26 +256,82 @@ function collector(replies = []) {
   time = queue().next;
   await box.flush().catch(() => {});
   assert.equal(queue().next - time, 120000);
-  // One batch lost to the network and the next one answered is not "out of reach".
+  // One batch lost to the network after many tries and the next one answered is not "out of reach".
+  const tries = async (n) => { for (let i = 0; i < n; i++) { time = queue().next; await box.flush().catch(() => {}); } };
   mem.clear(); mem.set(SHARE, "1");
   for (let i = 0; i < 5; i++) box.add(300, 50);
-  time = queue().next;
-  await box.flush().catch(() => {});
+  await tries(6);
   time += 7 * DAY + 1;
   await attempt();
   assert.equal(queue().unreached, 1);
   time = queue().next;
-  await store.outbox(URL_, async () => new Response("", { status: 503 }), now).flush();
+  await store.outbox(URL_, async () => Response.json({ error: "busy" }), now).flush();
+  assert.equal(queue().heard, true);
   time += 7 * DAY + 1;
   await attempt();
-  assert.deepEqual([queue().unreached, store.unreachable(queue())], [undefined, false], "a batch that was answered, even with an error, ends the run");
+  assert.deepEqual([queue().unreached, store.unreachable(queue())], [undefined, false], "a batch the collector answered, even with an error, ends the run");
+  // A batch dropped after "invalid" takes its "answered" along: the next batch starts without it.
+  mem.clear(); mem.set(SHARE, "1");
+  for (let i = 0; i < 5; i++) box.add(300, 50);
+  time = queue().next;
+  await store.outbox(URL_, async () => Response.json({ error: "quota" }), now).flush();
+  assert.equal(queue().heard, true);
+  time = queue().next;
+  await store.outbox(URL_, async () => Response.json({ error: "invalid" }), now).flush();
+  assert.deepEqual([queue().batch, queue().heard], [undefined, undefined], "dropped after invalid: no answer is left over for the next batch");
+  for (let i = 0; i < 5; i++) box.add(300, 50);
+  await tries(6);
+  time += 7 * DAY + 1;
+  await attempt();
+  assert.equal(queue().unreached, 1, "the next batch, never answered, counts towards out of reach");
+}
+
+// 4a'. Only an answer that came from the collector shows that it can be reached. A proxy that refuses the host
+// (403), a server error, even one that looks like the collector's, or a page that is not the collector's is no
+// answer: thirty days of it and the queue tries once a day.
+const proxies = {
+  403: () => new Response("<html>Forbidden</html>", { status: 403, headers: { "Content-Type": "text/html" } }),
+  502: () => new Response("<html>Bad gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } }),
+  "503 with a collector's words": () => Response.json({ error: "busy" }, { status: 503 }),
+  "200 from something else": () => Response.json({ message: "blocked by policy" }),
+};
+for (const [status, answer] of Object.entries(proxies)) {
+  mem.clear(); mem.set(SHARE, "1");
+  let asked = 0;
+  const box = store.outbox(URL_, async () => (asked++, answer()), now);
+  for (let i = 0; i < 5; i++) box.add(300, 50);
+  time = queue().next;
+  const start = time;
+  let gap = 0;
+  while (time - start < 30 * DAY) { for (let i = 0; i < 5; i++) box.add(300, 50); await box.flush(); assert.equal(queue().heard, undefined, `${status} is not an answer`); gap = queue().next - time; time = queue().next; }
+  assert.deepEqual([store.unreachable(queue()), gap], [true, DAY], `${status} for thirty days: once a day`);
+  const from = asked;
+  for (let d = 0; d < 5; d++) { time = queue().next; await box.flush(); }
+  assert.equal(asked - from, 5);
+}
+
+// 4a''. A laptop that sleeps most of the time: three requests in sixteen days, each failing (it wakes without a
+// network). The batches given up after one try each say nothing about the collector: the usual pace stays.
+{
+  mem.clear(); mem.set(SHARE, "1");
+  let asked = 0;
+  const box = store.outbox(URL_, async () => { asked++; throw new TypeError("Failed to fetch"); }, now);
+  for (let i = 0; i < 5; i++) box.add(300, 50);
+  time = queue().next;
+  const start = time;
+  for (const d of [0, 8, 16]) {
+    time = start + d * DAY;
+    for (let i = 0; i < 5; i++) box.add(300, 50);
+    await box.flush().catch(() => {});
+  }
+  assert.deepEqual([asked, queue().unreached, store.unreachable(queue()), queue().next - time], [3, undefined, false, 120000], "asleep is not out of reach");
 }
 
 // 4b. Two clocks. The collector's need not agree with this computer's, and this one may have been wrong for a
 // while. Neither may turn "once a day" into "once a minute", hold the queue for months, or keep a batch waiting
 // until the collector has forgotten it.
 {
-  const HORIZON = DAY + 2 * 3600000, real = time;
+  const HORIZON = DAY + 6 * 3600000, real = time;
   // "limited" until a moment that has already passed here: back off, do not ask again every minute.
   mem.clear(); mem.set(SHARE, "1");
   let asked = 0;
@@ -494,6 +556,35 @@ function collector(replies = []) {
     answer();
     await going;
     assert.deepEqual([held.calls[0].posts.length, queue().batch, queue().receivedPosts, queue().receivedMore], [3, undefined, 3, undefined]);
+  }
+  // (e') The number shown as delivered is the collector's own: it may store fewer than it was sent (posts it was
+  //      asked not to record, its daily allowance). An answer without a usable number means the number sent.
+  {
+    const deliver = async (reply, n = 3) => {
+      for (let i = 0; i < 5; i++) box5.add(300, 50);
+      for (let i = 0; i < n; i++) box5.post(record(400 + i), build);
+      time = queue().next;
+      await store.outbox(URL_, async (url, opts) => Response.json(reply(JSON.parse(opts.body))), now).flush();
+      return [queue().batch, queue().receivedPosts];
+    };
+    const fewer = collector([], (r) => r.id === "401");
+    for (let i = 0; i < 5; i++) box5.add(300, 50);
+    for (const n of [400, 401, 402]) box5.post(record(n), build);
+    time = queue().next;
+    await store.outbox(URL_, fewer.send, now).flush();
+    assert.deepEqual([queue().batch, queue().receivedPosts], [undefined, 2], "three sent, one of them on the collector's list: two delivered");
+    // … also when the reply to the first request was lost and the same body is sent again.
+    const again = collector(["lost"], (r) => r.id === "401");
+    for (let i = 0; i < 5; i++) box5.add(300, 50);
+    for (const n of [400, 401, 402]) box5.post(record(n), build);
+    time = queue().next;
+    await assert.rejects(store.outbox(URL_, again.send, now).flush(), /reply lost/);
+    time = queue().next;
+    await store.outbox(URL_, again.send, now).flush();
+    assert.deepEqual([again.calls.length, queue().batch, queue().receivedPosts], [2, undefined, 2]);
+    assert.deepEqual(await deliver((b) => ({ id: b.id, received: 3 })), [undefined, 3], "all three");
+    assert.deepEqual(await deliver((b) => ({ id: b.id, received: 0 })), [undefined, 0], "none stored (the day's allowance was used up)");
+    for (const odd of [undefined, null, 4, -1, 1.5, "2"]) assert.deepEqual(await deliver((b) => ({ id: b.id, received: odd })), [undefined, 3], `received ${odd}: the number sent`);
   }
   // (f) Removing every record (switching them off, 全部删除) forgets what was said about the last delivery too.
   mem.set(QUEUE, JSON.stringify({ ...queue(), receivedMore: true, receivedPosts: 3 }));

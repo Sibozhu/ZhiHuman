@@ -49,7 +49,7 @@ const now=()=>time;
 // Four consecutive reporting windows, including host restarts and competing wakeups.
 mem.clear();
 mem.set(SHARE,"1");
-const delivered=[];
+const delivered=[],delays=[];
 const ack=async (_url,{body})=>{
   const batch=JSON.parse(body);
   delivered.push(batch);
@@ -67,7 +67,23 @@ for(let i=0;i<4;i++){
   await Promise.all([restored.flush(),restored.flush()]);
   assert.equal(delivered.length,i+1);
   assert.equal(delivered[i].detections,5);
-  assert.equal(JSON.parse(mem.get(QUEUE)).next,time+DAY);
+  // The next window opens a day and a random part of six hours after a delivery, never at a fixed hour.
+  delays.push(JSON.parse(mem.get(QUEUE)).next-time);
 }
 assert.equal(new Set(delivered.map(b=>b.id)).size,4);
+assert.ok(delays.every(d=>d>=DAY+30000&&d<=DAY+6*3600000),String(delays));
+assert.ok(new Set(delays).size>1,"not the same delay every day: "+delays);
+// The ends of the range: never sooner than a day and half a minute (the collector takes one batch a day), never
+// later than thirty hours.
+for(const [r,expect] of [[0,DAY+30000],[1-2**-53,DAY+6*3600000-1]]){
+  const random=Math.random;
+  Math.random=()=>r;
+  try{
+    const client=outbox("local",ack,now);
+    for(let j=0;j<5;j++) client.add(300,35);
+    time=JSON.parse(mem.get(QUEUE)).next;
+    await client.flush();
+    assert.equal(JSON.parse(mem.get(QUEUE)).next-time,expect);
+  }finally{Math.random=random;}
+}
 console.log("Four simulated daily windows, restart and duplicate wake-up checks passed.");
