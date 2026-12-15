@@ -115,9 +115,16 @@ export function zhihuPost(card, { type, id, where = "list", scope = "full", tota
     try { zop = JSON.parse(card.getAttribute("data-zop") ?? "null"); } catch { /* not there */ }
     // The buttons under the post. On an article's own page they sit beside the article, not inside it.
     const area = where === "page" && type === "article" ? card.closest(".Post-content") ?? card : card;
+    // Some buttons show only the number and keep the word in aria-label (收藏 370, 喜欢 6); others repeat the number
+    // in both (aria-label "赞同 88", text "赞同 88"). A label with a number in it is the whole label, so one number
+    // is read; otherwise the word is followed by the text.
+    const labelOf = (b) => {
+      const aria = tidy(b.getAttribute("aria-label") ?? "", 40), text = tidy(textOf(b), 40);
+      return /\d/.test(aria) ? aria : tidy(`${aria} ${text}`, 40);
+    };
     const labels = [...area.querySelectorAll(".ContentItem-actions button, .ContentItem-actions a, .Post-SideActions button, button.VoteButton")]
       .filter((b) => { const item = b.closest(".ContentItem, .CommentItemV2, .Comments-container"); return !item || item === card || item.contains(card); })
-      .map((b) => tidy(textOf(b), 40));
+      .map(labelOf);
     const button = (pattern) => { const label = labels.find((text) => pattern.test(text)); return label ? readCount(label) : null; };
     const doc = card.ownerDocument, path = doc.location?.pathname ?? "";
     const title = str(f.title) ?? within(questionBox, "name") ?? (textOf(card.querySelector(".ContentItem-title, .Post-Title")).trim()
@@ -129,10 +136,10 @@ export function zhihuPost(card, { type, id, where = "list", scope = "full", tota
       author: { id: str(f.author) ?? cardMeta(card).author,
         name: str(f.name) ?? within(authorBox, "name") ?? zop?.authorName ?? textOf(card.querySelector(".AuthorInfo-name, .AuthorInfo .UserLink-link")) },
       at: seconds(f.created) ?? seconds(own("dateCreated")) ?? seconds(own("datePublished")),
-      n: { like: first(num(f.like), readCount(own("upvoteCount")), button(/^已?赞同/)),
+      n: { like: first(num(f.like), readCount(own("upvoteCount")), button(/^(?:已|取消)?赞同/)),
         comment: first(num(f.comment), readCount(own("commentCount")), button(/条评论$/)),
-        save: first(num(f.save), button(/^已?收藏/)) },
-      x: { heart: first(num(f.heart), button(/^已?喜欢/)), question, ...(truncated ? { truncated: true } : {}),
+        save: first(num(f.save), button(/^(?:已|取消)?收藏/)) },
+      x: { heart: first(num(f.heart), button(/^(?:已|取消)?喜欢/)), question, ...(truncated ? { truncated: true } : {}),
         edited: seconds(f.updated) ?? seconds(own("dateModified")),
         followers: first(num(f.followers), readCount(within(authorBox, "zhihu:followerCount"))) },
     });

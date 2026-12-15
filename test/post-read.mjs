@@ -1,10 +1,11 @@
 // What a page says about a detected post (src/post_read.js, src/zhihu_main.js), read from real elements in Chrome.
 //
-// Where the markup comes from matters, because none of this has been run against the live sites:
+// Where the markup comes from matters, because these tests never run against the live sites:
 //   "repo"     the cards the other tests of this repository already use (test/question-fixture.mjs,
 //              test/douban-feed.mjs, the video-details answer of test/bilibili.mjs). They carry little.
 //   "recalled" written for this test from what the sites' pages and answers are remembered to look like. It shows
 //              that the readers do what they were written to do, not that the sites still look like this.
+//   "real"     copied from the live site by the owner, with the date it was seen.
 import assert from "node:assert/strict";
 import { buildSync } from "esbuild";
 import puppeteer from "puppeteer";
@@ -31,6 +32,16 @@ const zhihu = {
     ${actions("赞同 1.2 万", "添加评论", "分享", "收藏", "喜欢")}</div>`,
   // recalled: the same kind of card with nothing but its buttons.
   buttons: plain(302, ["已赞同 1.2 万", "12 条评论", "分享", "收藏", "喜欢 7"]),
+  // real: the buttons as they were on www.zhihu.com in Chrome on 2026-12-15 (reported by the owner, classes cut
+  // short). 收藏 and 喜欢 show only the number; the word is in aria-label. 反对 has no number and is no count.
+  real: `<div class="ContentItem AnswerItem" name="308"><h2 class="ContentItem-title"><a href="/question/55/answer/308">标题</a></h2>
+    <div class="AuthorInfo"><a class="UserLink-link" href="//www.zhihu.com/people/some-one">写的人</a></div>
+    <div class="ContentItem-actions"><span><button class="Button VoteButton VoteButton--up" aria-label="赞同 88 ">赞同 88</button><button class="Button VoteButton VoteButton--down" aria-label="反对"></button></span>
+    <button class="Button ContentItem-action">4 条评论</button><button class="Button ContentItem-action css-0" aria-label="收藏"><svg class="Zi Zi--Star" width="10" height="10"></svg>370</button>
+    <button class="Button ContentItem-action" aria-label="喜欢"><svg class="Zi Zi--Heart" width="10" height="10"></svg>6</button><button class="Button ContentItem-action">分享</button></div></div>`,
+  // recalled: the same after the reader saved and liked it, labels of the "already done" kind.
+  done: `<div class="ContentItem AnswerItem" name="309"><div class="ContentItem-actions"><button class="Button VoteButton VoteButton--up is-active" aria-label="已赞同 89">已赞同 89</button>
+    <button class="Button ContentItem-action" aria-label="取消收藏"><svg class="Zi Zi--Star"></svg>371</button><button class="Button ContentItem-action" aria-label="已喜欢"><svg class="Zi Zi--Heart"></svg>7</button></div></div>`,
   zero: plain(305, ["赞同 0", "添加评论"]),
   open: plain(306, ["赞同 10万+", "1,234 条评论"]),
   bare: plain(307, null),
@@ -109,6 +120,9 @@ try {
   same(await z("rich", { type: "answer", id: "301" }), { ...base, id: "301", title: "社区图书馆怎么改进？", author: { id: "reader-notes", name: "读者小记" }, at: utc(2024, 4, 6, 7, 8, 9),
     n: { like: 12345, comment: 0 }, x: { question: "987654321", edited: utc(2024, 4, 7, 7, 8, 9), followers: 321 } }, "zhihu microdata");
   same(await z("buttons", { type: "answer", id: "302" }), fromButtons, "zhihu buttons: 1.2 万 is 12000 and marked as rounded, our own badge is not part of the title");
+  same(await z("real", { type: "answer", id: "308" }), { ...base, id: "308", title: "标题", author: { id: "some-one", name: "写的人" }, n: { like: 88, comment: 4, save: 370 }, x: { heart: 6, question: "55" } },
+    "zhihu, the buttons of 2026-12-15: the word from aria-label, one number from 赞同 88 written twice, 反对 ignored");
+  same(await z("done", { type: "answer", id: "309" }), { ...base, id: "309", title: "页面上的问题标题", n: { like: 89, save: 371 }, x: { heart: 7 } }, "zhihu: 已赞同, 取消收藏 and 已喜欢 are still the counts");
   same(await z("zero", { type: "answer", id: "305" }), { ...base, id: "305", title: "标题", author: { id: "some-one", name: "写的人" }, n: { like: 0 }, x: { question: "55" } }, "zhihu: a zero, and 添加评论 is no count");
   same(await z("open", { type: "answer", id: "306" }), { ...base, id: "306", title: "标题", author: { id: "some-one", name: "写的人" }, n: { like: 100000, comment: 1234 }, approx: ["like"], x: { question: "55" } }, "zhihu: 10万+ and 1,234");
   same(await z("bare", { type: "answer", id: "307" }), { ...base, id: "307", title: "标题", author: { id: "some-one", name: "写的人" }, x: { question: "55" } }, "zhihu: no buttons, no counts");
