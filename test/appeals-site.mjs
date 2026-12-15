@@ -402,6 +402,8 @@ const clickText = async (page, selector, label) => {
   await handle.asElement().click();
 };
 const agree = (page) => click(page, "[data-agree]");
+// Whether the reader sees it: a `hidden` attribute is not enough when a class gives the element a display.
+const shownOn = (page, sel) => page.$eval(sel, (e) => e.offsetParent !== null && getComputedStyle(e).display !== "none");
 const posted = (e) => JSON.parse(e.body);
 // What the stand-in Turnstile was asked to render in this tab (kept across the tab's navigations).
 const renders = async (page, fn) => JSON.parse(await page.evaluate(() => sessionStorage.getItem("__renders") || "[]")).map(fn);
@@ -425,6 +427,7 @@ await test("an appeal page: the post, both excerpts with their labels, the score
     R.fill(T.total, { h: 12, a: 7, n: 19 }), T.refresh, T.disclaimer, T.report, T.picks.h, T.picks.a]) assert.ok(body.includes(want), want);
   assert.ok(body.indexOf(EXT_TEXT) < body.indexOf(WEB_TEXT), "the one-click excerpt first");
   assert.equal(await page.title(), T.claimPageTitle);
+  assert.deepEqual(await page.$$eval("h1", (hs) => hs.map((x) => x.textContent)), ["知乎 · 回答"], "the post's kind is the page's one heading");
   const link = await page.$eval(".appeal-link a", (a) => ({ href: a.href, rel: a.rel, target: a.target }));
   assert.deepEqual(link, { href: "https://www.zhihu.com/answer/4242", rel: "noopener noreferrer nofollow ugc", target: "_blank" });
   // The same two buttons: same size, same colours, the 「像人写」 one on the left, nothing marked as ahead.
@@ -453,8 +456,13 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   await untilText(page, T.consent);
   assert.ok((await text(page)).includes(T.privacyLabel));
   assert.equal(await page.$eval(".picks", (p) => p.hidden), true, "the notice stands in place of the buttons");
+  assert.equal(await shownOn(page, ".picks"), false, "and the buttons are out of sight, not only marked hidden");
+  // A second click while the notice is up (by script: the buttons cannot be reached) brings no second notice.
+  await page.$eval('.pick[data-pick="a"]', (b) => b.click());
+  assert.equal((await page.$$(".consent")).length, 1, "one notice");
   await click(page, "[data-decline]");
   assert.equal(await page.$(".consent"), null);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.pick), "h", "the keyboard is back on the buttons");
   assert.equal(cloudflare(page).length, 0, "declined: nothing loaded");
   assert.equal(posts(page).length, 0);
   await click(page, '.pick[data-pick="h"]');
@@ -651,6 +659,11 @@ await test("hidden, deleted, missing and paused appeals, a bad address, and Fire
   };
   let p = await state("/review/zhihu/answer/1", T.hidden);
   assert.ok(!(await text(p)).includes(WEB_TEXT) && !(await p.$(".pick, .appeal-link, [data-report]")));
+  assert.deepEqual(await p.$$eval("h1", (hs) => hs.map((x) => x.textContent)), [T.hidden], "the state is the page's heading");
+  await clean(p);
+  // A submit merged into a hidden appeal still says so (the endpoint answers ok, the form comes here with #merged).
+  p = await state("/review/zhihu/answer/1#merged=5", T.hidden);
+  assert.ok((await text(p)).includes(R.fill(T.merged, { n: 5 })), "the merge notice above the state");
   assert.deepEqual(gets(p).map((e) => e.op), ["claim"], "Firestore cannot read it: the endpoint says why");
   await clean(p);
   p = await state("/review/zhihu/answer/2", T.gone);
@@ -749,6 +762,7 @@ await test("the board: fewest votes first, the order remembered, no excerpts, te
     await until(again, (k) => document.querySelectorAll(".claims li").length === k, p * 20);
   }
   assert.equal(await again.$eval("[data-more]", (b) => b.hidden), true);
+  assert.equal(await shownOn(again, "[data-more]"), false, "「加载更多」 is gone from sight at page 10");
   assert.equal(await again.$eval("[data-last]", (p) => p.hidden), false);
   assert.ok((await text(again)).includes(T.lastPage) && (await text(again)).includes(T.listNote));
   assert.deepEqual(gets(again, "list").map((e) => e.query.get("page")), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
@@ -864,8 +878,11 @@ await test("the one-click appeal: /submit/#d=… forwards, the data leaves the a
   await yes.goto(url, { waitUntil: "load" });
   await untilText(yes, T.willSend);
   await click(yes, "[data-confirm]");
+  await yes.$eval("[data-confirm]", (b) => b.click()); // a second click while the notice is up
+  assert.equal((await yes.$$(".consent")).length, 1, "one notice for two clicks");
   await agree(yes);
   await yes.waitForNavigation({ waitUntil: "load" });
+  assert.equal(posts(yes, "submit").length, 1, "one submit for two clicks");
   assert.equal(new URL(yes.url()).pathname, "/review/zhihu/answer/8080");
   await untilText(yes, hand.text);
   const sent = posted(posts(yes, "submit")[0]);

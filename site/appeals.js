@@ -100,13 +100,21 @@ function appeals() {
   function agreed() { return load(R.STORAGE.consent) === R.STORAGE.consentValue; }
   // Shown in place of `spot` (the buttons that asked): resolves true once the reader agrees (and remembers it when
   // the browser keeps it; otherwise it asks again next time), false if they do not. Nothing is loaded meanwhile.
+  // One notice per spot: asking again while it is shown gets the same answer, never a second notice. Callers check
+  // again after the answer whether another click got there first.
+  const asking = new Map();
   function consent(spot) {
     if (agreed()) return Promise.resolve(true);
-    return new Promise((resolve) => {
+    if (asking.has(spot)) return asking.get(spot);
+    const answer = new Promise((resolve) => {
       const done = (yes) => {
         if (yes) save(R.STORAGE.consent, R.STORAGE.consentValue);
+        asking.delete(spot);
         box.remove();
         spot.hidden = false;
+        // The keyboard stays where the reader was: on the buttons the notice stood in for.
+        const back = spot.querySelector("button:not([disabled])") || spot.querySelector("button");
+        if (back) back.focus();
         resolve(yes);
       };
       const box = h("div", { class: "consent", role: "group", "aria-label": "人机验证和境外处理" },
@@ -119,6 +127,8 @@ function appeals() {
       const first = box.querySelector("button");
       if (first) first.focus();
     });
+    asking.set(spot, answer);
+    return answer;
   }
 
   let turnstileReady = null;
@@ -152,8 +162,9 @@ function appeals() {
         resolve(value);
       };
       try {
+        // Below 300 px (a 320 px phone) the normal widget would not fit: the compact one is 150 px wide.
         id = api.render(box, {
-          sitekey: SITEKEY, action: action, appearance: "interaction-only", "response-field": false, "refresh-expired": "never",
+          sitekey: SITEKEY, action: action, appearance: "interaction-only", size: (holder.clientWidth || 0) < 300 ? "compact" : "normal", "response-field": false, "refresh-expired": "never",
           callback: (t) => end(typeof t === "string" && R.TOKEN_RE.test(t) ? t : null),
           "error-callback": () => { end(null); return true; },
           "expired-callback": () => end(null),
@@ -258,7 +269,7 @@ function appeals() {
   function claimPage() {
     if (/^\/review\/?$/.test(location.pathname)) { location.replace("/allowlist/"); return; }
     const key = R.keyFromPath(location.pathname);
-    if (!key) return show(h("p", { class: "state" }, T.badAddress));
+    if (!key) return show(h("h1", { class: "state" }, T.badAddress));
     const first = mergedNotice();
     let claim = null, lastRead = 0, reading = false, voting = false;
 
@@ -312,17 +323,17 @@ function appeals() {
         return drawClaim(whole ? first : null);
       }
       claim = null;
-      drawState(r);
+      drawState(r, whole ? first : null);
     }
     function drawState(r, notice) {
-      if (r.state === "paused") return show(notice, h("p", { class: "state" }, T.paused));
-      if (r.state === "hidden") return show(notice, h("p", { class: "state" }, T.hidden));
-      if (r.state === "gone") return show(notice, h("p", { class: "state" }, T.gone));
+      if (r.state === "paused") return show(notice, h("h1", { class: "state" }, T.paused));
+      if (r.state === "hidden") return show(notice, h("h1", { class: "state" }, T.hidden));
+      if (r.state === "gone") return show(notice, h("h1", { class: "state" }, T.gone));
       if (r.state === "none") {
         const link = R.postLink(R.parseKey(key));
-        return show(notice, h("p", { class: "state" }, T.none), h("p", null, h("a", { class: "btn primary", href: R.submitFormUrl(link), "data-submit": true }, T.submitButton)));
+        return show(notice, h("h1", { class: "state" }, T.none), h("p", null, h("a", { class: "btn primary", href: R.submitFormUrl(link), "data-submit": true }, T.submitButton)));
       }
-      show(notice, h("p", { class: "state" }, R.errorText(r.error, "claim")),
+      show(notice, h("h1", { class: "state" }, R.errorText(r.error, "claim")),
         h("p", null, h("button", { type: "button", class: "btn", onclick: () => read(true) }, "再试一次")));
     }
 
@@ -331,7 +342,7 @@ function appeals() {
     function drawClaim(notice) {
       const link = R.postLink(claim);
       const head = h("header", { class: "appeal-head" },
-        h("p", { class: "appeal-kind" }, R.postLabel(claim)),
+        h("h1", { class: "appeal-kind" }, R.postLabel(claim)),
         h("p", { class: "appeal-link" }, outLink(link, [T.original + " ↗"]), h("span", { class: "host" }, "（" + R.linkHost(link) + "）")),
         h("p", { class: "appeal-meta" }, R.fill(T.firstAt, { date: R.dayOf(claim.at) }) + " · " + R.fill(T.count, { n: claim.nsub })));
       const excerpts = h("section", { class: "excerpts", "aria-label": "摘录" });
@@ -424,7 +435,7 @@ function appeals() {
       const before = mine(), was = before ? before.pick : null;
       if (pick === was) return;
       say(voteStatus, "");
-      if (!(await consent(voteSpot))) return;
+      if (!(await consent(voteSpot)) || voting) return;
       voting = true;
       drawVotes();
       const error = await sendVote(pick, before);
@@ -490,7 +501,7 @@ function appeals() {
         const w = form.querySelector('input[name="why"]:checked'), p = form.querySelector('input[name="part"]:checked');
         if (!w) return say(status, "请选择举报原因。");
         if (w.value === "mismatch" && !p) return say(status, "请选择是哪一段摘录。");
-        if (!(await consent(spot))) return;
+        if (!(await consent(spot)) || sending) return;
         sending = true;
         send.disabled = true;
         say(status, "");
@@ -587,7 +598,8 @@ function appeals() {
       textNote.classList.toggle("bad", !!message);
       strip.hidden = ex.code !== "chars";
       sendButton.disabled = sending || !appeal || !ex.ok;
-      return appeal && ex.ok ? { url: u, text: ex.text } : null;
+      // The post's own address, as the shared rules write it, not the pasted one with its tracking query.
+      return appeal && ex.ok ? { url: R.postLink(appeal), text: ex.text } : null;
     }
     url.addEventListener("input", check);
     text.addEventListener("input", check);
@@ -608,7 +620,7 @@ function appeals() {
     // Notice, Turnstile, send; on success the appeal page, with #merged=… when it joined an earlier appeal.
     async function submit(fields, spot, error, ts) {
       if (sending) return;
-      if (!(await consent(spot))) return;
+      if (!(await consent(spot)) || sending) return;
       sending = true;
       for (const b of spot.querySelectorAll("button")) b.disabled = true;
       const t = await token(R.ACTIONS.submit, ts);
