@@ -1,63 +1,19 @@
-name: 申请加入白名单
-description: 内容被误判为 AI 写作？提交证据，申请加入人乎白名单。
-title: "[白名单申请] "
-labels: ["allowlist"]
+# The old extension's 「申请核验」 button still opens this form (issues/new?template=allowlist.yml). The allowlist
+# ended on 2026-12-15; the form only says where appeals go now. GitHub needs one field that is not text: the box.
+name: 白名单已取消（误报请到申诉公示）
+description: 白名单已于 2026-12-15 取消。觉得被误报的帖子，请到申诉公示提交申诉。
+title: "[白名单已取消] "
 body:
   - type: markdown
     attributes:
       value: |
-        这份申请会公开显示在 GitHub 上。审核通过后，维护者会把对应内容加进[白名单](https://zhihuman.web.app/allowlist/)。规则见 [allowlist/README.md](https://github.com/Sibozhu/ZhiHuman/blob/main/allowlist/README.md)。
-  - type: dropdown
-    id: type
-    attributes:
-      label: 申请范围
-      options:
-        - 一篇内容（知乎回答、知乎文章或其他网页）
-        - 一位知乎作者（需要是作者本人）
-        - 一个网站或栏目（需要是作者或站长本人）
-    validations:
-      required: true
-  - type: input
-    id: target
-    attributes:
-      label: 网址
-      description: 文章网址、知乎个人主页或网站地址。
-      placeholder: https://www.zhihu.com/question/.../answer/...
-    validations:
-      required: true
-  - type: input
-    id: page_title
-    attributes:
-      label: 标题
-      description: 文章标题、作者名或网站名。
-    validations:
-      required: true
-  - type: textarea
-    id: evidence
-    attributes:
-      label: 证据
-      description: 每行一条，写网址和一句说明。比如 2022 年 11 月 30 日以前的存档快照、草稿的版本历史。只说“是我写的”不算证据。
-    validations:
-      required: true
-  - type: dropdown
-    id: relation
-    attributes:
-      label: 你和这篇内容的关系
-      options:
-        - 我是作者
-        - 我是读者
-    validations:
-      required: true
-  - type: textarea
-    id: ownership
-    attributes:
-      label: 身份证明（申请作者或网站时必填）
-      description: >-
-        在知乎个人简介或博客的“关于”页写上 aitext-detector:你的GitHub用户名，把页面网址贴在这里。也可以在自己的域名上放 /.well-known/aitext-detector.txt，内容写一行 github: 你的GitHub用户名。
+        **白名单已于 2026-12-15 取消，这里不再受理申请。**
+
+        觉得人乎把一篇帖子误判成了 AI，请到 [申诉公示](https://zhihuman.web.app/review/new/) 提交申诉：提交是匿名的，你不用写任何话，提交后所有人都能看到并投票。规则见 https://zhihuman.web.app/allowlist/#rules 。
   - type: checkboxes
-    id: consent
+    id: moved
     attributes:
       label: 确认
       options:
-        - label: 我知道这份申请，包括其中的网址和证据，会公开显示。
+        - label: 我知道白名单已经取消，误报的帖子会到 https://zhihuman.web.app/review/new/ 提交申诉。
           required: true
