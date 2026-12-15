@@ -180,7 +180,7 @@ function home() {
     description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
     progress: true, scripts: progressScript(),
     body: `
-<section class="scene" id="other-installs" aria-label="安装方式">${INK}<div class="wrap"><span class="eyebrow">人 乎　 /　 开 源 文 本 检 测</span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div><div class="home-actions">${chromeStoreButton()}<a href="#progress" class="btn">认领任务 ↘</a></div>
+<section class="scene" id="other-installs" aria-label="安装方式">${INK}<div class="wrap"><span class="eyebrow">人 乎　 /　 开 源 文 本 检 测</span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div><div class="home-actions">${chromeStoreButton()}<a href="#start" class="btn">开始使用 ↘</a></div>
       <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" aria-label="平台示例">
   <div class="product">
     <div>
@@ -199,17 +199,7 @@ function home() {
   </nav>
 </section>
 
-<section class="wrap progress-section" id="progress">
-  <div class="progress-heading">
-    <h2>下一站，你来接手？</h2>
-    <a href="roadmap/">完整路线图 →</a>
-  </div>
-  <p>在 Issue 留言认领，或提供能公开复测的样本。英文检测因误报偏高暂时关闭。</p>
-  <div class="tickets">${[...roadmap.tasks, { name: "英文评测", issue: roadmap.englishIssue, scope: "提供有公开出处的英文原文，帮助排查误报。" }].map(({name, issue, scope}) =>
-    `<a href="${GH}/issues/${issue}"><small>Issue #${issue} ↗</small><h3>${esc(name)}</h3>${esc(scope)}</a>`).join("")}</div>
-</section>
-
-<section class="wrap progress-section">
+<section class="wrap progress-section" id="start">
   <div class="progress-heading"><h2>开始使用</h2><a href="install/chrome/">Chrome 安装指南 →</a></div>
   <p>安装后打开侧边栏，下载模型。在「自动标记」管理平台并按需授权。将鼠标移到三个圆点上可查看处理阶段。</p>
   <div class="platform-grid">${roadmap.platforms.map(({ zh }) =>
@@ -227,6 +217,16 @@ function home() {
     <p>有写作记录等可核对的证据时，可以<a href="submit/">申请加入白名单</a>。审核通过的内容会标为「已核验」。</p>
     <a href="allowlist/">查看白名单</a>
   </div>
+</section>
+
+<section class="wrap progress-section" id="progress">
+  <div class="progress-heading">
+    <h2>下一站，你来接手？</h2>
+    <a href="roadmap/">完整路线图 →</a>
+  </div>
+  <p>在 Issue 留言认领，或提供能公开复测的样本。英文检测因误报偏高暂时关闭。</p>
+  <div class="tickets">${[...roadmap.tasks, { name: "英文评测", issue: roadmap.englishIssue, scope: "提供有公开出处的英文原文，帮助排查误报。" }].map(({name, issue, scope}) =>
+    `<a href="${GH}/issues/${issue}"><small>Issue #${issue} ↗</small><h3>${esc(name)}</h3>${esc(scope)}</a>`).join("")}</div>
 </section>
 <dialog class="shot-dialog" aria-label="扩展演示截图">
   <form method="dialog"><button>关闭</button></form>
