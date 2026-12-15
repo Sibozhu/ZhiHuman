@@ -1105,9 +1105,31 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   assert.deepEqual(await page.$$eval("h1", (hs) => hs.map((x) => x.textContent)), ["知乎 · 回答"], "the form's heading is gone, the post's kind is the one heading");
   assert.equal(await page.$eval("footer a[href$='privacy/']", (a) => a.href), "https://zhihuman.web.app/privacy/", "the page's links still lead where they did");
   assert.equal(await page.evaluate(() => document.activeElement.tagName), "H1", "the keyboard is on what the page now says");
+  // The page's icon is the site's, not one relative to the new address (which the hosting would answer with the page).
+  assert.equal(await page.$eval("link[rel=icon]", (l) => l.getAttribute("href")), "https://zhihuman.web.app/assets/icon.svg");
+  assert.equal(page.log.filter((e) => e.host === "zhihuman.web.app" && e.path.startsWith("/review/") && /\.(svg|ico|png|css|js)$/.test(e.path)).length, 0, "nothing asked for relative to the new address");
+  // 「跳到正文」 still leads within the page: the appeal stays, the address keeps its path, nothing is loaded.
+  await page.evaluate(() => { window.__drawn = true; });
+  assert.equal(await page.$eval("a.skip", (a) => a.getAttribute("href")), "#main");
+  await page.focus("a.skip"); await page.keyboard.press("Enter");
+  await until(page, () => location.hash === "#main");
+  assert.deepEqual(await page.evaluate(() => [location.pathname, window.__drawn === true, !!document.querySelector("main:target")]), ["/review/zhihu/answer/4567", true, true]);
+  assert.ok((await text(page)).includes(R.stripRejected(typed)), "the appeal is still on the page");
+  // Back from #main: the same page, not loaded again.
+  await page.goBack();
+  await until(page, () => location.hash === "");
+  assert.deepEqual(await page.evaluate(() => [location.pathname, window.__drawn === true]), ["/review/zhihu/answer/4567", true]);
+  const renderedHere = (await renders(page, (r) => r.action)).length;
   // Back: the form again.
   await page.goBack({ waitUntil: "load" });
   await until(page, () => location.pathname === "/review/new/" && !!document.querySelector("[data-form]"));
+  // Forward: the appeal page, loaded (the form loaded again by Back has no drawing of it), and Back the form again.
+  await page.goForward({ waitUntil: "load" });
+  await until(page, (t) => location.pathname === "/review/zhihu/answer/4567" && !document.querySelector("[data-form]") && document.body.innerText.includes(t), R.stripRejected(typed));
+  assert.equal(await page.title(), T.claimPageTitle);
+  await page.goBack({ waitUntil: "load" });
+  await until(page, () => location.pathname === "/review/new/" && !!document.querySelector("[data-form]"));
+  await until(page, (n) => JSON.parse(sessionStorage.getItem("__renders") || "[]").length === n, renderedHere + 3);
   const sent = posted(posts(page, "submit")[0]);
   assert.deepEqual(Object.keys(sent).sort(), ["op", "src", "text", "token", "url", "vid", "xb"], "no score from the form");
   assert.equal(sent.src, "web");
@@ -1115,16 +1137,16 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   assert.ok(!sent.url.includes("utm_source"));
   // The submit's token; then, agreed now, the appeal page drawn in place asked ahead for its first vote's, and the
   // form, loaded again by Back, for its next submit's.
-  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.submit, R.ACTIONS.vote, R.ACTIONS.submit]);
+  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.submit, R.ACTIONS.vote, R.ACTIONS.submit, R.ACTIONS.vote, R.ACTIONS.submit]);
   // The same browser again: already (sent with the token the form asked for as it opened). Another browser: merged
   // into the same appeal, its excerpt not kept.
   await go(page, "/review/new/");
-  await until(page, () => JSON.parse(sessionStorage.getItem("__renders") || "[]").length === 4);
+  await until(page, () => JSON.parse(sessionStorage.getItem("__renders") || "[]").length === 6);
   await page.type("#post-url", "https://zhihu.com/answer/4567");
   await page.$eval("#excerpt", (t, v) => { t.value = v; t.dispatchEvent(new Event("input")); }, WEB_TEXT);
   await page.click("[data-send]");
   await untilText(page, R.errorText("already", "submit"));
-  assert.equal((await renders(page, (r) => r.action)).length, 4, "no Turnstile after the click");
+  assert.equal((await renders(page, (r) => r.action)).length, 6, "no Turnstile after the click");
   assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-send")), true, "refused: the keyboard is back on 「提交申诉」");
   assert.ok(!(await page.$eval("[data-form] [data-error]", (e) => e.textContent)).includes(WEB_TEXT), "the reason only, not what was sent");
   const other = await tab(s);

@@ -1744,15 +1744,16 @@ function appeals() {
     }
   }
 
-  // The appeal page, drawn in place of the form after a submit: the address becomes the appeal's (links are made
-  // absolute first, since the page's own are relative to the form's address), and Back loads the form again. false
-  // where the browser cannot change the address.
+  // The appeal page, drawn in place of the form after a submit: the address becomes the appeal's. The page's links
+  // and its icon are made absolute first, since they are relative to the form's address; a link within the page
+  // (「跳到正文」, #main) stays as it is, so that it still leads within the page. false where the browser cannot change
+  // the address.
   function openInPlace(key, after) {
     try {
-      for (const a of document.querySelectorAll("a[href]")) a.setAttribute("href", a.href);
+      for (const a of document.querySelectorAll("a[href], link[href]")) if (a.getAttribute("href").charAt(0) !== "#") a.setAttribute("href", a.href);
       history.pushState(null, "", R.reviewPath(key));
+      shownPath = location.pathname;
     } catch (e) { return false; }
-    window.addEventListener("popstate", () => location.reload());
     const head = root.previousElementSibling;
     if (head && head.classList.contains("page-head")) head.remove();
     root.className = "wrap appeal";
@@ -1763,6 +1764,12 @@ function appeals() {
     claimPage(after);
     return true;
   }
+
+  // Back and Forward between an appeal page drawn in place and the form it replaced stay within one document: the page
+  // that was there is loaded again whenever the address leads to another page than the one shown (on the form loaded
+  // again by Back, Forward leads to the appeal page). A link within the page (#main) changes only the fragment.
+  let shownPath = location.pathname;
+  window.addEventListener("popstate", () => { if (location.pathname !== shownPath) location.reload(); });
 
   // Last, once everything above is defined.
   const page = root.dataset.page;
