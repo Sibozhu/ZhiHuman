@@ -98,6 +98,12 @@ await test("no word the evidence-based allowlist used is left on the website, in
   // The old list's process is gone from .github: no workflow, owners file or issue form of its own.
   for (const f of ["workflows/allowlist.yml", "CODEOWNERS", "ISSUE_TEMPLATE/allowlist.yml"]) assert.ok(!existsSync(join(ROOT, ".github", f)), f);
   assert.doesNotMatch(readFileSync(join(ROOT, ".github/workflows/pages.yml"), "utf8"), /allowlist\.(mjs|js)\b/);
+  // The schema stays for old extensions (its fields as they were), but says it is the cancelled list's format and
+  // names no script that is gone.
+  const schema = JSON.parse(readFileSync(join(ROOT, "allowlist", "schema.json"), "utf8"));
+  assert.ok(schema.title.includes("已取消") && schema.description.includes("2026-12-15") && schema.description.includes("旧版扩展"), "schema: the cancelled list's format");
+  for (const w of [...OLD, "核验", "证据"]) assert.ok(!(schema.title + schema.description).includes(w), `schema: ${w}`);
+  assert.doesNotMatch(readFileSync(join(ROOT, "allowlist", "schema.json"), "utf8"), /scripts\/allowlist|src\/allowlist/);
 });
 
 await test("the appeals pages are written for their CSP: no inline script, style or handler, scripts from the site only", () => {
@@ -132,6 +138,8 @@ await test("fixed text: titles, the board's rules word for word, red line 1 on a
   for (const r of T.rules) assert.ok(boardHtml.includes(`<li>${escHtml(r)}</li>`), r);
   for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<span><b data-stat="${k}">—</b>${T.stats[k]}</span>`), k);
   assert.ok(boardHtml.includes('id="how"') && boardHtml.includes('href="../review/new/"'));
+  // Both of the extension's entries (decision 21): beside a list card's score and in the side panel.
+  assert.ok(boardHtml.includes(`在列表卡片的分数旁，或侧边栏的检测结果下方，点「${escHtml(T.appealButton)}」`), "how to appeal names the card and the side panel");
   // What the form says it will publish, and nothing to type but a link and an excerpt.
   const form = read(site, "review/new/index.html");
   assert.ok(form.includes(escHtml(T.excerptNote)) && form.includes(`placeholder="${escHtml(T.excerptHint)}"`));
@@ -477,11 +485,17 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.pick), "h", "the keyboard is back on the buttons");
   assert.equal(cloudflare(page).length, 0, "declined: nothing loaded");
   assert.equal(posts(page).length, 0);
-  await click(page, '.pick[data-pick="h"]');
+  // Again by keyboard: Enter on 「像人写」, Enter on 「同意并继续」. While the vote is sent the buttons are disabled
+  // (focus drops to <body>); once it is in, the keyboard is back on the button that started it.
+  const focused = () => page.evaluate(() => { const a = document.activeElement; return a === document.body ? "BODY" : a.dataset.pick ? "pick " + a.dataset.pick : Object.keys(a.dataset).join() || a.tagName; });
+  await page.keyboard.press("Enter");
+  await untilText(page, T.consent);
+  assert.equal(await focused(), "agree", "the notice takes the keyboard");
   assert.equal(cloudflare(page).length, 0, "nothing before agreeing");
-  await agree(page);
+  await page.keyboard.press("Enter");
   await untilText(page, R.fill(T.total, { h: 3, a: 5, n: 8 }));
   await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
+  assert.equal(await focused(), "pick h", "agreed and voted: the keyboard is on 「像人写」 again");
   assert.equal(cloudflare(page).length, 1);
   assert.deepEqual(await renders(page, (r) => [r.sitekey, r.action, r.appearance, r.size]), [[PASS_KEY, R.ACTIONS.pass, "interaction-only", "normal"]]);
   assert.deepEqual(posts(page).map((e) => e.op), ["pass", "vote"]);
@@ -496,6 +510,7 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   await click(page, "[data-change]");
   await untilText(page, R.fill(T.total, { h: 2, a: 6, n: 8 }));
   await untilText(page, R.fill(T.mine, { pick: T.picks.a }));
+  assert.equal(await focused(), "change", "on 改选, drawn again");
   const change = posted(posts(page, "vote")[1]);
   assert.equal(change.pick, "a");
   assert.equal(change.prev.pick, "h");
@@ -505,6 +520,7 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   await click(page, "[data-withdraw]");
   await untilText(page, R.fill(T.total, { h: 2, a: 5, n: 7 }));
   assert.equal(await page.$("[data-withdraw]"), null);
+  assert.equal(await focused(), "pick a", "撤回 is gone: on the pick that was withdrawn");
   assert.deepEqual(await page.$$eval(".pick", (bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "false"]);
   assert.equal(posted(posts(page, "vote")[2]).pick, null);
   await click(page, '.pick[data-pick="a"]');
@@ -570,6 +586,7 @@ await test("a used-up pass is renewed once and the vote goes through; a blocked 
   await click(no, '.pick[data-pick="a"]');
   await agree(no);
   await untilText(no, T.turnstileError);
+  assert.equal(await no.evaluate(() => document.activeElement?.dataset.pick), "a", "failed: the keyboard is back on the button");
   assert.equal(posts(no).length, 0, "no token, no request");
   assert.equal(s.claims.get("zhihu:article:77").n, 1);
   await clean(no);
@@ -633,6 +650,8 @@ await test("reporting: fixed reasons, no note; three browsers hide the appeal, t
   await clickText(first, ".report-form button", T.reportSend);
   await agree(first);
   await untilText(first, T.reported);
+  assert.deepEqual(await first.evaluate(() => [document.activeElement.getAttribute("role"), document.activeElement.textContent, document.activeElement.tabIndex]), ["status", T.reported, -1],
+    "the form is gone: the keyboard is on the line that says the report came in");
   const sent = posted(posts(first, "report")[0]);
   assert.deepEqual(Object.keys(sent).sort(), ["key", "op", "part", "token", "vid", "why", "xb"]);
   assert.deepEqual([sent.why, sent.part, sent.token], ["mismatch", "web", DUMMY_TOKEN]);
@@ -642,6 +661,7 @@ await test("reporting: fixed reasons, no note; three browsers hide the appeal, t
   await go(firstAgain, "/review/zhihu/answer/999");
   await report(firstAgain, "spam");
   await untilText(firstAgain, R.errorText("already", "report"));
+  assert.equal(await firstAgain.evaluate(() => document.activeElement.textContent), T.reportSend, "refused: back on 「发送举报」");
   // Two more browsers on the same excerpt: only that excerpt is hidden, the vote goes on.
   for (let i = 0; i < 2; i++) {
     const p = await tab(s);
@@ -673,6 +693,29 @@ await test("reporting: fixed reasons, no note; three browsers hide the appeal, t
     await clean(p);
   }
   for (const p of [first, firstAgain, later]) await clean(p);
+});
+
+await test("one notice on the page at a time: the report takes it over from the vote, and one yes sends both", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:31", { xw: { text: WEB_TEXT, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/review/zhihu/answer/31");
+  await click(page, '.pick[data-pick="h"]');
+  await untilText(page, T.consent);
+  await click(page, "[data-report]");
+  await page.click('input[name="why"][value="spam"]');
+  await clickText(page, ".report-form button", T.reportSend);
+  assert.equal((await page.$$(".consent")).length, 1, "one notice, not two");
+  assert.equal(await page.$eval(".consent", (c) => !!c.closest(".report-form")), true, "it moved to where the reader now is");
+  assert.equal(await shownOn(page, ".picks"), true, "the vote buttons are back in sight");
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-agree")), true);
+  assert.equal(cloudflare(page).length + posts(page).length, 0);
+  await agree(page);
+  await untilText(page, T.reported);
+  await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
+  assert.equal((await page.$$(".consent")).length, 0, "the one yes answered both");
+  assert.deepEqual(posts(page).map((e) => e.op).sort(), ["pass", "report", "vote"]);
+  await clean(page);
 });
 
 await test("hidden, deleted, missing and paused appeals, a bad address, and Firestore out of reads", async () => {
@@ -871,6 +914,7 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   await page.$eval("#excerpt", (t, v) => { t.value = v; t.dispatchEvent(new Event("input")); }, WEB_TEXT);
   await page.click("[data-send]");
   await untilText(page, R.errorText("already", "submit"));
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-send")), true, "refused: the keyboard is back on 「提交申诉」");
   assert.ok(!(await page.$eval("[data-form] [data-error]", (e) => e.textContent)).includes(WEB_TEXT), "the reason only, not what was sent");
   const other = await tab(s);
   await go(other, "/review/new/");
@@ -882,6 +926,23 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   await untilText(other, R.fill(T.merged, { n: 2 }) + T.notStored);
   assert.equal(await other.evaluate(() => location.hash), "");
   for (const p of [page, other]) await clean(p);
+});
+
+await test("the website form when Turnstile fails: nothing sent, the reason said, the keyboard back on 「提交申诉」", async () => {
+  const s = new StandIn();
+  const page = await tab(s, { dir: blocked });
+  await go(page, "/review/new/");
+  await page.type("#post-url", "https://www.zhihu.com/answer/4568");
+  await page.$eval("#excerpt", (t, v) => { t.value = v; t.dispatchEvent(new Event("input")); }, WEB_TEXT);
+  await page.focus("[data-send]");
+  await page.keyboard.press("Enter");
+  await untilText(page, T.consent);
+  await page.keyboard.press("Enter");
+  await untilText(page, T.turnstileError);
+  assert.equal(posts(page).length, 0, "no token, no request");
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-send")), true, "not on <body>");
+  assert.equal(await page.$eval("[data-send]", (b) => b.disabled), false);
+  await clean(page);
 });
 
 await test("the one-click appeal: /review/new/#d=… (and /submit/#d=… forwarded), the data leaves the address bar, nothing is sent before 「确认提交」", async () => {

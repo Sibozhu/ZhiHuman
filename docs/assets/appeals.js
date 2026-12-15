@@ -1016,35 +1016,65 @@ function appeals() {
   function agreed() { return load(R.STORAGE.consent) === R.STORAGE.consentValue; }
   // Shown in place of `spot` (the buttons that asked): resolves true once the reader agrees (and remembers it when
   // the browser keeps it; otherwise it asks again next time), false if they do not. Nothing is loaded meanwhile.
-  // One notice per spot: asking again while it is shown gets the same answer, never a second notice. Callers check
-  // again after the answer whether another click got there first.
-  const asking = new Map();
+  // One notice on the page at a time: asking again while it is shown gets the same answer, never a second notice.
+  // Another spot that asks meanwhile (the report while the vote waits) takes the notice over, so it stands where the
+  // reader now is, and the one answer goes to every request that asked. Callers check again after the answer
+  // whether another click got there first.
+  let asking = null;
   function consent(spot) {
     if (agreed()) return Promise.resolve(true);
-    if (asking.has(spot)) return asking.get(spot);
-    const answer = new Promise((resolve) => {
-      const done = (yes) => {
-        if (yes) save(R.STORAGE.consent, R.STORAGE.consentValue);
-        asking.delete(spot);
-        box.remove();
-        spot.hidden = false;
-        // The keyboard stays where the reader was: on the buttons the notice stood in for.
-        const back = spot.querySelector("button:not([disabled])") || spot.querySelector("button");
-        if (back) back.focus();
-        resolve(yes);
-      };
-      const box = h("div", { class: "consent", role: "group", "aria-label": "人机验证和境外处理" },
-        h("p", null, T.consent, h("a", { href: T.privacyHref }, T.privacyLabel)),
-        h("div", { class: "actions" },
-          h("button", { type: "button", class: "btn primary", "data-agree": true, onclick: () => done(true) }, T.consentAgree),
-          h("button", { type: "button", class: "btn", "data-decline": true, onclick: () => done(false) }, T.consentDecline)));
-      spot.hidden = true;
-      spot.after(box);
-      const first = box.querySelector("button");
+    // A notice the page drew over (a redraw of the appeal) answers no: nothing can be agreed to on it any more.
+    if (asking && !asking.box.isConnected) asking.end(false);
+    if (asking) {
+      if (asking.spot !== spot) asking.place(spot);
+      return asking.answer;
+    }
+    let resolve;
+    const state = { spot: null, answer: new Promise((r) => { resolve = r; }) };
+    state.end = (yes) => {
+      if (asking !== state) return;
+      asking = null;
+      if (yes) save(R.STORAGE.consent, R.STORAGE.consentValue);
+      state.box.remove();
+      state.spot.hidden = false;
+      // The keyboard stays where the reader was: on the buttons the notice stood in for.
+      const back = state.spot.querySelector("button:not([disabled])") || state.spot.querySelector("button");
+      if (back && state.spot.isConnected) back.focus();
+      resolve(yes);
+    };
+    state.place = (next) => {
+      if (state.spot) state.spot.hidden = false;
+      state.spot = next;
+      next.hidden = true;
+      next.after(state.box);
+      const first = state.box.querySelector("button");
       if (first) first.focus();
-    });
-    asking.set(spot, answer);
-    return answer;
+    };
+    state.box = h("div", { class: "consent", role: "group", "aria-label": "人机验证和境外处理" },
+      h("p", null, T.consent, h("a", { href: T.privacyHref }, T.privacyLabel)),
+      h("div", { class: "actions" },
+        h("button", { type: "button", class: "btn primary", "data-agree": true, onclick: () => state.end(true) }, T.consentAgree),
+        h("button", { type: "button", class: "btn", "data-decline": true, onclick: () => state.end(false) }, T.consentDecline)));
+    asking = state;
+    state.place(spot);
+    return state.answer;
+  }
+
+  // After a request, the keyboard goes back to where the reader started it: the button is disabled while it is sent,
+  // which drops focus to <body>, and a redraw can take it away. `starts` are tried in order (functions, so that a
+  // button drawn again is found anew), then `line`, a role=status line made focusable for this. Focus the reader has
+  // moved somewhere else meanwhile stays there.
+  function refocus(starts, line) {
+    const now = document.activeElement;
+    if (now && now !== document.body && now.isConnected) return;
+    for (const find of starts) {
+      const e = typeof find === "function" ? find() : find;
+      if (e && e.isConnected && !e.disabled && e.getClientRects().length) return e.focus();
+    }
+    if (line && line.isConnected && line.textContent && line.getClientRects().length) {
+      line.tabIndex = -1;
+      line.focus();
+    }
   }
 
   let turnstileReady = null;
@@ -1264,7 +1294,7 @@ function appeals() {
       const excerpts = h("section", { class: "excerpts", "aria-label": "摘录" });
       drawExcerpts(excerpts);
 
-      pickButtons = ["h", "a"].map((p) => h("button", { type: "button", class: "pick", "data-pick": p, "aria-pressed": "false", onclick: () => vote(p) }, T.picks[p]));
+      pickButtons = ["h", "a"].map((p) => h("button", { type: "button", class: "pick", "data-pick": p, "aria-pressed": "false", onclick: () => vote(p, () => $('.pick[data-pick="' + p + '"]')) }, T.picks[p]));
       voteSpot = h("div", { class: "picks" }, pickButtons);
       tallyNode = h("span", { "data-tally": true });
       barH = h("span", { class: "bar-h" });
@@ -1326,9 +1356,9 @@ function appeals() {
       mineNode.textContent = "";
       if (pick) {
         mineNode.append(R.fill(T.mine, { pick: T.picks[pick] }) + " · ",
-          h("button", { type: "button", class: "linkish", "data-change": true, disabled: voting, onclick: () => vote(pick === "h" ? "a" : "h") }, T.change),
+          h("button", { type: "button", class: "linkish", "data-change": true, disabled: voting, onclick: () => vote(pick === "h" ? "a" : "h", () => $("[data-change]")) }, T.change),
           " / ",
-          h("button", { type: "button", class: "linkish", "data-withdraw": true, disabled: voting, onclick: () => vote(null) }, T.withdraw));
+          h("button", { type: "button", class: "linkish", "data-withdraw": true, disabled: voting, onclick: () => vote(null, () => $("[data-withdraw]")) }, T.withdraw));
       }
     }
 
@@ -1346,7 +1376,9 @@ function appeals() {
       save(R.STORAGE.pass, JSON.stringify({ pass: r.pass, exp: r.exp, vid: vid() }), true);
       return { pass: r.pass };
     }
-    async function vote(pick) {
+    // `from` finds the button that started the vote once it is over (改选 and 撤回 are drawn again). A withdrawn vote
+    // has no 撤回 any more: the keyboard goes to the button of the pick that was withdrawn.
+    async function vote(pick, from) {
       if (voting || !claim) return;
       const before = mine(), was = before ? before.pick : null;
       if (pick === was) return;
@@ -1358,7 +1390,8 @@ function appeals() {
       voting = false;
       drawVotes();
       if (error) say(voteStatus, error === "turnstile" ? T.turnstileError : R.errorText(error, "vote"));
-      if (error === "notfound") read(true);
+      if (error === "notfound") return read(true);
+      refocus([from, () => $('.pick[data-pick="' + (was || pick) + '"]')], voteStatus);
     }
     async function sendVote(pick, before) {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -1427,19 +1460,26 @@ function appeals() {
         const r = t ? await post(body) : { ok: false, error: "turnstile" };
         sending = false;
         send.disabled = false;
-        if (!r.ok) return say(status, r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "report"));
+        if (!r.ok) {
+          say(status, r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "report"));
+          return refocus([send], status);
+        }
+        // Sent: the form goes away, and the keyboard goes to the line that says what became of the report.
+        const done = (text) => h("p", { class: "notice", role: "status" }, text);
+        let said;
         if (r.hidden === true) {
           claim = null;
-          return drawState({ state: "hidden" }, h("p", { class: "notice", role: "status" }, T.reportedHidden));
+          drawState({ state: "hidden" }, said = done(T.reportedHidden));
+          return refocus([], said);
         }
         form.hidden = true;
         open.hidden = true;
         if (r.partHidden === true && w.value === "mismatch") {
           claim.xh = (claim.xh || []).concat([p.value]).sort();
           drawExcerpts(root.querySelector(".excerpts"));
-          return wrap.append(h("p", { class: "notice", role: "status" }, T.reportedExcerpt));
-        }
-        wrap.append(h("p", { class: "notice", role: "status" }, T.reported));
+          wrap.append(said = done(T.reportedExcerpt));
+        } else wrap.append(said = done(T.reported));
+        refocus([], said);
       });
       wrap.append(open, form);
       return wrap;
@@ -1548,8 +1588,9 @@ function appeals() {
         location.assign(R.reviewPath(r.key) + (r.merged === true ? "#merged=" + r.nsub + (r.stored === false ? "&stored=0" : "") : ""));
         return;
       }
-      // Only the fixed reason; what was sent is not repeated.
+      // Only the fixed reason; what was sent is not repeated. The keyboard goes back to 「确认提交」 or 「提交申诉」.
       say(error, r.ok ? R.errorText("network") : r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "submit"));
+      refocus([() => spot.querySelector("button")], error);
     }
   }
 

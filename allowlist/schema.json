@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://zhihuman.web.app/allowlist/schema.json",
-  "title": "人乎（ZhiHuman）核验名单记录",
-  "description": "一条经过人工核验、确认为人写的内容、作者或网站。完整规则见 allowlist/README.md,以 scripts/allowlist.mjs 的检查为准。",
+  "title": "人乎（ZhiHuman）旧白名单记录格式（已取消）",
+  "description": "白名单已于 2026-12-15 取消，不再受理，也不再有任何记录。这份格式只为旧版扩展保留：它们还会读取 https://zhihuman.web.app/allowlist.json（现在固定为空名单）。误报请到申诉公示 https://zhihuman.web.app/allowlist/ 提交申诉，说明见 allowlist/README.md。",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "type", "target", "title", "reason", "evidence", "submitted_by", "submitted_at"],
