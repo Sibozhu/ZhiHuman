@@ -254,7 +254,30 @@ try {
   });
   await wait(600);
   assert.equal((await acts()).length, 3, "the same answer shown in full after its card had left the page was not expanded by the reader");
-  console.log("Zhihu reports an expansion only after the reader's own click or key press in that card, and forgets a card that left the page.");
+  // The reader's real click on 阅读全文, after which the site takes the card out of the page and, a moment later, puts
+  // a new element in its place (React mounting the expanded answer afresh, without anything of ours on it): that is
+  // the reader expanding it.
+  await wait(5200);
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.evaluate((html) => {
+    document.querySelector('[name="201"] .ContentItem-more').addEventListener("click", (e) => {
+      e.stopImmediatePropagation();
+      const old = e.target.closest('[name="201"]'), card = old.cloneNode(true);
+      for (const el of card.querySelectorAll('[class*="zhai-"]')) el.remove();
+      for (const el of [card, ...card.querySelectorAll("*")]) for (const { name } of [...el.attributes]) if (name.startsWith("data-zhai")) el.removeAttribute(name);
+      card.querySelector(".RichContent").outerHTML = `<div class="RichContent"><div class="RichContent-inner"><div class="RichText ztext" itemprop="text">${html}</div></div><button class="ContentItem-less">收起</button></div>`;
+      const [parent, next] = [old.parentNode, old.nextSibling];
+      old.remove();
+      setTimeout(() => parent.insertBefore(card, next), 300);
+      window.fixtureReplaced = old;
+    }, { capture: true });
+  }, fullBody);
+  await page.click('[name="201"] .ContentItem-more');
+  await wait(1200);
+  assert.equal(await page.evaluate(() => !!window.fixtureReplaced && !window.fixtureReplaced.isConnected && !!document.querySelector('[name="201"] .ContentItem-less')), true, "the card element was replaced");
+  assert.deepEqual((await acts()).slice(3), ["zhihu:answer:201 expanded"], "a real click on 阅读全文 that replaced the whole card");
+  console.log("Zhihu reports an expansion only after the reader's own click or key press in that card, also when the site replaces the card, and forgets a card that left the page.");
   const told = await page.evaluate(() => { window.fixtureHost({ type: "enabled", enabled: true, posts: false }); return [window.posts.length, window.acts.length]; });
   await page.evaluate((text) => {
     history.replaceState({}, "", "/people/example/answers");
