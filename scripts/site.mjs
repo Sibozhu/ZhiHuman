@@ -746,7 +746,8 @@ function notFound() {
 </section>` });
 }
 
-// A page of the old copy: straight on to the same page of the website. The 404 page goes to the home page.
+// A page of the old copy: straight on to the same page of the website, keeping the query and the #anchor (an old
+// extension links allowlist/#<entry>); without script, the refresh goes to the page itself. The 404 page goes home.
 function moved(path) {
   const to = new URL(path === "404" ? "" : path, CANONICAL).href;
   return `<!doctype html>
@@ -756,6 +757,7 @@ function moved(path) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>人乎的网站已经搬到 ${esc(CANONICAL.host)}</title>
 ${path === "404" ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${esc(to)}">`}
+<script>location.replace(${JSON.stringify(to)} + location.search + location.hash)</script>
 <meta http-equiv="refresh" content="0; url=${esc(to)}">
 </head>
 <body>

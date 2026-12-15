@@ -261,8 +261,10 @@ await test("the old GitHub Pages copy sends every page on to zhihuman.web.app an
       assert.ok(html.includes(`<meta http-equiv="refresh" content="0; url=${to}">`), `${path}: refresh to ${to}`);
       assert.ok(html.includes(`<link rel="canonical" href="${to}">`), `${path}: canonical`);
       assert.ok(html.includes(message(to)), `${path}: the visible line`);
-      // Nothing else: no stylesheet, no script, no navigation, one link.
-      assert.ok(!/<(script|style|nav|header|footer|img)\b|stylesheet/.test(html), `${path}: nothing but the redirect`);
+      // One script, which keeps the query and the #anchor on the way; nothing else: no stylesheet, no navigation.
+      assert.ok(html.includes(`<script>location.replace(${JSON.stringify(to)} + location.search + location.hash)</script>`), `${path}: keeps the anchor`);
+      assert.equal(html.match(/<script\b/g).length, 1, `${path}: one script`);
+      assert.ok(!/<(style|nav|header|footer|img)\b|stylesheet/.test(html), `${path}: nothing but the redirect`);
       assert.equal(html.match(/<a /g).length, 1, path);
       // The copy in docs/ is this build.
       assert.equal(html, readFileSync(join(ROOT, "docs", path, "index.html"), "utf8"), `docs/${path}index.html is up to date`);
