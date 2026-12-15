@@ -2,7 +2,7 @@
 
 如果你能证明被误报的内容是人写的，可以申请加入白名单。审核通过的内容在支持白名单的版本里显示「已核验」。
 
-白名单公开可查，每条记录一个 JSON 文件，放在 [`entries/`](entries/) 里。[查看白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)
+白名单公开可查，每条记录一个 JSON 文件，放在 [`entries/`](entries/) 里。[查看白名单](https://zhihuman.web.app/allowlist/)
 
 扩展把名单打包在安装包里，并且每天最多从网站下载一次最新版本。匹配在你的浏览器里完成，你正在看的网址不会被发送出去。
 
@@ -79,7 +79,7 @@ node scripts/allowlist.mjs check
 ## 审核和撤销
 
 - PR 上的检查会核对格式、重复记录、提交人是否与 PR 作者一致，以及 `well-known` 文件。检查通过后由维护者审核证据，合并即生效。
-- 审核通过后，维护者运行 `npm run site:docs`，把生成的 `docs/` 更新纳入同一次合并。GitHub Pages 随后发布新名单，包含核验功能的扩展会在下次同步时读取它。
+- 审核通过后，维护者运行 `npm run site:docs`，把生成的 `docs/` 更新纳入同一次合并，再发布官网 zhihuman.web.app。包含核验功能的扩展会在下次同步时从官网读取新名单；0.23.0 以前的版本从 GitHub Pages 上的旧地址（`docs/`）读取。
 - 如果发现记录有问题，任何人都可以提 PR，给它加上 `"revoked": { "date": "YYYY-MM-DD", "reason": "撤销原因" }`。记录不会删除，历史保留在网站和 Git 里。
 
 核验只说明“有证据表明这篇是人写的”，不代表对内容质量或观点的认可。

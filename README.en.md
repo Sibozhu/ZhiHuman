@@ -27,7 +27,6 @@
 
 <p align="center">
   <a href="https://zhihuman.web.app/">Site</a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/">Mirror</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">Releases</a> ·
   <a href="#platform-and-language-progress">Tasks</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -95,7 +94,7 @@ Chrome automatically updates the store version. [Full Chrome guide (Chinese)](ht
 ### Tampermonkey
 
 1. [Allow user scripts](https://www.tampermonkey.net/faq.php?locale=en&q=Q209) in the Tampermonkey extension settings.
-2. In **Dashboard → Utilities → Import from URL**, paste the [script URL](https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js) and confirm.
+2. In **Dashboard → Utilities → Import from URL**, paste the [script URL](https://zhihuman.web.app/downloads/zhihuman-zhihu.user.js) and confirm.
 3. On Zhihu, select **人乎** (ZhiHuman) in the bottom right and then **准备模型** (Prepare model). Badges appear as you browse.
 
 [Full Tampermonkey guide (Chinese)](https://zhihuman.web.app/install/tampermonkey/)
@@ -115,7 +114,7 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 2. Run these commands with your Web profile name in place of `zhihuman-web`.
 
    ```sh
-   dsh plugin --profile zhihuman-web add https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-dsh.tgz
+   dsh plugin --profile zhihuman-web add https://zhihuman.web.app/downloads/zhihuman-dsh.tgz
    dsh --profile zhihuman-web
    ```
 

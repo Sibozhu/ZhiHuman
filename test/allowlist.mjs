@@ -198,7 +198,7 @@ await test("the website builds with the allowlist and the privacy policy", async
       const html = readFileSync(join(out, path, "index.html"), "utf8");
       assert.ok(!html.includes('http-equiv="refresh"'), `${path}: the website's own pages are not redirects`);
       assert.ok(html.includes(`<link rel="canonical" href="https://zhihuman.web.app/${path}">`), path);
-      assert.ok(!html.includes("github.io"), `${path}: no link to the old copy`);
+      assert.doesNotMatch(html, /github\.io/, `${path}: no link to the old copy`);
     }
     const home = readFileSync(join(out, "index.html"), "utf8");
     const storeLink = 'href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"';

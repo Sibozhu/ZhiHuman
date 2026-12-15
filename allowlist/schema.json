@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://sibozhu.github.io/ZhiHuman/allowlist/schema.json",
+  "$id": "https://zhihuman.web.app/allowlist/schema.json",
   "title": "人乎（ZhiHuman）核验名单记录",
   "description": "一条经过人工核验、确认为人写的内容、作者或网站。完整规则见 allowlist/README.md,以 scripts/allowlist.mjs 的检查为准。",
   "type": "object",

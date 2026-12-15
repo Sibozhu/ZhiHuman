@@ -375,7 +375,7 @@ function appMenu() {
       if (response === 0) win.webContents.send("command", "remove-model");
     }) },
     { label: "使用指引", click: () => send("command", "guide") },
-    { label: "项目主页与隐私说明", click: () => shell.openExternal("https://sibozhu.github.io/ZhiHuman/install/macos/#privacy") },
+    { label: "项目主页与隐私说明", click: () => shell.openExternal("https://zhihuman.web.app/install/macos/#privacy") },
     { type: "separator" },
     { label: "退出人乎", role: "quit" },
   ]);

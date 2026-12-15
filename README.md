@@ -27,7 +27,6 @@
 
 <p align="center">
   <a href="https://zhihuman.web.app/">官网</a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/">镜像</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本</a> ·
   <a href="#平台与语种进展">认领任务</a> ·
   <a href="ROADMAP.md">路线图</a> ·
@@ -95,7 +94,7 @@
 ### 油猴
 
 1. 在油猴的扩展详情里[开启用户脚本权限](https://www.tampermonkey.net/faq.php?locale=zh_CN&q=Q209)。
-2. 在**管理面板 → 实用工具 → 从 URL 导入**粘贴[脚本地址](https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js)，确认安装。
+2. 在**管理面板 → 实用工具 → 从 URL 导入**粘贴[脚本地址](https://zhihuman.web.app/downloads/zhihuman-zhihu.user.js)，确认安装。
 3. 在知乎右下角点**人乎 → 准备模型**。模型就绪后继续浏览，回答会逐条标记。
 
 [油猴完整指南](https://zhihuman.web.app/install/tampermonkey/)
@@ -115,7 +114,7 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 2. 在终端执行下列命令，把 `zhihuman-web` 换成你正在使用的 Web 配置名。
 
    ```sh
-   dsh plugin --profile zhihuman-web add https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-dsh.tgz
+   dsh plugin --profile zhihuman-web add https://zhihuman.web.app/downloads/zhihuman-dsh.tgz
    dsh --profile zhihuman-web
    ```
 

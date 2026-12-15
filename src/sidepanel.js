@@ -56,7 +56,7 @@ const els = { engine: $("engine"), status: $("status"), progress: $("progress"),
 const params = new URLSearchParams(location.search);
 let STRONG = 0.9; // sentence mean at or above this is shown as a strong signal; set by the model's config
 const MODEL = __MODEL__; // filled in at build time from the packaged model's config
-const SITE = __SITE__, REPO = __REPO__; // the project website (GitHub Pages) and repository
+const SITE = __SITE__, REPO = __REPO__; // the project website (zhihuman.web.app) and repository
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
 const SCORES_EN = BILINGUAL && ENGLISH; // the model reads English, and scoring it is switched on
 const REMOTE = MODEL.remote === true; // weights are downloaded on first use instead of being packaged
