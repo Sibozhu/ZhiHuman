@@ -226,7 +226,7 @@ function home() {
   </div>
   <div>
     <h2>内容被误报了？</h2>
-    <p>有写作记录等可核对的证据时，可以<a href="allowlist/#review">申请核验</a>。审核通过的内容会标为「已核验」。</p>
+    <p>有写作记录等可核对的证据时，可以<a href="submit/">申请核验</a>。审核通过的内容会标为「已核验」。</p>
     <a href="allowlist/">查看白名单</a>
   </div>
 </section>
@@ -364,7 +364,7 @@ ${body}
   <h2 id="next-steps">下一步</h2>
   <nav class="channel-strip" aria-label="下一步">
     <a href="../../#read"><strong>怎么读检测结果 ${arrow}</strong><span>百分比、初步结果和「仅开头」各是什么意思</span></a>
-    <a href="../../allowlist/#review"><strong>被误报了 ${arrow}</strong><span>带上能核对的证据，申请核验</span></a>
+    <a href="../../submit/"><strong>被误报了 ${arrow}</strong><span>带上能核对的证据，申请核验</span></a>
     ${ext(`${GH}/issues`, "<strong>反馈问题 ↗</strong><span>到 GitHub 提一个 Issue</span>")}
   </nav>
 </section>`,
@@ -713,6 +713,7 @@ function reviewSection() {
     <div><dt>通常一周内回复</dt><dd>维护者通常在一周内回复申请：收录、请你补充材料，或者说明为什么不收录。</dd></div>
     <div><dt>随时可以撤回</dt><dd>申请还没处理时，关闭自己提交的 Issue 就算撤回。已经收录的记录，作者本人可以填${ext(REVIEW_ISSUE, "撤回或复核表")}提一个 Issue 撤下。任何人发现记录有问题，都可以提 PR，给它加上 <code>revoked</code>。撤销的记录不会删除，标明“已撤销”和原因，历史保留在网站和 Git 里。</dd></div>
     <div><dt>可以申请第二人复核</dt><dd>不同意审核结果时，任何人都可以填${ext(REVIEW_ISSUE, "撤回或复核表")}，写明理由。有其他项目成员时，由没有参加第一次审核的成员复核；暂时没有时，会在 Issue 里说明。</dd></div>
+    <div><dt>读者的 👍 只用来排顺序</dt><dd>觉得申请里的内容是人写的读者，可以给申请的 Issue 点 👍。👍 只用来安排审核的先后，不决定是否收录。</dd></div>
   </dl>
 </section>`;
 }
@@ -760,7 +761,7 @@ function submitPage() {
     description: "文章被误报为 AI 写作？提交证据，审核通过后收进白名单。",
     body: `
 <section class="wrap page-head">
-  <p class="eyebrow">误报申诉</p>
+  <p class="eyebrow">白名单</p>
   <h1>申请核验</h1>
   <p class="lead">如果你能证明某篇内容是人写的，可以申请核验，通过后收进白名单。名单和每条申请都在 GitHub 上公开，任何人都可以查看和核对。</p>
 </section>

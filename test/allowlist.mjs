@@ -220,7 +220,7 @@ await test("the website builds with the allowlist and the privacy policy", async
       const next = guide.match(/<section class="wrap next-steps"[\s\S]*?<\/section>/)?.[0] ?? "";
       assert.match(next, /<h2 id="next-steps">下一步<\/h2>/, channel);
       assert.match(next, /href="\.\.\/\.\.\/#read"><strong>怎么读检测结果/, channel);
-      assert.match(next, /href="\.\.\/\.\.\/allowlist\/#review"><strong>被误报了/, channel);
+      assert.match(next, /href="\.\.\/\.\.\/submit\/"><strong>被误报了/, channel);
       assert.match(next, /href="https:\/\/github\.com\/[^"]+\/issues"[^>]*><strong>反馈问题/, channel);
     }
     for (const c of cards) assert.equal((c.match(/<p>[^<]+<\/p>/g) ?? []).length, 1, "one sentence on who it suits");
@@ -296,8 +296,7 @@ await test("the website builds with the allowlist and the privacy policy", async
     assert.match(form, /^description: .*误报.*申请核验/m);
     assert.ok(!/误判|申请加入白名单/.test(form));
     assert.match(form, /👍。👍 只用来安排审核的先后，不决定是否收录。/);
-    assert.match(home, /可以<a href="allowlist\/#review">申请核验<\/a>/);
-    assert.ok(!home.includes('href="submit/"'), "the home page leads to the allowlist page, not straight to the form");
+    assert.match(home, /可以<a href="submit\/">申请核验<\/a>/, "a link that says 申请核验 leads to the application");
     for (const [path, html] of Object.entries(pages)) assert.ok(!html.includes("申请加入白名单"), path);
     assert.match(pages["privacy/"], /<strong>申请核验。<\/strong>/);
     // Versions after the newest release are listed as not out yet.

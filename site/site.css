@@ -415,6 +415,12 @@ th { font: 600 12px/1.4 var(--mono); color: var(--ink-3); letter-spacing: .06em;
 .install-cards { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .install-cards .path p { margin-bottom: 18px; }
 .install-cards .path > a { font-weight: 600; text-decoration: none; }
+/* The whole card is the link; the tag sits in the corner so the titles of a row line up. */
+.install-cards .path { position: relative; }
+.install-cards .path > a::after { content: ""; position: absolute; inset: 0; border-radius: 13px; }
+.install-cards .path > a:focus-visible { outline: none; }
+.install-cards .path:has(> a:focus-visible) { outline: 2px solid var(--blue); outline-offset: 3px; }
+.install-cards .path > .tag { position: absolute; top: 14px; right: 14px; margin: 0; }
 .install-cards .path > a:hover { text-decoration: underline; }
 .next-steps { margin-top: 64px; }
 .next-steps .channel-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 960px; }
