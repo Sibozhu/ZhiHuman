@@ -99,6 +99,15 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (!key || key === doubanKey(doc.URL)) return;
     setTimeout(() => { if (!e.defaultPrevented) log.event(key, "clicked"); }, 0);
   }
+  // "The reader expanded it" is said only of the reader's own hand, as on 知乎: a real click or key press inside the
+  // review's card in the five seconds before the card turned from collapsed to full, on the page as it was then. A
+  // script that opens every review is not the reader.
+  const touched = new WeakMap(); // card -> { at, url } of the last real click or key press inside it
+  function touch(e) {
+    const card = log.active && e.isTrusted ? e.target.closest?.(".review-item") : null;
+    if (card) touched.set(card, { at: Date.now(), url: doc.URL });
+  }
+  const byReader = (card) => { const t = touched.get(card); return !!t && Date.now() - t.at < 5000 && t.url === doc.URL; };
   // The page part of a review's record: what its card or its own page shows. For a card whose whole page was
   // fetched for the text, what that page said is added. `where` is the page the reader was on, so it stays "list".
   function pageOf(row) {
@@ -249,7 +258,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (log.active && url && card.matches(".review-item")) {
       const full = card.querySelector(".full-content");
       const expanded = !!full && doubanVisible(full) && !full.hidden;
-      if (expanded && row.collapsedUrl === url) log.event(doubanKey(url), "expanded");
+      if (expanded && row.collapsedUrl === url && byReader(card)) log.event(doubanKey(url), "expanded");
       row.collapsedUrl = expanded ? null : url;
     }
     else row.collapsedUrl = null;
@@ -581,6 +590,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     }
   });
   doc.addEventListener("click", clickReview, true);
+  doc.addEventListener("click", touch, true); doc.addEventListener("keydown", touch, true);
   doc.addEventListener("visibilitychange", onVisibility);
   win.addEventListener("scroll", updateViewport, { passive: true });
   win.addEventListener("resize", updateViewport);
@@ -589,6 +599,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   return { reconnect, stop() {
     stopped = true; observer.disconnect(); win.cancelAnimationFrame(frame); clearTimeout(retry); clearTimeout(pauseTimer);
     doc.removeEventListener("click", clickReview, true);
+    doc.removeEventListener("click", touch, true); doc.removeEventListener("keydown", touch, true);
     doc.removeEventListener("visibilitychange", onVisibility);
     win.removeEventListener("scroll", updateViewport); win.removeEventListener("resize", updateViewport);
     reading?.controller?.abort();
