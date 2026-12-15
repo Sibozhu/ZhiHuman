@@ -336,8 +336,9 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
         // Of a video in several parts only the first part's subtitles are read (the address above names no part):
         // the record is about that part, so it is a "head" and its length is that part's, not the sum of all parts.
+        // The length of the whole text is not known then, and no total is sent.
         const parts = !!r.part;
-        views.delete(bvid); views.set(bvid, { view: parts && r.view ? { ...r.view, duration: r.duration } : r.view, parts, subtitle: r.ai === true ? "asr" : r.ai === false ? "uploaded" : null, total: clip.chars });
+        views.delete(bvid); views.set(bvid, { view: parts && r.view ? { ...r.view, duration: r.duration } : r.view, parts, subtitle: r.ai === true ? "asr" : r.ai === false ? "uploaded" : null, total: parts ? null : clip.chars });
         if (views.size > 40) views.delete(views.keys().next().value);
         if (!enabled) { keep(bvid, clip, url); hold(bvid); break; }
         if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt ?? t0, lineMs: Math.round(t0 - (v.queuedAt ?? t0)), slotMs: Math.round(t1 - t0), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }

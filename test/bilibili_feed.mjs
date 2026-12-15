@@ -39,6 +39,9 @@ try {
         const view = { title: "图书馆的事情", duration: 3600, owner: { mid: 7, name: "某位 UP" }, stat: { like: 3, view: 0 } };
         if (what === "ok") return { status: "ok", cues: cues(40), ai: true, part: null, duration: 3600, view };
         if (what === "parts") return { status: "ok", cues: cues(40), ai: true, part: { p: 1, title: "预告" }, duration: 60, view };
+        // "long": subtitles longer than what is scored; "long-parts": the same, as the first part of two (600 s).
+        if (what === "long") return { status: "ok", cues: cues(400), ai: true, part: null, duration: 3600, view };
+        if (what === "long-parts") return { status: "ok", cues: cues(400), ai: true, part: { p: 1, title: "上集" }, duration: 600, view };
         if (typeof what === "number") return { status: "error", code: what, message: "请求过于频繁" };
         return { status: what };
       };
@@ -56,10 +59,12 @@ try {
           if (gate.message(hostEnd, m)) return;
           if (m.type === "score" && !window.host.enabled) { say({ type: "hold", key: m.key }); return; }
           if (m.type === "peek") for (const key of m.keys) say(known[key.slice(5)]?.half ? { type: "result", key, partial: true, result: known[key.slice(5)].half } : known[key.slice(5)] ? { type: "known", key, ...known[key.slice(5)] } : { type: "unknown", key });
+          // A result the host already had is marked as such (CACHED: the videos it has).
+          if (m.type === "score" && limits.CACHED?.includes(m.key.slice(5))) { say({ type: "result", key: m.key, cached: true, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }); return; }
           if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => { window.log.push({ t: "result", key: m.key, at: performance.now() }); say({ type: "result", key: m.key, ...(limits.REST_MS ? { partial: true, result: { pct: 10, level: "clear", sents: 1, flagged: 0 } } : { result: { pct: 42, level: "some", sents: 3, flagged: 1 } }) });
             if (limits.REST_MS > 0) setTimeout(() => say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }), limits.REST_MS); }, limits.SCORE_MS ?? 30); }
         } };
-      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, posts: !!limits.REST_MS, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
+      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, posts: limits.POSTS ?? !!limits.REST_MS, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
     }, plan, limits, known);
     return p;
   }
@@ -312,6 +317,18 @@ try {
       assert.deepEqual((await q.evaluate(() => window.posts)).sort((a, b) => a.id.localeCompare(b.id)), [1, 2, 3].map((n) => ({ p: "bili", t: "video", id: id(n), title: "图书馆的事情",
         author: { id: "7", name: "某位 UP" }, n: { like: 3, view: 0 }, x: { duration: n === 3 ? 60 : 3600, subtitle: "asr" }, scope: n === 3 ? "head" : "full", where: "list" })));
       ok("a partial result shows on the cover at once, marked as not final, and the whole result replaces it");
+      { // Long subtitles: only their beginning is scored. A video in one part says how long the whole text is; of a
+        // video in parts only the first part was read, so the length of the whole is not known and none is sent. A
+        // result the host already had makes no record.
+        const l = await open(HOME, page([4, 5, 6].map(card).join("")), { [id(4)]: "long-parts", [id(5)]: "long" }, { GAP_MS: 50, SCORE_MS: 60, POSTS: true, CACHED: [id(6)] });
+        await settle(l, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 3 && b.every((x) => x.dataset.state === "done"); });
+        await new Promise((x) => setTimeout(x, 200));
+        const records = (await l.evaluate(() => window.posts ?? [])).sort((a, b) => a.id.localeCompare(b.id));
+        assert.deepEqual(records.map((r) => [r.id, r.scope, Object.hasOwn(r, "total"), r.x.duration]), [[id(4), "head", false, 600], [id(5), "head", true, 3600]], "the first part of a long video carries no total; a video in one part does; a cached result has no record");
+        assert.ok(records[1].total > 2400, `the whole text's length (${records[1].total})`);
+        await l.close();
+      }
+      ok("a long first part of a video in parts is recorded without a total; a cached result makes no record");
       // "Clicked" is the reader's own click on a link that leads to another video. Leaving the page is stopped here
       // without touching the click itself (the Navigation API), so that the page stays for the next step.
       await q.evaluate(() => { window.acts = []; window.left = 0; navigation.addEventListener("navigate", (e) => { if (e.navigationType !== "replace") { window.left++; e.preventDefault(); } }); });
