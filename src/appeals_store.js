@@ -9,7 +9,9 @@
 // page of the extension. Without IndexedDB it is kept in memory and the next check still waits a day.
 import { appealKey, listHash, listHashInput, reviewUrl } from "./appeal_rules.js";
 
-export const EVERY_MS = 24 * 3600e3;
+// The test build (PULSE_SYNC, with 立即同步) checks every five minutes, so that a test run sees its own appeal the same
+// day; every other build once a day.
+export const EVERY_MS = (typeof __PULSE_SYNC__ !== "undefined" && __PULSE_SYNC__) ? 5 * 60e3 : 24 * 3600e3;
 export const MAX_BYTES = 512 * 1024; // a month at the board's hourly ceiling is about 89 KB
 export const DB_NAME = "zh-appeals";
 const STORE = "kv", META = "meta", REMOVED = "removed";
