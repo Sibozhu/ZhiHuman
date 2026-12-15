@@ -10,7 +10,11 @@ if (!globalThis.__zhBiliFeed) {
     const port = ext.runtime.connect({ name: "bili-feed" });
     port.onDisconnect.addListener(() => { void ext.runtime.lastError; });
     return port;
-  }, { wake: () => (alive() ? ext.runtime.sendMessage({ type: "wake" }) : Promise.reject(new Error("extension reloaded"))) });
+  }, {
+    wake: () => (alive() ? ext.runtime.sendMessage({ type: "wake" }) : Promise.reject(new Error("extension reloaded"))),
+    // 「有人申诉」: the background opens the appeal page in a new tab (no page script, no referrer).
+    openAppeal: (link) => { if (alive()) ext.runtime.sendMessage({ type: "open-appeal", link }).catch(() => {}); },
+  });
   function off() { feed.stop(); if (globalThis.__zhBiliFeed === feed) globalThis.__zhBiliFeed = null; }
   ext.runtime.onMessage.addListener((m) => {
     if (m?.type === "bili-feed-panel-ready") feed.reconnect();

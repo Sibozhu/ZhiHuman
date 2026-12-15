@@ -103,7 +103,8 @@ try {
   await panel.waitForFunction(() => window.__zhAiDetect.job?.hl.some(Boolean), { timeout: 5000 });
   assert.deepEqual(await panel.evaluate(() => window.__zhAiDetect.job.hl), [{ found: 1, missed: 0 }]);
   assert.equal(await page.evaluate(hasHighlight), false);
-  assert.equal(await panel.$eval("#sum-report", (a) => new URL(a.href).searchParams.get("target")), "https://movie.douban.com/review/101/");
+  // The address the side panel's appeal parts are about (the GitHub request form is gone with the allowlist).
+  assert.equal(await panel.evaluate(() => window.__zhAiDetect.job.url), "https://movie.douban.com/review/101/");
   await panel.click("#opt-hl");
   assert.equal(await panel.$eval("#opt-hl", (el) => el.checked), true);
   await page.waitForFunction(hasHighlight, { timeout: 5000 });
@@ -138,7 +139,8 @@ try {
     if (url !== group) await waitForBadge("done");
     await waitForResult(label);
     assert.equal(await analysed(), body);
-    if (url === book) assert.equal(await panel.$eval("#sum-report", (a) => a.hidden), true);
+    // This review's page does not say its public address: nothing for the appeal parts to name.
+    if (url === book) assert.deepEqual(await panel.evaluate(() => [window.__zhAiDetect.job.url, ...["#appeal-seen", "#appeal-go", "#appeal-form"].map((s) => document.querySelector(s).hidden)]), [null, true, true, true]);
   }
   console.log("Douban book reviews, music reviews and the first post on a paginated group topic use their own scopes.");
 

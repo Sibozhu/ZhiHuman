@@ -15,6 +15,8 @@ if (!globalThis.__zhihumanFeedActive) {
     wake: () => (alive() ? ext.runtime.sendMessage({ type: "wake" }) : Promise.reject(new Error("extension reloaded"))),
     // Runs inside the reader's click, which is what lets the background open the side panel.
     openPanel: () => (alive() ? ext.runtime.sendMessage({ type: "open-panel" }).catch(() => false) : Promise.resolve(false)),
+    // 「有人申诉」: the background opens the appeal page in a new tab (no page script, no referrer).
+    openAppeal: (link) => { if (alive()) ext.runtime.sendMessage({ type: "open-appeal", link }).catch(() => {}); },
   });
   const onMessage = (m) => {
     if (m?.type === "column-stop" && location.hostname === "zhuanlan.zhihu.com") { reconnect.stop(); globalThis.__zhihumanFeedActive = false; ext.runtime.onMessage.removeListener?.(onMessage); }

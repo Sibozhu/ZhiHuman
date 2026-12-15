@@ -1,5 +1,5 @@
 import { postLog, zhihuPost } from "./post_read.js";
-import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { appealLink, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs elsewhere (the extension's background page, or the hosted detector frame) and is reached
 // through a port. Clicking a scored badge highlights that card's flagged sentences; clicking an idle one
@@ -95,6 +95,7 @@ function keyOf(card) {
 
 // ---- badge ----
 const BADGE = "zhai-badge";
+const APPEAL = "zhai-appeal";
 const ANSWER_BADGE_ROW = "zhai-answer-badge-row";
 
 function badgeHost(card) {
@@ -152,7 +153,7 @@ function paint(card, st) {
   const b = badgeOf(card);
   if (!b) return;
   const num = b.querySelector(".zhai-num"), weak = b.querySelector(".zhai-weak"), strong = b.querySelector(".zhai-strong");
-  b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? ""; b.dataset.allow = st.allow?.mode ?? "";
+  b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? "";
   const pressed = highlightsVisible && !!st.hl;
   b.dataset.hl = pressed ? "on" : ""; b.setAttribute("aria-pressed", String(pressed));
   // How many of the flagged sentences are highlighted in the page right now (fewer while the card is collapsed).
@@ -172,11 +173,9 @@ function paint(card, st) {
     label = `${st.scope === "excerpt" ? "摘要 " : ""}${r.pct}% AI`;
     tip = `${r.sents} 句中 ${r.flagged} 句有 AI 信号(强信号 ${r.strong} 句),占已检测文字的 ${r.pct}%。\n整体分类分数 ${r.pAi.toFixed(2)}(阈值 ${r.aiThr.toFixed(2)},${r.pAi >= r.aiThr ? "判为 AI" : "判为人类"})。\n`
       + `${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,只看了前 ${st.used} 字(共 ${st.total} 字)` : `,${st.used} 字`}。\n有 AI 信号不等于确定是 AI 写的。`
-      + (st.allow ? `\n${st.allow.text}` : "")
       + (shown ? `\n已在页面里高亮 ${shown.replace("/", " / ")} 句。` : "")
       + (!highlightsVisible ? `\n${HIGHLIGHTS_OFF}` : pressed ? "\n点击:取消这一条的句子高亮。" : "\n展开全文时会高亮有 AI 信号的句子,也可以点这里。");
-  } else if (st.state === "verified") { label = "已核验"; tip = `${st.allow.text}\n核验名单:${st.allow.link}`; }
-  else if (st.state === "queued") { label = PROCESSING; tip = "等待检测"; }
+  } else if (st.state === "queued") { label = PROCESSING; tip = "等待检测"; }
   else if (st.state === "running") { label = PROCESSING; tip = "正在检测"; }
   else if (st.state === "idle" && port && enabled && st.paragraphs) { label = PROCESSING; tip = "等待检测:离屏幕中间近的先检测"; b.dataset.state = "queued"; }
   else if (st.state === "idle") {
@@ -189,6 +188,10 @@ function paint(card, st) {
   b.dataset.processing = label === PROCESSING ? "true" : "false";
   weak.style.width = `${pctWeak}%`; strong.style.width = `${pctStrong}%`;
   paintLabel(num, label);
+  // 「有人申诉」 beside a score: its own small link, opened by the extension (hooks.openAppeal), never by the page.
+  const appeal = b.querySelector(`:scope > .${APPEAL}`), wanted = st.appeal && hooks.openAppeal && (st.result || st.partial) ? st.appeal : null;
+  if (!wanted) appeal?.remove();
+  else if (appeal?.dataset.link !== wanted) { appeal?.remove(); b.append(appealLink(document, wanted, APPEAL)); }
   b.title = tip; b.setAttribute("aria-label", label === PROCESSING ? tip : `AI 检测:${label}。${tip}`);
 }
 
@@ -211,12 +214,12 @@ function report() {
   reportTimer = null;
   if (!port || !owner.active) return;
   const page = pageCards();
-  const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, verified: 0, skip: 0, wait: 0, error: 0, via: {} };
+  const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, skip: 0, wait: 0, error: 0, via: {} };
   for (const key of new Set(Array.from(page, (card) => card.dataset.zhaiKey))) {
     const st = states.get(key);
     if (!st) continue;
     n.read++; if (st.scope === "excerpt") n.excerpt++; else n.full++;
-    if (st.state === "done") n.done++; else if (st.state === "verified") n.verified++; else if (st.state === "skip") n.skip++; else if (st.state === "error" || (st.state === "incomplete" && !st.held)) n.error++; else n.wait++;
+    if (st.state === "done") n.done++; else if (st.state === "skip") n.skip++; else if (st.state === "error" || (st.state === "incomplete" && !st.held)) n.error++; else n.wait++;
     if (st.via) n.via[st.via] = (n.via[st.via] ?? 0) + 1;
   }
   try { port.postMessage({ type: "stats", stats: n }); } catch { /* panel gone */ }
@@ -253,10 +256,10 @@ function connect(openPort) {
       pump();
     }
     else if (m.type === "running") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "running", sentAt: Date.now() }); }
-    else if (m.type === "allow") {
-      // "verified": not scored at all; "noted": the author was reviewed, but this card is still scored.
+    else if (m.type === "appeal") {
+      // The host found this post on the appeals list, after its score: a link beside the score, nothing else.
       const st = states.get(m.key);
-      if (st) { setState(m.key, { ...st, ...(m.mode === "verified" ? { state: "verified" } : {}), allow: { mode: m.mode, text: m.text, link: m.link } }); if (m.mode === "verified") pump(); }
+      if (st && typeof m.link === "string") setState(m.key, { ...st, appeal: m.link });
     }
     else if (m.type === "partial-final") {
       const st = states.get(m.key);
@@ -590,6 +593,13 @@ function onBadge(card) {
 }
 function badgeEvent(e) {
   if (!owner.active) return;
+  const appeal = e.target instanceof Element ? e.target.closest(`.${BADGE} > .${APPEAL}`) : null;
+  if (appeal) {
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault(); e.stopPropagation(); // not the badge's click, and not the title link around it
+    hooks.openAppeal?.(appeal.dataset.link);
+    return;
+  }
   const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
   if (!b) {
     touch(e);
@@ -618,6 +628,7 @@ function tryConnect(force = false) {
 }
 
 // hooks.wake(): make sure the model's host exists before connecting. hooks.openPanel(): show the panel.
+// hooks.openAppeal(link): open a post's appeal page (「有人申诉」 is shown only where this exists).
 export function startZhihuFeed(openPort, options = {}) {
   openPortFn = openPort; hooks = options;
   const observer = new MutationObserver(records => {

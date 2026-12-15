@@ -22,3 +22,6 @@
 .zh-douban-badge[data-state="incomplete"] { border-style: dashed; }
 .zh-douban-badge[data-state="incomplete"], .zh-douban-badge[data-state="error"] { cursor: pointer; }
 .zh-douban-badge:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 2px; }
+/* 「有人申诉」 beside the score: one neutral colour whatever the score. */
+.zh-douban-appeal { margin-inline-start: 0.5em; padding-inline-start: 0.5em; border-inline-start: 1px solid #d3d9d5; color: #53615a; text-decoration: underline; cursor: pointer; }
+.zh-douban-appeal:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 1px; }

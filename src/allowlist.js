@@ -1,6 +1,8 @@
-// The reviewed allowlist: content that people showed to be human-written, matched locally in the browser.
-// Shared by the extension (matching) and scripts/allowlist.mjs (validation and the published index).
-// Nothing here talks to the network; the page being checked is never sent anywhere to be looked up.
+// The entry format of the old reviewed allowlist, cancelled on 2026-12-15 (the appeals board replaced it). The
+// extension no longer matches anything against it: since 0.23.0 no list stops a detection or labels a post. What is
+// left is only for the website's builder (scripts/site.mjs, scripts/allowlist.mjs), which goes on publishing the
+// allowlist.json that installed copies of older versions download; it goes with the builder's own allowlist code.
+// Nothing here talks to the network.
 
 // Entry types. Content entries name one piece of writing; author entries cover an author's or a site's
 // writing published on or before the entry's `covers_until` date.
@@ -67,70 +69,11 @@ export function entryKey(e) {
   return {};
 }
 
-// "YYYY-MM-DD" from an ISO date, a date-time, or a Unix time in seconds or milliseconds.
-export function dayOf(value) {
-  if (value == null || value === "") return null;
-  const s = String(value).trim();
-  let t;
-  if (/^\d{9,10}$/.test(s)) t = Number(s) * 1000;
-  else if (/^\d{12,13}$/.test(s)) t = Number(s);
-  else t = Date.parse(s);
-  if (!Number.isFinite(t)) return null;
-  return new Date(t).toISOString().slice(0, 10);
-}
-
-// The compact form the extension carries: what is needed to match and to explain a match.
+// The compact form the published allowlist.json carries.
 export function indexEntry(e) {
   const where = entryKey(e);
   return {
     id: e.id, type: e.type, scope: CONTENT_TYPES.includes(e.type) ? "content" : "author", ...where,
     title: e.title, reason: e.reason, submitted_at: e.submitted_at, ...(e.covers_until ? { covers_until: e.covers_until } : {}),
   };
-}
-
-// Look up content in a published index. `key` is a content key ("zhihu-answer:123") when the caller
-// already knows it; otherwise it is derived from `url`. Returns null, or:
-//   mode "verified": this content is covered by a review, either directly or because its author/site
-//                    was reviewed and it was published on or before the review's cut-off date;
-//   mode "noted":    the author/site was reviewed, but this content is newer or its date is unknown,
-//                    so it is still scored and the badge only mentions the review.
-export function createMatcher(index) {
-  const content = new Map(), authors = new Map(), sites = [];
-  for (const e of index?.entries ?? []) {
-    if (!e || e.revoked) continue;
-    if (e.scope === "content" && e.key) content.set(e.key, e);
-    else if (e.type === "zhihu-author" && e.key) authors.set(e.key, e);
-    else if (e.type === "site" && e.prefix && normalizeUrl(e.prefix) === e.prefix) sites.push(e);
-  }
-  // Longest prefix first, so a reviewed section of a site wins over the whole site.
-  sites.sort((a, b) => b.prefix.length - a.prefix.length);
-  function siteOf(url) {
-    const n = normalizeUrl(url);
-    if (!n) return null;
-    const p = pathOf(n);
-    return sites.find((s) => p === s.prefix || p.startsWith(s.prefix.endsWith("/") ? s.prefix : `${s.prefix}/`)) ?? null;
-  }
-  return {
-    size: content.size + authors.size + sites.length,
-    updated: index?.updated ?? null,
-    match({ key = null, url = null, author = null, published = null } = {}) {
-      const ck = key ?? (url ? contentKey(url) : null);
-      const hit = ck ? content.get(ck) : null;
-      if (hit) return { entry: hit, mode: "verified" };
-      const owner = (author ? authors.get(`zhihu-author:${author}`) : null) ?? (url ? siteOf(url) : null);
-      if (!owner) return null;
-      const day = dayOf(published);
-      return { entry: owner, mode: day && owner.covers_until && day <= owner.covers_until ? "verified" : "noted", published: day };
-    },
-  };
-}
-
-// One line for a tooltip or the side panel.
-export function describeMatch(m) {
-  if (!m) return "";
-  const e = m.entry, what = TYPE_LABEL[e.type] ?? e.type;
-  const reason = REASON_LABEL[e.reason] ?? e.reason;
-  if (m.mode === "verified" && e.scope === "content") return `这篇内容已人工核验为人写:${reason}(${e.submitted_at} 提交,记录 ${e.id})。`;
-  if (m.mode === "verified") return `${what}「${e.title}」已人工核验,${e.covers_until} 及以前发布的内容视为人写;这篇发布于 ${m.published}(记录 ${e.id})。`;
-  return `${what}「${e.title}」已人工核验,但核验只覆盖 ${e.covers_until} 及以前发布的内容${m.published ? `,这篇发布于 ${m.published}` : ",这篇的发布日期未知"},所以仍照常检测(记录 ${e.id})。`;
 }

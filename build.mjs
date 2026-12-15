@@ -2,7 +2,6 @@ import {googleEndpoint} from "./scripts/pulse-endpoint.mjs";
 import { DOUBAN_MATCHES } from "./src/douban_routes.js";
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, cpSync, mkdirSync, rmSync, readdirSync, linkSync, copyFileSync, existsSync, statSync } from "node:fs";
-import { buildIndex, loadEntries, validateAll } from "./scripts/allowlist.mjs";
 import { toFirefoxManifest } from "./scripts/firefox.mjs";
 // BROWSER=firefox (or --firefox) writes dist-firefox/ instead, so the Chrome package is unchanged.
 const BROWSER = process.env.BROWSER === "firefox" || process.argv.includes("--firefox") ? "firefox" : "chrome";
@@ -34,14 +33,11 @@ const mcfg = JSON.parse(readFileSync(`${src}/inference_config.json`, "utf8"));
 const sizeMb = Math.round(readdirSync(src).reduce((a, f) => a + statSync(`${src}/${f}`).size, 0) / 1e6);
 const man = existsSync(`${src}/model_manifest.json`) ? JSON.parse(readFileSync(`${src}/model_manifest.json`, "utf8")) : null;
 const modelInfo = { remote: !!man, downloadMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, storedMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, modelAi: mcfg.model_ai_threshold, kind: mcfg.kind ?? "seq", name: mcfg.name ?? "laya-seqxgpt-zh-ai-detector", sizeMb, token: mcfg.token_threshold, strong: mcfg.strong_threshold ?? 0.9, ai: mcfg.ai_threshold };
-// The project website, zhihuman.web.app: the extension downloads the latest allowlist from it and links its pages
-// (privacy policy, allowlist, changelog). A fork can point SITE_URL / REPO at its own.
+// The project website, zhihuman.web.app: the extension downloads the public list of appealed posts from it (only
+// hashes, once a day at most) and links its pages (privacy policy, appeals board, changelog). A fork can point
+// SITE_URL / REPO at its own. Nothing of the old allowlist is built in: since 0.23.0 no list stops a detection.
 const SITE = process.env.SITE_URL || "https://zhihuman.web.app/", REPO = process.env.REPO || "Sibozhu/ZhiHuman";
-// The reviewed allowlist is compiled into the side panel, so matching works offline and from the first card.
-const entries = loadEntries(), problems = validateAll(entries);
-if (problems.length) throw new Error(`allowlist: ${problems.map((p) => `${p.file}: ${p.message}`).join("; ")}`);
-const allowlist = buildIndex(entries);
-const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __PULSE_QUICK__: JSON.stringify(QUICK), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
+const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __PULSE_QUICK__: JSON.stringify(QUICK), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
 if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
   // Firefox runs the background as a classic event page, and the model host lives in it.

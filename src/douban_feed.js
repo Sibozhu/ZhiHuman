@@ -1,4 +1,4 @@
-import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { appealLink, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 import { cleanPart, doubanKey, doubanPost, mergeParts, postLog } from "./post_read.js";
 import { extraCards, communityCards } from "./douban_cards.js";
 import { restricted, guestView, publicText, publicUrl, route, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
@@ -8,6 +8,7 @@ import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } fr
 const REVIEWS = ".review-item, .reviews-bd .review";
 const CARDS = `.comment-item, ${REVIEWS}`;
 const BADGE = "zh-douban-badge";
+const APPEAL = "zh-douban-appeal";
 const MAX_READS = 30;
 const MAX_HTML = 2_000_000;
 const REFUSED = new Set([401, 403, 418, 429]);
@@ -78,7 +79,7 @@ function formatInput(text, scope) {
   return { text, scope, chars: countTextChars(text) };
 }
 
-export function startDoubanFeed(connect, { wake, doc = document } = {}) {
+export function startDoubanFeed(connect, { wake, openAppeal = null, doc = document } = {}) {
   const win = doc.defaultView, rows = new Map(), reviews = new Map(), nonce = crypto.randomUUID();
   const finishing = new Map();
   // What the last scan read: `region` is the part of the page it searched, `looked` the cards it found there
@@ -182,6 +183,8 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (state === "error" || state === "incomplete") { badge.tabIndex = 0; badge.setAttribute("role", "button"); }
     else { badge.removeAttribute("tabindex"); if (row.detail) badge.setAttribute("role", "status"); else badge.removeAttribute("role"); }
     paintLabel(badge, label);
+    // 「有人申诉」 beside the score: a link of its own inside the badge, opened by the extension (not by the page).
+    if (row.appeal && outcome?.result && openAppeal) badge.append(appealLink(doc, row.appeal, APPEAL));
     badge.title = tip;
     badge.setAttribute("aria-label", label === PROCESSING ? tip : label);
     badge.dataset.state = state;
@@ -195,7 +198,11 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       const badge = doc.createElement("span"); badge.className = BADGE;
       row = { card, badge, key: null, input: null, outcome: null };
       rows.set(card, row); mine.set(badge, row);
-      const again = (e) => { if ((e.type === "click" || e.key === "Enter" || e.key === " ") && tryAgain(row)) { e.preventDefault(); e.stopPropagation(); } };
+      const again = (e) => {
+        const link = e.target.closest?.(`.${APPEAL}`);
+        if (link && (e.type === "click" || e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); openAppeal?.(link.dataset.link); return; }
+        if ((e.type === "click" || e.key === "Enter" || e.key === " ") && tryAgain(row)) { e.preventDefault(); e.stopPropagation(); }
+      };
       badge.addEventListener("click", again); badge.addEventListener("keydown", again);
     }
     row.anchor = anchor;
@@ -206,7 +213,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (row.url !== url || row.input?.text !== input?.text || row.input?.scope !== input?.scope) {
       if (row.input || row.url !== url) row.queuedAt = null;
       row.key = input ? `${nonce}:${++serial}` : null;
-      row.outcome = null;
+      row.outcome = null; row.appeal = null;
     }
     row.url = url; row.input = input;
   }
@@ -406,7 +413,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (port && !scoring && score) {
       scoring = { key: score.key, row: score, running: false };
       post({ type: "score", key: score.key, paragraphs: score.input.text.split("\n"), timing: readTiming(score),
-        meta: { url: score.input.scope === "full" ? score.url : null, scope: score.input.scope,
+        meta: { url: score.url ?? null, scope: score.input.scope,
           competing: visible.some(other => other !== score && waitingForScore(other)) } });
     }
     const row = nextRead(view);
@@ -488,6 +495,12 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     return true;
   }
 
+  // The host found this review on the appeals list, after its score.
+  function appealed({ key, link }) {
+    if (typeof key !== "string" || typeof link !== "string") return;
+    for (const row of rows.values()) if (row.key === key) { row.appeal = link; paint(row); }
+  }
+
   function scoreResult(message) {
     const { key } = message;
     const first = scoring?.key === key;
@@ -497,7 +510,6 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       if (first) { scoring.running = true; if (rows.get(row.card) === row) paint(row); }
       return;
     }
-    if (message.type === "allow" && message.mode !== "verified") return;
     if (first) scoring = null;
     finishing.delete(key);
     if (rows.get(row.card) === row && row.key === key) {
@@ -506,7 +518,6 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
         row.outcome = { result: message.result, partial: message.partial === true };
         if (message.partial && enabled && inView()) finishing.set(key, row);
       } else if (message.type === "partial-final" && row.outcome?.partial) row.outcome.incomplete = true;
-      else if (message.type === "allow") row.outcome = { state: "verified", label: "已核验", tip: message.text };
       else if (message.type === "skip") row.outcome = { state: "short", label: message.label, tip: message.tip };
       else if (message.type === "error") row.outcome = { state: "error", label: "检测失败", tip: `${message.message}\n点击这个标记可重新检测。` };
       paint(row);
@@ -526,6 +537,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     } else if (message.type === "gate") { void gotSlot(connection, message); return; }
     else if (message.type === "read-result") { if (readResult(message)) return; }
     else if (message.type === "gate-paused") setPause(message.until);
+    else if (message.type === "appeal") { appealed(message); return; }
     else if (typeof message.key === "string") { scoreResult(message); return; }
     schedule();
   }

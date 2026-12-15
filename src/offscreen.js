@@ -9,12 +9,13 @@ import { valid } from "./speed.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN } from "./language.js";
 import { initFeed } from "./feed.js";
 import { makeGate } from "./bilibili_gate.js";
-import { DOUBAN_MATCHES, doubanReviewUrl } from "./douban.js";
+import { DOUBAN_MATCHES } from "./douban.js";
 import { makeDoubanReadGate } from "./douban_reads.js";
 import { Sha256 } from "./sha256.js";
 import { summarizeChunk } from "./score_summary.js";
 import { modelStatus } from "./modelstore.js";
-import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
+import { createAppealsStore } from "./appeals_store.js";
+import { postFromUrl } from "./appeal_rules.js";
 import { ext } from "./ext.js";
 
 const outgoing = outbox(endpoint);
@@ -187,11 +188,17 @@ const postRecords = (platform) => ({
   platform, posts: () => !!endpoint && posting(), onAct: outgoing.act,
   onPost: (r) => { if (thresholds) outgoing.post(r, { v: VERSION, model: MODEL.name, th: [thresholds.ai, thresholds.token, thresholds.strong] }); },
 });
+// 「有人申诉」 beside a score: the public list of appealed posts, looked up here (src/appeals_store.js). Each feed
+// says which post a card is; 知乎 and B 站 cards are named by their key, 豆瓣 reviews by their address.
+const appeals = createAppealsStore({ site: __SITE__ });
+const zhihuAppeal = (key) => { const m = /^(answer|article):(\d{1,24})$/.exec(key); return m ? { p: "zhihu", t: m[1], id: m[2] } : null; };
+const biliAppeal = (key) => { const m = /^bili:(BV[A-Za-z0-9]{10})$/.exec(key); return m ? { p: "bili", t: "video", id: m[1] } : null; };
+const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? postFromUrl(meta.url) : null);
 const feed = initFeed({
   ...postRecords("zhihu"),
   staged: true, restDelayMs: 40,
   tabsUrl: ["https://www.zhihu.com/*", "https://zhuanlan.zhihu.com/p/*"],
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: zhihuAppeal, onActivity: touch,
   isEnabled: () => disabledReason() == null, disabledReason, disabledTip: () => TIPS[disabledReason()] ?? null,
   highlightsOn: () => flag("page-highlights", false),
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
@@ -218,14 +225,13 @@ const biliFeed = initFeed({
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
   onUsage: (chars, pct) => record(chars ? "bili" : "reuse", chars, pct),
   gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
-  allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
   remember: {
     // Results belong to the model and thresholds of the version that made them.
     load: () => { const s = stored(BILI_KNOWN); return s?.v === VERSION ? s.all : {}; },
     save: (all) => store(BILI_KNOWN, { v: VERSION, all }),
     ttlMs: 14 * 86400e3, statusTtlMs: 86400e3, max: 400,
   },
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: biliAppeal, onActivity: touch,
   isEnabled: () => biliReason() == null, disabledReason: biliReason, disabledTip: () => BILI_TIPS[biliReason()] ?? null,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
   postToWorker: (m) => worker?.postMessage(m),
@@ -253,8 +259,7 @@ const doubanFeed = initFeed({
       broadcast({ t: "douban-reads", reads: doubanReads });
     } }),
   scoreIdentity: (chunks, meta, textType) => new Sha256().update(encoder.encode(JSON.stringify([VERSION, MODEL.name, meta.scope, textType, chunks]))).hex(),
-  allowQuery: (_key, meta) => ({ url: typeof meta.url === "string" ? doubanReviewUrl(meta.url) : null }),
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: doubanAppeal, onActivity: touch,
   isEnabled: () => doubanReason() == null, disabledReason: doubanReason,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
   postToWorker: (m) => worker?.postMessage(m),
@@ -263,6 +268,8 @@ const doubanFeed = initFeed({
 });
 const feeds = [feed, biliFeed, doubanFeed];
 const syncFeeds = () => { for (const site of feeds) site.setEnabled(); };
+// The list arrived or changed (here, or in the side panel): cards already showing a score are told.
+appeals.onChange(() => { for (const site of feeds) site.recheckAppeals(); });
 
 // ---- side panels ----
 ext.runtime.onConnect.addListener((port) => {
@@ -320,6 +327,8 @@ setInterval(() => {
 }, Math.min(30e3, CLOSE_MS));
 if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feeds.some((site) => site.ports)) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
 
-loadAllowlist();
+// Checked when the host starts and then every hour; the website is asked at most once a day (appeals_store.js).
+appeals.load();
+setInterval(() => appeals.load(), 3600e3);
 refreshModel();
 if (__TEST__) window.__zhHost = { get phase() { return phase; }, get panels() { return panels.size; }, get ports() { return feed.ports; }, get modelOk() { return modelOk; } };

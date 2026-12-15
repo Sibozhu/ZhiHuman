@@ -95,7 +95,8 @@ async function write(db, entries, drop) {
   } catch { return false; }
 }
 
-// `site`: the project website the files are under. `fetchFn`, `idb`, `now`, `subtle` and `channel` are for tests.
+// `site`: the project website the files are under. `fetchFn`, `idb`, `now`, `subtle` and `channel` (null: no
+// channel between pages) are for tests.
 export function createAppealsStore({ site, fetchFn = (...a) => globalThis.fetch(...a), idb = globalThis.indexedDB, now = () => Date.now(),
   everyMs = EVERY_MS, maxBytes = MAX_BYTES, subtle = globalThis.crypto?.subtle, channel = "zh-appeals" } = {}) {
   // What is shown: the hashes of the months, minus removed.json, and the index's switch for the one-click button.
@@ -103,7 +104,7 @@ export function createAppealsStore({ site, fetchFn = (...a) => globalThis.fetch(
   let dbPromise = null, memory = null, loading = null;
   const listeners = new Set();
   let bc = null;
-  try { bc = typeof BroadcastChannel === "function" ? new BroadcastChannel(channel) : null; } catch { bc = null; }
+  try { bc = channel && typeof BroadcastChannel === "function" ? new BroadcastChannel(channel) : null; } catch { bc = null; }
   if (bc) bc.onmessage = () => { reread().then(changed).catch(() => {}); };
   const changed = () => { for (const fn of listeners) { try { fn(); } catch { /* a listener's problem */ } } };
   const db = () => (dbPromise ??= idb ? openDb(idb) : Promise.resolve(null));

@@ -5,6 +5,7 @@ import { buildSync } from "esbuild";
 import puppeteer from "puppeteer";
 import { questionRoute } from "../src/zhihu_cards.js";
 import { answerHtml, answerParagraphs, answers, questionHtml, questionUrl } from "./question-fixture.mjs";
+import { TEXT } from "../src/appeal_rules.js";
 
 // Every listing of a question's answers is a question page, whatever its sort order.
 for (const [path, want] of [["/question/529098791", "question"], ["/question/529098791/", "question"], ["/question/529098791/answers/updated", "question"],
@@ -24,7 +25,7 @@ try {
   await page.goto(questionUrl);
   await page.evaluate(() => {
     const scores = window.fixtureScores = [];
-    window.posts = []; window.acts = [];
+    window.posts = []; window.acts = []; window.sent = [];
     let listener;
     const port = {
       onMessage: { addListener(fn) { listener = fn; window.fixtureHost = fn; queueMicrotask(() => fn({ type: "hello", enabled: true, posts: true })); } },
@@ -41,30 +42,61 @@ try {
         }
         if (message.type !== "score") return;
         scores.push(message);
-        // The panel found 202 on the reviewed allowlist, and 201's author reviewed only up to an earlier date.
-        if (message.key === "answer:202") { queueMicrotask(() => listener({ type: "allow", key: message.key, mode: "verified", text: "这篇内容已人工核验为人写", link: "https://site/allowlist/#x" })); return; }
-        if (message.key === "answer:201") queueMicrotask(() => listener({ type: "allow", key: message.key, mode: "noted", text: "作者已人工核验,但这篇较新" }));
         const pct = Number(message.key.split(":")[1]) - 200;
         const result = { pct, pAi: 0.3, aiThr: 0.5, chars: 200, weakChars: 2 * pct, strongChars: 0, sents: 5, flagged: 1, strong: 0, level: "clear" };
         // A result the host already had is marked as such.
         queueMicrotask(() => listener({ type: "result", key: message.key, result, ...(window.fixtureCached === message.key ? { cached: true } : {}) }));
       },
     };
-    chrome.runtime = { id: "fixture", connect: () => port, onMessage: { addListener() {} } };
+    chrome.runtime = { id: "fixture", connect: () => port, onMessage: { addListener() {} },
+      sendMessage: (m) => { window.sent.push(m); return Promise.resolve(m.type === "wake"); } };
   });
   await page.addStyleTag({ content: bundle("zhihu_feed.css") });
   for (const name of ["zhihu_main.js", "zhihu_feed.js", "extract.js"]) await page.addScriptTag({ content: bundle(name) });
-  await page.waitForFunction(() => document.querySelectorAll('.zhai-answer-badge-row > .zhai-badge[data-state="done"], .zhai-answer-badge-row > .zhai-badge[data-state="verified"]').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('.zhai-answer-badge-row > .zhai-badge[data-state="done"]').length === 2);
   assert.equal(await page.$eval('[name="203"] .zhai-badge', (b) => b.textContent), "字数不足");
-  // What the page says about the one answer that got a score, read from the fixture's own markup: no score, no text.
-  // The short answer and the reviewed one have no score, so nothing is said about them.
-  assert.deepEqual(await page.evaluate(() => window.posts), [{ type: "post", key: "answer:201",
-    page: { p: "zhihu", t: "answer", id: "201", author: { id: "writer-201" }, at: Date.UTC(2021, 2, 1, 10) / 1000, x: { question: "987654321" }, scope: "full", where: "list" } }]);
-  const verified = await page.$eval('[name="202"] .zhai-badge', (b) => ({ state: b.dataset.state, text: b.textContent, tip: b.title, bar: getComputedStyle(b.querySelector(".zhai-bar")).display, mark: getComputedStyle(b.querySelector(".zhai-num"), "::before").content }));
-  assert.deepEqual(verified, { state: "verified", text: "已核验", tip: "这篇内容已人工核验为人写\n核验名单:https://site/allowlist/#x", bar: "none", mark: '"✓"' });
-  const noted = await page.$eval('[name="201"] .zhai-badge', (b) => ({ state: b.dataset.state, allow: b.dataset.allow, tip: b.title, mark: getComputedStyle(b.querySelector(".zhai-num"), "::after").content }));
-  assert.equal(noted.state, "done"); assert.equal(noted.allow, "noted"); assert.equal(noted.mark, '"✓"');
-  assert.match(noted.tip, /有 AI 信号不等于确定是 AI 写的。\n作者已人工核验,但这篇较新\n展开全文时会高亮有 AI 信号的句子,也可以点这里。$/);
+  // What the page says about the answers that got a score, read from the fixture's own markup: no score, no text.
+  // The short answer has no score, so nothing is said about it.
+  const record = (id, day) => ({ type: "post", key: `answer:${id}`,
+    page: { p: "zhihu", t: "answer", id: String(id), author: { id: `writer-${id}` }, at: Date.UTC(2021, 2, day, 10) / 1000, x: { question: "987654321" }, scope: "full", where: "list" } });
+  assert.deepEqual(await page.evaluate(() => window.posts), [record(201, 1), record(202, 2)]);
+  // No list stops a detection or labels a post any more: both answers are scored and say nothing of a review.
+  for (const id of [201, 202]) {
+    const b = await page.$eval(`[name="${id}"] .zhai-badge`, (b) => ({ state: b.dataset.state, allow: b.dataset.allow, tip: b.title, before: getComputedStyle(b.querySelector(".zhai-num"), "::before").content, after: getComputedStyle(b.querySelector(".zhai-num"), "::after").content }));
+    assert.deepEqual({ ...b, tip: null, allow: b.allow ?? null }, { state: "done", allow: null, tip: null, before: "none", after: "none" }, `answer ${id}`);
+    assert.match(b.tip, /有 AI 信号不等于确定是 AI 写的。\n展开全文时会高亮有 AI 信号的句子,也可以点这里。$/);
+    assert.doesNotMatch(b.tip, /核验/);
+  }
+
+  // 「有人申诉」: the host says so in a message of its own after the score. A small link beside the score, which
+  // changes nothing about the score, its colour or its bar; a click is handed to the extension, never followed
+  // by the page, and is not the badge's own click (no sentences are asked for).
+  const look = (sel) => page.$eval(sel, (b) => {
+    const css = getComputedStyle(b), num = b.querySelector(".zhai-num");
+    return { state: b.dataset.state, level: b.dataset.level, scope: b.dataset.scope, num: num.textContent, numColor: getComputedStyle(num).color, tip: b.title, label: b.getAttribute("aria-label"),
+      weak: b.querySelector(".zhai-weak").style.width, strong: b.querySelector(".zhai-strong").style.width, color: css.color, bg: css.backgroundColor, border: css.borderColor, pressed: b.getAttribute("aria-pressed") };
+  });
+  const before = await look('[name="202"] .zhai-badge');
+  const review = "https://zhihuman.web.app/review/zhihu/answer/202";
+  await page.evaluate((link) => window.fixtureHost({ type: "appeal", key: "answer:202", link }), review);
+  await page.waitForSelector('[name="202"] .zhai-badge > .zhai-appeal');
+  assert.deepEqual(await look('[name="202"] .zhai-badge'), before, "the score, its colour and its bar are as without the appeal");
+  assert.deepEqual(await page.$eval('[name="202"] .zhai-appeal', (a) => ({ tag: a.tagName, text: a.textContent, title: a.title, role: a.getAttribute("role"), href: a.getAttribute("href"), tab: a.tabIndex })),
+    { tag: "SPAN", text: TEXT.appealed, title: TEXT.appealedTip, role: "link", href: null, tab: 0 });
+  assert.equal(await page.$('[name="201"] .zhai-appeal'), null, "an answer nobody appealed has no link");
+  const scoresBefore = await page.evaluate(() => window.fixtureScores.length);
+  const asked = () => page.evaluate(() => window.sent.filter((m) => m.type !== "wake"));
+  await page.click('[name="202"] .zhai-appeal');
+  assert.deepEqual(await asked(), [{ type: "open-appeal", link: review }]);
+  await page.focus('[name="202"] .zhai-appeal'); await page.keyboard.press("Enter");
+  assert.deepEqual(await asked(), [{ type: "open-appeal", link: review }, { type: "open-appeal", link: review }]);
+  assert.equal(await page.$eval('[name="202"] .zhai-badge', (b) => b.dataset.hl), "", "the click on the link is not a click on the badge");
+  assert.equal(await page.evaluate(() => window.fixtureScores.length), scoresBefore);
+  // A later message about the same card (a repaint, a new result) keeps the link; a message for a card that is not
+  // there, or without a link, is ignored.
+  await page.evaluate(() => { window.fixtureHost({ type: "appeal", key: "answer:999", link: "x" }); window.fixtureHost({ type: "appeal", key: "answer:201" }); });
+  assert.equal(await page.$('[name="201"] .zhai-appeal'), null);
+  assert.equal(await page.$$eval('[name="202"] .zhai-appeal', (a) => a.length), 1);
   assert.deepEqual(await page.evaluate(() => window.fixtureScores.map((m) => m.meta)),
     [{ author: "writer-201", published: "2021-03-01T10:00:00.000Z" }, { author: "writer-202", published: "2021-03-02T10:00:00.000Z" }]);
   const first = await page.evaluate(() => Object.fromEntries(window.fixtureScores.map((m) => [m.key, m.paragraphs.join("\n")])));
@@ -75,7 +107,7 @@ try {
   assert.equal(out.list, 3);
   assert.deepEqual(out.paragraphs, []);
   console.log("Question route scores two title-less answers separately and skips the short one.");
-  console.log("A reviewed answer shows 已核验 without a score, and a reviewed author's newer answer keeps its score with a note.");
+  console.log("Every answer is scored, whatever any list says. 「有人申诉」 sits beside a score without changing it, and its click goes to the extension.");
 
   for (const width of [1040, 360]) {
     await page.setViewport({ width, height: 800 });

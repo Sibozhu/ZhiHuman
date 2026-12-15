@@ -12,10 +12,12 @@ const WEB = "https://zhihuman.web.app/";
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log(`ok   ${name}`); };
 
-test("the extension fetches the allowlist from and links to zhihuman.web.app", () => {
+test("the extension fetches the appeals list from and links to zhihuman.web.app", () => {
   const dist = join(ROOT, "dist");
   const panel = readFileSync(join(dist, "sidepanel.js"), "utf8");
-  assert.ok(panel.includes(`SITE = "${WEB}"`), "dist/sidepanel.js: the website is zhihuman.web.app (built with SITE_URL set?)");
+  // (esbuild may number the name: the shared appeals module has a SITE of its own.)
+  assert.match(panel, new RegExp(`\\bSITE\\d* = "${WEB.replaceAll(".", "\\.")}"`), "dist/sidepanel.js: the website is zhihuman.web.app (built with SITE_URL set?)");
+  assert.ok(readFileSync(join(dist, "offscreen.js"), "utf8").includes(`createAppealsStore({ site: "${WEB}" })`), "dist/offscreen.js: the list comes from zhihuman.web.app");
   assert.ok(readFileSync(join(dist, "sidepanel.html"), "utf8").includes(`href="${WEB}changelog/"`), "the news card's link");
   for (const file of readdirSync(dist, { recursive: true })) {
     if (!/\.(js|html|json)$/.test(file)) continue;

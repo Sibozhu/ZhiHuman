@@ -4,7 +4,6 @@
 import { Sha256 } from "./sha256.js";
 import { makeChunks } from "./chunk.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
-import { describeMatch } from "./allowlist.js";
 import { sentenceLevel } from "./score_summary.js";
 import { hanShare } from "./language.js";
 import { fingerprint, forFingerprint, validRecord } from "./post_record.js";
@@ -13,6 +12,7 @@ const CHUNK = 800;
 const CACHE_MAX = 500;
 const PAUSED_MAX = 16;
 const FACTS_MAX = 64;
+const SHOWN_MAX = 200;
 // The record of one detected post (src/post_record.js): what the page said about it, taken key by key from the
 // content script's message, and what only this side knows about the detection. The content script is not asked
 // for the score, the length or the fingerprint. null when the two do not make a record the contract allows.
@@ -30,10 +30,8 @@ export function hostRecord(page, fact, now = Date.now()) {
 // The fingerprint of a scored text: SHA-256 of it without white space, cut to twelve bytes.
 export const textFingerprint = (text) => fingerprint(new Sha256().update(new TextEncoder().encode(forFingerprint(text))).hex());
 export const SOME_PCT = 10; // share of flagged text at which a card not judged AI is still marked amber (this extension's own cut-off)
-// A card key ("answer:123", "article:456") as the allowlist files the same content.
-const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", allowQuery = (key, meta) => ({ key: allowKey(key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null }), remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity, onTiming, onUsage, platform = null, posts, onPost, onAct, staged = false, restDelayMs = 150 }) {
+export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, appeals = null, appealPost = null, onActivity, onTiming, onUsage, platform = null, posts, onPost, onAct, staged = false, restDelayMs = 150 }) {
   const zhihu = name === "zhihu-feed";
   // Post records, only while `posts()` says the reader shares them. `platform` is this feed's name in the records.
   // What the model found is kept here, per page and card, until that page says what it shows about the post: a
@@ -52,6 +50,36 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   }
   // The post a page names must be the one it asked to have scored, where the card's key says which that was.
   const namesKey = (page, key) => page?.p === platform && (platform === "zhihu" ? `${page.t}:${page.id}` === key : platform === "bili" ? `bili:${page.id}` === key : true);
+  // 「有人申诉」 (spec 12.2): a card that has been sent a score is looked up in the appeals list on this device, and
+  // told in a message of its own when its post is on it. Not inside the result: results are shared between cards
+  // by their text and the list loads later, so one card could have it and another not. `appealPost(key, meta)` says
+  // which post a card is ({ p, t, id }); `appeals.lookup(post)` gives its appeal page or null. Cards that were
+  // shown a score are kept per page, so that they are told when the list arrives or changes. Nothing here changes
+  // what is scored or how.
+  const shown = new Map(); // port -> Map(key -> { post, link })
+  function noteShown(port, key, meta) {
+    if (!appeals || !appealPost || typeof key !== "string") return;
+    let post = null;
+    try { post = appealPost(key, meta && typeof meta === "object" ? meta : {}); } catch { post = null; }
+    if (!post) return;
+    const mine = shown.get(port) ?? new Map();
+    shown.set(port, mine);
+    const had = mine.get(key), entry = had?.post && JSON.stringify(had.post) === JSON.stringify(post) ? had : { post, link: null };
+    mine.delete(key); mine.set(key, entry);
+    if (mine.size > SHOWN_MAX) mine.delete(mine.keys().next().value);
+    if (entry.link) send(port, { type: "appeal", key, link: entry.link });
+    else lookUp(port, key, entry);
+  }
+  function lookUp(port, key, entry) {
+    Promise.resolve().then(() => appeals.lookup(entry.post)).then((link) => {
+      if (typeof link !== "string" || entry.link || !ports.has(port) || shown.get(port)?.get(key) !== entry) return;
+      entry.link = link;
+      send(port, { type: "appeal", key, link });
+    }).catch(() => { /* the list is optional */ });
+  }
+  function recheckAppeals() {
+    for (const [port, mine] of shown) for (const [key, entry] of mine) if (!entry.link) lookUp(port, key, entry);
+  }
   const digest = chunks => new Sha256().update(new TextEncoder().encode(JSON.stringify(chunks))).hex();
   const ports = new Set();
   const queue = [];
@@ -108,8 +136,9 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   const send = (port, m) => { try { port.postMessage(m); } catch { /* tab gone */ } };
   const recipients = (job) => job.readers ?? [job];
   const tell = (job, m) => {
-    for (const { port, key } of recipients(job)) send(port, { ...m, key });
-    for (const port of job.followers ?? []) if (port !== job.port) send(port, { ...m, key: job.key });
+    const scored = m.type === "result";
+    for (const { port, key, meta } of recipients(job)) { send(port, { ...m, key }); if (scored) noteShown(port, key, meta); }
+    for (const port of job.followers ?? []) if (port !== job.port) { send(port, { ...m, key: job.key }); if (scored) noteShown(port, job.key, job.meta); }
   };
   const partialMessage = (job) => ({ type: "result", partial: true, result: summarise([job.results[0]]) });
   const ms = (x) => Math.max(0, Math.round(x));
@@ -284,10 +313,12 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
             if (!remember || !ports.has(half.port)) half.port = port;
             else if (half.port !== port) (half.followers ??= new Set()).add(port);
             send(port, { ...partialMessage(half), key });
+            noteShown(port, key, null);
           }
           else {
             if (e?.result && !quiet) onUsage?.(0);
             send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
+            if (e?.result) noteShown(port, key, null);
           }
         }
         return;
@@ -300,11 +331,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       if ((m?.type !== "score" && m?.type !== "detail") || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
       const detail = m.type === "detail"; // the reader asked for this card's sentences: answered ahead of the queue
       if (!isEnabled()) { send(port, { type: "hold", key: m.key }); return; } // never leave a request unanswered
-      // Reviewed content is not scored; a reviewed author's newer content is scored with a note.
+      // Every post is scored, whatever any list says about it.
       const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
-      const hit = allowlist?.()?.match(allowQuery(m.key, meta));
-      if (hit) send(port, { type: "allow", key: m.key, mode: hit.mode, text: describeMatch(hit), link: allowLink?.(hit.entry.id) ?? "" });
-      if (hit?.mode === "verified") return;
       const paragraphs = m.paragraphs.map(String);
       const text = paragraphs.join("\n"), chars = countTextChars(text);
       if (chars < MIN_TEXT_CHARS) {
@@ -317,13 +345,14 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       const num = (x) => (Number.isFinite(x) && x >= 0 && x < 36e5 ? Math.round(x) : null);
       const pageTiming = m.timing && typeof m.timing === "object"
         ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
-      const reader = { port, key: m.key, queuedAt: performance.now(), timing: pageTiming, load, quiet };
+      const reader = { port, key: m.key, queuedAt: performance.now(), timing: pageTiming, load, quiet, meta };
       const share = (scoreIdentity || zhihu) && !detail;
       const cacheKey = zhihu ? `${quiet}|${m.key}|${digest(chunks)}` : share ? `${quiet}|${scoreIdentity(chunks, meta, textType)}` : `${m.key}|${used}`;
       if (cache.has(cacheKey)) {
         const hit = cache.get(cacheKey);
         if (!quiet && !detail) onUsage?.(0);
         send(port, detail ? { type: "detail", key: m.key, ...hit } : { type: "result", key: m.key, cached: true, result: hit.result });
+        if (!detail) noteShown(port, m.key, meta);
         if (share) timing(reader, { chars: used, chunks: chunks.length, inferMs: 0, loadMs: 0, waitMs: 0, reuse: "cache" });
         return;
       }
@@ -343,6 +372,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
           (same.followers ??= new Set()).add(port);
         } else same.port = port;
         send(port, { ...(part ? partialMessage(same) : { type: "running" }), key: m.key });
+        if (part) noteShown(port, m.key, meta);
         return;
       }
       const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text, meta) : staged);
@@ -358,7 +388,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       next();
     });
     port.onDisconnect.addListener(() => {
-      ports.delete(port); facts.delete(port); gate?.disconnect(port); onStats?.(port.sender?.tab?.id, null);
+      ports.delete(port); facts.delete(port); shown.delete(port); gate?.disconnect(port); onStats?.(port.sender?.tab?.id, null);
       withdraw(port);
     });
   }
@@ -370,5 +400,5 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: `${name}-panel-ready` }).catch(() => {});
   }).catch(() => {});
 
-  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, get pending() { return queue.length + rest.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
+  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, recheckAppeals, get pending() { return queue.length + rest.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
 }

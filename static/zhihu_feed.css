@@ -28,7 +28,7 @@
   font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; user-select: none; position: relative;
 }
 .zhai-badge:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 2px; }
-.zhai-badge[data-state="verified"], .zhai-badge[data-state="skip"] { cursor: default; }
+.zhai-badge[data-state="skip"] { cursor: default; }
 html[data-theme="dark"] .zhai-badge { --zhai-fg: #9aa0a8; --zhai-track: #3a3d42; --zhai-bd: #3a3d42; --zhai-bg: #1f2125; --zhai-weak: #d79a2b; --zhai-strong: #e5584c; }
 .zhai-bar { position: relative; width: 44px; height: 6px; border-radius: 3px; background: var(--zhai-track); overflow: hidden; }
 .zhai-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; transition: width .3s; }
@@ -52,14 +52,10 @@ html[data-theme="dark"] .zhai-badge[data-level="clear"] { --zhai-fg: #7fcf93; }
 .zhai-badge[data-state="incomplete"] .zhai-bar { display: none; }
 .zhai-badge[data-state="incomplete"], .zhai-badge[data-state="running"][data-processing="false"] { border-style: dashed; }
 @media (prefers-reduced-motion: reduce) { .zhai-bar i { transition: none; } }
-/* On the reviewed allowlist: not scored, a check mark instead of the bar. */
-.zhai-badge[data-state="verified"] { --zhai-fg: #2f6f3e; --zhai-bd: #a9d3b4; --zhai-bg: #ecf7ef; }
-html[data-theme="dark"] .zhai-badge[data-state="verified"] { --zhai-fg: #7fcf93; --zhai-bd: #2f5a3a; --zhai-bg: #19291e; }
-.zhai-badge[data-state="verified"] .zhai-bar { display: none; }
-.zhai-badge[data-state="verified"] .zhai-num::before, .zhai-badge[data-allow="noted"] .zhai-num::after { content: "✓"; font-weight: 700; color: #2f6f3e; }
-.zhai-badge[data-state="verified"] .zhai-num::before { margin-right: 3px; color: inherit; }
-.zhai-badge[data-allow="noted"] .zhai-num::after { margin-left: 3px; }
-html[data-theme="dark"] .zhai-badge[data-allow="noted"] .zhai-num::after { color: #7fcf93; }
+/* 「有人申诉」 beside the score: one neutral colour whatever the score, so it says nothing about it. */
+.zhai-appeal { padding-inline-start: 6px; border-inline-start: 1px solid var(--zhai-bd); color: #5b6270; text-decoration: underline; cursor: pointer; }
+.zhai-appeal:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 1px; }
+html[data-theme="dark"] .zhai-appeal { color: #9aa0a8; }
 /* Only the collapsed excerpt could be read: dashed outline. */
 .zhai-badge[data-state="done"][data-scope="excerpt"] { border-style: dashed; }
 /* Sentence highlights of one card are on: the badge reads as pressed. */

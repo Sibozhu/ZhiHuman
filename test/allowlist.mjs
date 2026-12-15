@@ -1,11 +1,12 @@
-// The reviewed allowlist: URL keys, entry validation, the index, matching, the side-panel feed, and the website.
+// The old reviewed allowlist's files, as the website still builds them (allowlist.json for installed copies of older
+// versions), and the website. The extension matches nothing against it since 0.23.0 (test/appeals-feed.mjs).
 // Runs in plain Node without npm dependencies, so the pull-request check can run it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { contentKey, createMatcher, describeMatch, normalizeUrl } from "../src/allowlist.js";
+import { contentKey, normalizeUrl } from "../src/allowlist.js";
 import { ENUMS, buildIndex, checkWellKnown, loadEntries, validateAll, validateEntry } from "../scripts/allowlist.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -95,39 +96,6 @@ await test("the index keeps live entries only and dates the latest change", () =
 });
 
 const index = buildIndex(examples);
-const m = createMatcher(index);
-
-await test("content entries match by key or by any URL form, and are verified", () => {
-  assert.equal(m.size, 3);
-  assert.equal(m.match({ key: "zhihu-answer:123456789" }).mode, "verified");
-  assert.equal(m.match({ url: "https://www.zhihu.com/question/9/answer/123456789?utm_source=wechat" }).entry.id, "zhihu-answer-123456789");
-  assert.equal(m.match({ key: "zhihu-answer:1" }), null);
-  assert.equal(m.match({}), null);
-  assert.equal(createMatcher(null).match({ key: "zhihu-answer:123456789" }), null);
-});
-
-await test("author and site entries cover content up to their cut-off date", () => {
-  assert.equal(m.match({ author: "example-writer", published: "2019-05-01T08:00:00+08:00" }).mode, "verified");
-  assert.equal(m.match({ author: "example-writer", published: 1557000000 }).mode, "verified");
-  assert.equal(m.match({ author: "example-writer", published: "2026-11-30" }).mode, "verified");
-  assert.equal(m.match({ author: "example-writer", published: "2026-12-01" }).mode, "noted");
-  assert.equal(m.match({ author: "example-writer" }).mode, "noted");
-  assert.equal(m.match({ author: "someone-else", published: "2019-01-01" }), null);
-  assert.equal(m.match({ url: "https://blog.example.com/posts/1", published: "2020-01-01" }).mode, "verified");
-  assert.equal(m.match({ url: "https://blog.example.com/posts/1" }).mode, "noted");
-  assert.equal(m.match({ url: "https://example.com/posts/1", published: "2020-01-01" }), null);
-  // A section prefix does not match a sibling path that merely starts with the same letters.
-  const section = createMatcher(buildIndex([{ file: "x", entry: { ...site, target: "https://example.org/posts" } }]));
-  assert.equal(section.match({ url: "https://example.org/posts/a", published: "2020-01-01" }).mode, "verified");
-  assert.equal(section.match({ url: "https://example.org/postscript", published: "2020-01-01" }), null);
-});
-
-await test("a match is explained in one line that names the record", () => {
-  assert.match(describeMatch(m.match({ key: "zhihu-answer:123456789" })), /已人工核验为人写.*zhihu-answer-123456789/);
-  assert.match(describeMatch(m.match({ author: "example-writer", published: "2020-01-01" })), /发布于 2020-01-01/);
-  assert.match(describeMatch(m.match({ author: "example-writer" })), /发布日期未知,所以仍照常检测/);
-});
-
 await test("site ownership is read from the site's .well-known file", async () => {
   const reply = (status, body) => async (url) => { assert.equal(url, "https://blog.example.com/.well-known/aitext-detector.txt"); return { ok: status === 200, status, text: async () => body }; };
   assert.equal(await checkWellKnown(site, reply(200, "# ZhiHuman\ngithub: OctoCat\n")), null);
@@ -146,32 +114,6 @@ await test("the checker's command line reports problems and a wrong submitter", 
   assert.match(r.stdout, /需要维护者人工确认/);
   r = run("check", "--pr-author", "octocat", "--added", "allowlist/examples/zhihu-answer-123456789.json");
   assert.equal(r.status, 0, r.stdout);
-});
-
-await test("the side panel skips reviewed Zhihu cards and notes reviewed authors", async () => {
-  let onConnect = null;
-  globalThis.chrome = { runtime: { onConnect: { addListener: (fn) => { onConnect = fn; } } } };
-  const { initFeed } = await import("../src/feed.js");
-  const posted = [], sent = [];
-  const feed = initFeed({
-    ensureWorker: async () => {}, postToWorker: (msg) => posted.push(msg), chunkStats: () => ({}), thresholds: () => ({ ai: 0.5 }),
-    isEnabled: () => true, bilingual: true, allowlist: () => m, allowLink: (id) => `https://site/allowlist/#${id}`,
-  });
-  let listener = null;
-  onConnect({ name: "zhihu-feed", sender: {}, postMessage: (msg) => sent.push(msg), onMessage: { addListener: (fn) => { listener = fn; } }, onDisconnect: { addListener() {} } });
-  const text = ["这是一段用来测试的中文回答。".repeat(30)];
-  listener({ type: "score", key: "answer:123456789", paragraphs: text, meta: { author: null, published: null } });
-  assert.deepEqual(sent.at(-1), { type: "allow", key: "answer:123456789", mode: "verified", text: describeMatch(m.match({ key: "zhihu-answer:123456789" })), link: "https://site/allowlist/#zhihu-answer-123456789" });
-  assert.equal(feed.pending, 0, "verified content is not queued");
-  listener({ type: "score", key: "answer:555", paragraphs: text, meta: { author: "example-writer", published: "2026-12-05T00:00:00Z" } });
-  assert.equal(sent.at(-1).type, "allow");
-  assert.equal(sent.at(-1).mode, "noted");
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(feed.pending, 1, "a noted card is still scored");
-  assert.equal(posted.at(-1)?.type, "score");
-  listener({ type: "score", key: "answer:777", paragraphs: text, meta: "not an object" });
-  assert.ok(!sent.some((s) => s.key === "answer:777" && s.type === "allow"));
-  delete globalThis.chrome;
 });
 
 // The website as zhihuman.web.app is built (see the private hosting runbook), and the old GitHub Pages copy, which

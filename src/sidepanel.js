@@ -9,8 +9,8 @@ import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
 import { BATCH_GAP_MS, batches, began, engineName, exportText, secs, steps, summarise, valid, verdict, whole } from "./speed.js";
 import { modelStatus, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
-import { describeMatch } from "./allowlist.js";
-import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
+import { createAppealsStore } from "./appeals_store.js";
+import { appealOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
@@ -51,12 +51,12 @@ const els = { engine: $("engine"), status: $("status"), progress: $("progress"),
   text: $("text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"), feedBg: $("opt-feed-bg"),
   gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), summary: $("summary"),
   sumTitle: $("sum-title"), sumLine: $("sum-line"), sumMeta: $("sum-meta"), sumDoc: $("sum-doc"), sumScope: $("sum-scope"), sumHl: $("sum-hl"), list: $("chunks"),
-  sumReport: $("sum-report"), allowBox: $("allow-box"), allowText: $("allow-text"), allowLink: $("allow-link"), anyway: $("btn-anyway") };
+  appealSeen: $("appeal-seen"), appealGo: $("appeal-go"), appealForm: $("appeal-form") };
 
 const params = new URLSearchParams(location.search);
 let STRONG = 0.9; // sentence mean at or above this is shown as a strong signal; set by the model's config
 const MODEL = __MODEL__; // filled in at build time from the packaged model's config
-const SITE = __SITE__, REPO = __REPO__; // the project website (zhihuman.web.app) and repository
+const SITE = __SITE__; // the project website (zhihuman.web.app)
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
 const SCORES_EN = BILINGUAL && ENGLISH; // the model reads English, and scoring it is switched on
 const REMOTE = MODEL.remote === true; // weights are downloaded on first use instead of being packaged
@@ -72,11 +72,11 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
   set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
-    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。豆瓣会逐条读取同一站点的公开长评、笔记、日记和小组主帖，请求不带登录凭证。上述检测均在本机进行。");
+    + "扩展每天最多从项目网站下载一次被申诉帖子的公开名单(只有帖子编号的截短哈希),在本机和你看到的帖子比对,请求里不包含你正在看的网页。只有你点了「有人申诉」或「认为误报」,才会打开申诉公示的网页;「认为误报」带去的帖子链接、摘录和分数放在网址 # 后面,不会发给任何服务器,你在网页上确认后才发送,这个网址(含摘录)会留在浏览器的历史记录里。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。豆瓣会逐条读取同一站点的公开长评、笔记、日记和小组主帖，请求不带登录凭证。上述检测均在本机进行。");
   const foot = document.getElementById("foot-allow");
   if (foot) {
-    const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
-    foot.append("有证据表明是人写的内容会收进", a, ",扩展遇到它们显示「已核验」,不运行检测。名单匹配在本机完成。");
+    const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "申诉公示";
+    foot.append("觉得人乎把一篇帖子误判成了 AI,可以放到", a, "请读者凭感觉投票。人乎不对申诉做评价;有人申诉的帖子照常检测,分数旁边多一个「有人申诉」的链接。");
   }
   if (BILINGUAL && !ENGLISH) { const el = document.getElementById("foot-train"); if (el) el.textContent += "英文检测暂时关闭:它在英文上误报偏高,主要不是中文的文字目前不检测。"; }
   set("foot-src", BILINGUAL ? "" : "\"模型猜测的来源\"只在 11 个已知模型里选,不包含豆包、元宝、文心等,仅供参考。");
@@ -356,27 +356,37 @@ function renderSummary(final) {
   notes.push(...(job.notes ?? []));
   notes.push("有 AI 信号不等于确定是 AI 写的。");
   els.sumScope.textContent = notes.join("");
-  if (els.sumReport) {
-    els.sumReport.hidden = !(final && job.url && /^https?:/.test(job.url));
-    if (!els.sumReport.hidden) els.sumReport.href = appealUrl(job.url, job.title);
-  }
+  renderAppeal(final && !partial, truncated > 0);
 }
 
-// A prefilled public GitHub issue asking for this page to be reviewed. Opened only when the reader clicks.
-function appealUrl(url, title) {
-  const q = new URLSearchParams({ template: "allowlist.yml", title: `核验申请:${(title || url).slice(0, 80)}`, target: url, page_title: title || "" });
-  return `https://github.com/${REPO}/issues/new?${q}`;
+// ---- 申诉公示 ----
+// Below the result of a post of the vocabulary (知乎 answer or article, B 站 video, 豆瓣 review): 「有人申诉」 when
+// the post is on the appeals list (looked up on this device), and 「认为误报？去申诉」 when the list's switch is on.
+// The one-click appeal is put together here, from the start of the text that was scored (src/appeal_offer.js),
+// and opened by the background; nothing is sent until the reader confirms on the website.
+const appeals = createAppealsStore({ site: SITE });
+let appealRun = 0;
+const openInTab = (message) => ext.runtime.sendMessage(message).catch(() => false);
+function hideAppeal() {
+  appealRun++;
+  for (const el of [els.appealSeen, els.appealGo, els.appealForm]) if (el) el.hidden = true;
 }
-
-function showAllow(hit, { tabId, anyway = false }) {
-  if (!els.allowBox) return;
-  els.allowBox.hidden = false;
-  els.allowBox.dataset.mode = hit.mode;
-  els.allowText.textContent = describeMatch(hit);
-  els.allowLink.href = allowLink(hit.entry.id);
-  els.anyway.hidden = !anyway;
-  els.anyway.onclick = () => analysePage(tabId, { force: true });
+async function renderAppeal(complete, cut) {
+  hideAppeal();
+  const mine = appealRun, j = job;
+  if (!complete || !j?.url || !j.summary || !els.appealGo) return;
+  const offer = appealOffer({ url: j.url, body: j.body, s: j.summary.pct, sc: cut || j.head ? "head" : "full", m: MODEL.name, x: __VERSION__ });
+  if (!offer) return;
+  const review = await appeals.lookup(offer.post);
+  if (mine !== appealRun || job !== j) return;
+  if (review) { els.appealSeen.hidden = false; els.appealSeen.onclick = (e) => { e.preventDefault(); openInTab({ type: "open-appeal", link: review }); }; }
+  if (!appeals.submit) return;
+  if (offer.button) { els.appealGo.hidden = false; els.appealGo.onclick = () => openInTab({ type: "open-submit", url: offer.button }); }
+  else if (offer.form) { els.appealForm.hidden = false; els.appealForm.querySelector("a").onclick = (e) => { e.preventDefault(); openInTab({ type: "open-submit", url: offer.form }); }; }
 }
+// The list arrived or changed while a result is shown: look again.
+appeals.onChange(() => { if (job?.summary && document.body.dataset.state === "done") renderSummary(true); });
+appeals.load();
 
 function setBadge(tabId, text, color) {
   if (tabId == null || !ext.action) return;
@@ -457,8 +467,8 @@ function chunkSections(sections, target) {
   return { chunks, groups, skipped };
 }
 
-async function analyse({ paragraphs, sections = null, title, source, sourceLabel = SOURCE_LABEL[source] ?? source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [], video = null }, run) {
-  if (hit) showAllow(hit, { tabId }); // a reviewed author or site, but this page is newer or undated: say so, then score it
+// `head`: only the beginning of the post is scored (long subtitles), as a one-click appeal then says.
+async function analyse({ paragraphs, sections = null, title, source, sourceLabel = SOURCE_LABEL[source] ?? source, tabId, key, auto, url = null, head = false, locatable = tabId != null, notes = [], video = null }, run) {
   const chars = countTextChars(paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
     setBadge(tabId, "");
@@ -491,6 +501,7 @@ async function analyse({ paragraphs, sections = null, title, source, sourceLabel
   }
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
   job = { auto: !!auto, id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
+    body: grouped ? null : paragraphs.join("\n"), head,
     sourceLabel, locatable, tabId, key: source === "selection" ? null : key, lowHan: !SCORES_EN && (BILINGUAL ? hanShare(joined) : han / letters) < 0.5, otherLatin, notes,
     groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0, video };
   document.body.dataset.state = "running";
@@ -517,7 +528,7 @@ function beginRun() {
   scoring = false;
   setBusy(true); els.list.replaceChildren(); els.summary.hidden = true; job = null;
   renderHlNote();
-  if (els.allowBox) els.allowBox.hidden = true;
+  hideAppeal();
   document.body.dataset.state = "running";
   return ++runSeq;
 }
@@ -531,7 +542,7 @@ function pageErrorText(msg) {
   return `读取页面失败:${msg}`;
 }
 
-async function analysePage(tabId, { auto = false, force = false } = {}) {
+async function analysePage(tabId, { auto = false } = {}) {
   const run = beginRun();
   setStatus("读取页面正文…");
   try {
@@ -550,10 +561,10 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       await ext.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
     } catch (e) {
       // Firefox shows PDFs in a viewer no extension can script: read the file from here instead.
-      if (looksLikePdf(tab.url)) { await analysePdf({ tabId, url: tab.url, title: tab.title, key, auto, force, inPage: false }, run); return; }
+      if (looksLikePdf(tab.url)) { await analysePdf({ tabId, url: tab.url, title: tab.title, key, auto, inPage: false }, run); return; }
       // Another extension's PDF viewer page, which names the file in its address.
       const wrapped = viewerPdfUrl(tab.url);
-      if (wrapped) { await analysePdf({ tabId, url: directPdfUrl(wrapped), title: tab.title, key, auto, force, inPage: false }, run); return; }
+      if (wrapped) { await analysePdf({ tabId, url: directPdfUrl(wrapped), title: tab.title, key, auto, inPage: false }, run); return; }
       throw e;
     }
     await inPage(tabId, "resetHighlights", [highlightsOn()]);
@@ -564,7 +575,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       finish(result.doubanStatus === "feed" ? doubanFeedNotice() : DOUBAN_STATUS[result.doubanStatus]);
       return;
     }
-    if (result?.pdf) { await analysePdf({ tabId, url: result.url ?? tab.url, title: result.title || tab.title, key, auto, force, inPage: true }, run); return; }
+    if (result?.pdf) { await analysePdf({ tabId, url: result.url ?? tab.url, title: result.title || tab.title, key, auto, inPage: true }, run); return; }
     if (result?.list !== undefined) {
       const s = feedStats.get(tabId);
       const scope = result.listKind === "question"
@@ -575,17 +586,9 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       return;
     }
     // A video page is read from its subtitles, not its text; a selection on it is still scored as selected.
-    if (result?.source !== "selection" && bilibiliVideo(tab.url)) { await analyseVideo({ tabId, tab, key, auto, force }, run); return; }
+    if (result?.source !== "selection" && bilibiliVideo(tab.url)) { await analyseVideo({ tabId, tab, key, auto }, run); return; }
     // A selection is scored as asked: on a page with several answers the URL may name a different one.
     const douban = result?.source === "douban";
-    const url = douban ? result.url : result?.url ?? tab.url;
-    const hit = force || result?.source === "selection" || (douban && !url) ? null : allow.match({ url, author: result?.author, published: result?.published });
-    if (hit?.mode === "verified") {
-      showAllow(hit, { tabId, anyway: true });
-      setBadge(tabId, "✓", "#2f6f3e");
-      finish("这篇内容在核验名单里,没有运行检测。");
-      return;
-    }
     // Too little text of its own, but the page shows a PDF in a frame (a paper's preview page): read the PDF.
     if (!douban && result?.source !== "selection" && countTextChars((result?.paragraphs ?? []).join("\n")) < MIN_TEXT_CHARS) {
       // The tab itself may be a PDF that another viewer (Adobe Acrobat's extension) has taken over: the document
@@ -593,11 +596,11 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       let own = false;
       try { own = await inPage(tabId, "pdfProbe"); } catch { /* not reachable: carry on as a page */ }
       if (run !== runSeq) return;
-      if (own) { await analysePdf({ tabId, url: result?.url ?? tab.url, title: tab.title, key, auto, force, inPage: true }, run); return; }
+      if (own) { await analysePdf({ tabId, url: result?.url ?? tab.url, title: tab.title, key, auto, inPage: true }, run); return; }
       const framed = await findPdfFrame(tabId, result?.embeddedPdf);
       if (run !== runSeq) return;
       if (framed) {
-        await analysePdf({ tabId, url: framed.url, title: result?.title || tab.title, key, auto, force, inPage: framed.frameId != null, frameId: framed.frameId, embedded: true }, run);
+        await analysePdf({ tabId, url: framed.url, title: result?.title || tab.title, key, auto, inPage: framed.frameId != null, frameId: framed.frameId, embedded: true }, run);
         return;
       }
     }
@@ -607,7 +610,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     const notes = douban ? ["检测范围仅限本篇已显示的正文，已略去可识别的引文和回复。"] : result.references ? ["参考文献没有检测。"] : [];
     if (result.embeddedPdf && result.source !== "selection") notes.push("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。");
     if (isArxivAbstract(result.url ?? tab.url)) notes.push("这是 arXiv 的摘要页,只检测了摘要。打开 PDF 或 HTML 全文可以检测整篇论文。");
-    await analyse({ ...result, tabId, key, auto, allow: hit, notes }, run);
+    await analyse({ ...result, tabId, key, auto, notes }, run);
   } catch (e) {
     if (run === runSeq) finish(e?.shown || e?.code === "password" || e?.code === "invalid" ? e.message : pageErrorText(String(e?.message ?? e)), !auto);
   }
@@ -624,7 +627,7 @@ async function inVideoPage(tabId, func, args = []) {
   return result;
 }
 
-async function analyseVideo({ tabId, tab, key, auto, force }, run) {
+async function analyseVideo({ tabId, tab, key, auto }, run) {
   setStatus("读取视频字幕…");
   await ext.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["bilibili_main.js"] });
   const r = await inVideoPage(tabId, () => globalThis.__zhBili?.read());
@@ -633,12 +636,10 @@ async function analyseVideo({ tabId, tab, key, auto, force }, run) {
   const problem = subtitleProblem(r);
   if (problem) { setBadge(tabId, ""); finish(problem, !["none", "translated"].includes(r.status) && !auto); return; }
   const url = `https://www.bilibili.com/video/${r.bvid}/` + (r.part ? `?p=${r.part.p}` : "");
-  const hit = force ? null : allow.match({ url });
-  if (hit?.mode === "verified") { showAllow(hit, { tabId, anyway: true }); setBadge(tabId, "✓", "#2f6f3e"); finish("这个视频在核验名单里,没有运行检测。"); return; }
   let paragraphs = paragraphsFromCues(r.cues);
   const total = paragraphs.reduce((a, p) => a + p.text.length, 0);
-  const notes = [];
-  if (total > VIDEO_MAX_CHARS) {
+  const notes = [], head = total > VIDEO_MAX_CHARS;
+  if (head) {
     let n = 0, i = 0;
     while (i < paragraphs.length && n + paragraphs[i].text.length <= VIDEO_MAX_CHARS) n += paragraphs[i++].text.length;
     paragraphs = paragraphs.slice(0, Math.max(1, i));
@@ -655,7 +656,7 @@ async function analyseVideo({ tabId, tab, key, auto, force }, run) {
   if (!punctuated) notes.push("字幕没有标点,结果按段给出。");
   notes.push("只检测字幕文字:照着 AI 写的稿子念的视频更可能有 AI 信号,即兴说话一般不会。");
   const title = r.title + (r.part ? ` · P${r.part.p} ${r.part.title}` : "");
-  await analyse({ paragraphs: paragraphs.map((p) => p.text), title, source: "subtitles", tabId, key, auto, url, allow: hit, locatable: true, notes, video: { paragraphs, unit: punctuated ? "句" : "段", want: { bvid: r.bvid, aid: r.aid, p: r.part?.p ?? 1 } } }, run);
+  await analyse({ paragraphs: paragraphs.map((p) => p.text), title, source: "subtitles", tabId, key, auto, url, head, locatable: true, notes, video: { paragraphs, unit: punctuated ? "句" : "段", want: { bvid: r.bvid, aid: r.aid, p: r.part?.p ?? 1 } } }, run);
 }
 
 // Take the video to the start of a scored passage: a flagged sentence, or the chunk when none is given.
@@ -723,7 +724,7 @@ let pdfModule = null;
 const loadPdfReader = () => (pdfModule ??= import(new URL("./pdfread.js", import.meta.url).href).catch((e) => { pdfModule = null; throw e; }));
 
 // Reads the PDF's text, then scores it like a page. Highlighting is not possible inside a PDF viewer.
-async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, force = false, notes: lead = [] }, run) {
+async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, notes: lead = [] }, run) {
   setStatus("读取 PDF…");
   const [bytes, { readPdf }] = await Promise.all([getBytes(), loadPdfReader()]);
   if (run !== runSeq) return;
@@ -732,29 +733,23 @@ async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = 
   const doc = await readPdf(bytes, { maxPages: PDF_MAX_PAGES, isCancelled: () => run !== runSeq, onPage: (i, n) => { if (run === runSeq) setStatus(`读取 PDF 第 ${i}/${n} 页…`); } });
   if (run !== runSeq) return;
   if (!doc.paragraphs.length) throw Object.assign(new Error("这个 PDF 里没有可以读取的文字,可能是扫描件或图片。"), { shown: true });
-  const hit = force || !url ? null : allow.match({ url });
-  if (hit?.mode === "verified") {
-    showAllow(hit, { tabId, anyway: true }); setBadge(tabId, "✓", "#2f6f3e");
-    finish("这篇内容在核验名单里,没有运行检测。");
-    return;
-  }
   const notes = [...lead];
   if (doc.pagesRead < doc.pages) notes.push(`PDF 共 ${doc.pages} 页,只读取了前 ${doc.pagesRead} 页。`);
   if (doc.references) notes.push("参考文献没有检测。");
   notes.push("PDF 的正文是按版面还原的,页眉页脚、公式、表格和图里的文字已略过,个别段落可能断开或拼接。");
-  await analyse({ paragraphs: doc.paragraphs, title: doc.title || title, source, tabId, key, auto, url, allow: hit, locatable: false, notes }, run);
+  await analyse({ paragraphs: doc.paragraphs, title: doc.title || title, source, tabId, key, auto, url, locatable: false, notes }, run);
 }
 
 // embedded: the PDF is shown inside a web page, in the frame frameId, or in a frame the extension cannot
 // script (from another site) when frameId is null.
-async function analysePdf({ tabId, url, title, key, auto, force, inPage: viaPage, frameId = null, embedded = false }, run) {
+async function analysePdf({ tabId, url, title, key, auto, inPage: viaPage, frameId = null, embedded = false }, run) {
   const getBytes = () => pdfBytes(tabId, url, viaPage, frameId).catch((e) => {
     if (embedded && frameId == null && !e.tooLarge) {
       throw Object.assign(new Error("这个网页嵌入的 PDF 来自其他网站,扩展没有读取它的权限。可以在新标签页单独打开这个 PDF,再点「检测当前页面」。"), { shown: true });
     }
     throw e;
   });
-  await readAndAnalysePdf(getBytes, { title, source: embedded ? "pdf-embed" : "pdf", tabId, key, url, auto, force, notes: embedded ? ["检测的是网页里嵌入的 PDF。"] : [] }, run);
+  await readAndAnalysePdf(getBytes, { title, source: embedded ? "pdf-embed" : "pdf", tabId, key, url, auto, notes: embedded ? ["检测的是网页里嵌入的 PDF。"] : [] }, run);
 }
 
 // The frame inside a page that shows a PDF: the one at `hint` (the page's largest PDF element) when several
@@ -1015,10 +1010,6 @@ if (REMOTE) {
   }).catch(() => showModel(MODEL_PROMPT));
 }
 
-// ---- reviewed allowlist ----
-let allow = getAllow();
-loadAllowlist().then((m) => { allow = m; });
-
 // The optional column origin belongs to the Zhihu switch. A declined
 // permission never disables the already-authorized www.zhihu.com feed.
 const column = $("column-access");
@@ -1069,14 +1060,14 @@ if (els.feed) els.feed.checked = feedOn;
 const feedStats = new Map();
 function renderFeedStats() {
   const el = document.getElementById("feed-stats"); if (!el) return;
-  const tot = { cards: 0, read: 0, full: 0, excerpt: 0, done: 0, verified: 0, skip: 0, wait: 0, error: 0 }, via = {};
+  const tot = { cards: 0, read: 0, full: 0, excerpt: 0, done: 0, skip: 0, wait: 0, error: 0 }, via = {};
   for (const s of feedStats.values()) { for (const k of Object.keys(tot)) tot[k] += s[k] ?? 0; for (const [k, v] of Object.entries(s.via ?? {})) via[k] = (via[k] ?? 0) + v; }
   el.hidden = !feedStats.size;
   const src = [["html", "组件"], ["item", "组件"], ["answer", "组件"], ["article", "组件"], ["data", "组件"], ["store", "数据仓库"], ["dom", "页面文字"]]
     .reduce((m, [k, name]) => { if (via[k]) m.set(name, (m.get(name) ?? 0) + via[k]); return m; }, new Map());
-  el.title = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done}${tot.verified ? `,已核验 ${tot.verified}` : ""},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
+  el.title = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
     + (src.size ? ` · 文字来源:${[...src].map(([k, v]) => `${k} ${v}`).join("、")}` : "");
-  el.textContent = `本页已检测 ${tot.done + tot.verified} 条` + (tot.wait ? `,排队 ${tot.wait} 条` : "") + (tot.error ? `,出错 ${tot.error} 条` : "");
+  el.textContent = `本页已检测 ${tot.done} 条` + (tot.wait ? `,排队 ${tot.wait} 条` : "") + (tot.error ? `,出错 ${tot.error} 条` : "");
 }
 // The badges are scored in the background page; this panel only holds the switches and shows the counts.
 let feedBg = true; try { feedBg = localStorage.getItem("feed-bg") !== "0"; } catch { /* storage unavailable */ }
@@ -1312,4 +1303,4 @@ ext.runtime?.onMessage?.addListener((m, _sender, respond) => {
 
 // Test hook: lets an automated test read results without scraping the DOM.
 // pdfBytesFrom(url) takes the route a PDF tab that cannot be scripted takes (Firefox's viewer) and gives the size read.
-window.__zhAiDetect = { pdfBytesFrom: async (url) => (await pdfBytes(null, url, false)).length, get lastInput() { return lastInput; }, get allowlist() { return allow; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };
+window.__zhAiDetect = { pdfBytesFrom: async (url) => (await pdfBytes(null, url, false)).length, get lastInput() { return lastInput; }, get appeals() { return appeals; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };

@@ -65,14 +65,6 @@
 <p id="status" role="status" aria-live="polite"></p>
 <progress id="progress" max="1" value="0" hidden></progress>
 
-<section id="allow-box" hidden>
-  <p id="allow-text"></p>
-  <div class="row">
-    <a id="allow-link" target="_blank" rel="noopener">查看核验记录</a>
-    <button id="btn-anyway" hidden>仍然检测</button>
-  </div>
-</section>
-
 <section id="summary" hidden>
   <div class="sum-top">
     <div class="sum-text">
@@ -91,11 +83,13 @@
   </div>
   <p id="sum-scope" class="muted"></p>
   <details class="more">
-    <summary>更多数字</summary>
+    <summary>详细数字</summary>
     <p id="sum-meta" class="muted"></p>
     <p id="sum-doc" class="muted"></p>
   </details>
-  <a id="sum-report" class="report" target="_blank" rel="noopener" hidden title="在浏览器里打开 GitHub 上的公开申请表,会自动填好这个网址和标题">认为是误报？申请核验</a>
+  <a id="appeal-seen" class="appeal" href="#" hidden title="有读者认为这篇被误报，点开看申诉和投票（人乎不对申诉做评价）">有人申诉</a>
+  <button id="appeal-go" class="appeal" type="button" hidden title="在新标签页打开申诉公示的提交页，预先填好帖子链接、正文开头的一段摘录和这里的分数；你在网页上确认后才会发送">认为误报？去申诉</button>
+  <p id="appeal-form" class="appeal muted" hidden><a href="#">这篇的文字无法自动生成摘录，可以到网站表单提交</a></p>
 </section>
 
 <ol id="chunks"></ol>
