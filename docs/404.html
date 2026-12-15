@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>人乎的网站已经搬到 zhihuman.web.app</title>
 <meta name="robots" content="noindex">
-<script>location.replace("https://zhihuman.web.app/" + location.search + location.hash)</script>
+<script>var p=location.pathname.slice("/ZhiHuman/".length);location.replace("https://zhihuman.web.app/" + (/^review\/[a-z]+\/[a-z]+\/[A-Za-z0-9]+\/?$/.test(p) ? p : "") + location.search + location.hash)</script>
 <meta http-equiv="refresh" content="0; url=https://zhihuman.web.app/">
 </head>
 <body>

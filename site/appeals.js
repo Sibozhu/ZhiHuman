@@ -1,0 +1,634 @@
+// The appeals pages (申诉公示): the board (/allowlist/), one appeal (/review/<p>/<t>/<id>) and the form
+// (/review/new/), told apart by data-page on #appeals. scripts/site.mjs builds assets/appeals.js from
+// src/appeal_rules.js (as R) and this file, in one strict function: every rule, check and sentence shown comes from R.
+//
+// Everything that comes from the endpoint or from Firestore goes into the page with textContent, never as HTML.
+// Nothing loads from Cloudflare before the reader agrees to the one-time notice, nothing is sent before a button is
+// pressed, and nothing is read on a timer.
+
+function appeals() {
+  // The website is zhihuman.web.app: Turnstile only answers for that host. Any other address of the same site
+  // (zhihuman.firebaseapp.com) goes there with its path, query and # part (a loopback address is a local build).
+  if (location.hostname !== R.HOST && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+    location.replace(R.SITE + location.pathname + location.search + location.hash);
+    return;
+  }
+  const root = document.getElementById("appeals");
+  if (!root) return;
+  const ENDPOINT = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(root.dataset.endpoint || "") ? root.dataset.endpoint : "";
+  const SITEKEY = root.dataset.sitekey || "";
+  const T = R.TEXT;
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Small things.
+
+  // An element with text children only: strings become text nodes. `props` sets attributes, a class, listeners.
+  function h(tag, props) {
+    const e = document.createElement(tag);
+    for (const k of Object.keys(props || {})) {
+      const v = props[k];
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? "" : String(v));
+    }
+    for (let i = 2; i < arguments.length; i++) {
+      const kids = [].concat(arguments[i]);
+      for (const c of kids) if (c !== null && c !== undefined && c !== false) e.append(typeof c === "string" ? document.createTextNode(c) : c);
+    }
+    return e;
+  }
+  const $ = (sel, from) => (from || root).querySelector(sel);
+  const say = (node, text) => { if (node) node.textContent = text || ""; };
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const outLink = (href, kids) => h("a", { href: href, target: "_blank", rel: "noopener noreferrer nofollow ugc" }, kids);
+  const number = (n) => (Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString("zh-CN") : "—");
+
+  // Browser storage: every access may throw (blocked site data, private windows), and the page works without it.
+  function storage(session) { try { return session ? window.sessionStorage : window.localStorage; } catch (e) { return null; } }
+  function load(key, session) { try { const s = storage(session); return s ? s.getItem(key) : null; } catch (e) { return null; } }
+  function save(key, value, session) { try { const s = storage(session); if (s) { s.setItem(key, value); return true; } } catch (e) { /* not kept */ } return false; }
+  function drop(key, session) { try { const s = storage(session); if (s) s.removeItem(key); } catch (e) { /* nothing kept */ } }
+  function loadJson(key, session) { try { const v = load(key, session); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+
+  // The browser's random number (16 bytes): one vote, one appeal and one report per browser and appeal. Only here.
+  let memoryVid = null;
+  function vid() {
+    const kept = load(R.STORAGE.vid);
+    if (kept && R.VID_RE.test(kept)) return kept;
+    if (!memoryVid) memoryVid = R.base64url(Array.from(crypto.getRandomValues(new Uint8Array(16))));
+    save(R.STORAGE.vid, memoryVid);
+    return memoryVid;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The endpoint. GET with a query, POST with a JSON body as text/plain (no preflight), never with credentials or a
+  // referrer. The answer is { ok: true, ... } or { ok: false, error }; anything else is `network`. A request that
+  // carries no Turnstile token is tried once more after `busy` (the endpoint does not queue).
+  const QUIET = { credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", redirect: "follow" };
+  async function ask(query, body) {
+    if (!ENDPOINT) return { ok: false, error: "network" };
+    const url = body ? ENDPOINT : ENDPOINT + "?" + Object.keys(query).map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(query[k])).join("&");
+    for (let attempt = 0; ; attempt++) {
+      let answer = null;
+      try {
+        const r = await fetch(url, body ? Object.assign({ method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) }, QUIET) : QUIET);
+        answer = await r.json();
+      } catch (e) { answer = null; }
+      if (!answer || typeof answer !== "object" || !(answer.ok === true || (answer.ok === false && typeof answer.error === "string"))) answer = { ok: false, error: "network" };
+      if (answer.ok || answer.error !== "busy" || attempt > 0 || (body && body.token)) return answer;
+      await sleep(2000 + Math.random() * 2000);
+    }
+  }
+  // A POST body is checked by the same function the endpoint runs first; one it would refuse is not sent.
+  async function post(body) {
+    const c = R.checkRequest(JSON.stringify(body));
+    if (!c.ok) return { ok: false, error: c.code };
+    return ask(null, body);
+  }
+  // A Firestore REST document, read directly (owner's decision 8/9): { status, json? }.
+  async function readDoc(url) {
+    try {
+      const r = await fetch(url, QUIET);
+      return r.status === 200 ? { status: 200, json: await r.json() } : { status: r.status };
+    } catch (e) { return { status: 0 }; }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The one-time notice and Turnstile.
+
+  function agreed() { return load(R.STORAGE.consent) === R.STORAGE.consentValue; }
+  // Shown in place of `spot` (the buttons that asked): resolves true once the reader agrees (and remembers it when
+  // the browser keeps it; otherwise it asks again next time), false if they do not. Nothing is loaded meanwhile.
+  function consent(spot) {
+    if (agreed()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = (yes) => {
+        if (yes) save(R.STORAGE.consent, R.STORAGE.consentValue);
+        box.remove();
+        spot.hidden = false;
+        resolve(yes);
+      };
+      const box = h("div", { class: "consent", role: "group", "aria-label": "人机验证和境外处理" },
+        h("p", null, T.consent, h("a", { href: T.privacyHref }, T.privacyLabel)),
+        h("div", { class: "actions" },
+          h("button", { type: "button", class: "btn primary", "data-agree": true, onclick: () => done(true) }, T.consentAgree),
+          h("button", { type: "button", class: "btn", "data-decline": true, onclick: () => done(false) }, T.consentDecline)));
+      spot.hidden = true;
+      spot.after(box);
+      const first = box.querySelector("button");
+      if (first) first.focus();
+    });
+  }
+
+  let turnstileReady = null;
+  function turnstile() {
+    if (!turnstileReady) {
+      turnstileReady = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        s.async = true;
+        s.onload = () => (window.turnstile ? resolve(window.turnstile) : reject(new Error("turnstile")));
+        s.onerror = () => { turnstileReady = null; reject(new Error("turnstile")); };
+        document.head.append(s);
+      });
+    }
+    return turnstileReady;
+  }
+  // One token for one request, from a widget that shows itself only when Cloudflare wants the reader to act. null
+  // when there is none (the caller says TEXT.turnstileError); there is no way around it.
+  async function token(action, holder) {
+    let api;
+    try { api = await turnstile(); } catch (e) { return null; }
+    return new Promise((resolve) => {
+      const box = h("div", { class: "ts-widget" });
+      holder.append(box);
+      let id = null, settled = false;
+      const end = (value) => {
+        if (settled) return;
+        settled = true;
+        try { if (id !== null && id !== undefined) api.remove(id); } catch (e) { /* already gone */ }
+        box.remove();
+        resolve(value);
+      };
+      try {
+        id = api.render(box, {
+          sitekey: SITEKEY, action: action, appearance: "interaction-only", "response-field": false, "refresh-expired": "never",
+          callback: (t) => end(typeof t === "string" && R.TOKEN_RE.test(t) ? t : null),
+          "error-callback": () => { end(null); return true; },
+          "expired-callback": () => end(null),
+          "timeout-callback": () => end(null),
+        });
+      } catch (e) { end(null); }
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The board: /allowlist/.
+
+  function board() {
+    const list = $("[data-list]"), status = $("[data-status]"), more = $("[data-more]"), last = $("[data-last]");
+    const buttons = Array.from(root.querySelectorAll("[data-sort]"));
+    let sort = R.LIST.sorts.indexOf(load(R.STORAGE.sort)) >= 0 ? load(R.STORAGE.sort) : R.LIST.sort, pageNo = 0, loading = false, run = 0;
+
+    ask({ op: "state" }).then((s) => {
+      if (!s.ok) return;
+      for (const k of ["claims", "votes", "today"]) say(document.querySelector('[data-stat="' + k + '"]'), number(s[k]));
+      if (s.paused === true) paused();
+    });
+
+    function paused() {
+      list.textContent = "";
+      more.hidden = true;
+      last.hidden = true;
+      say(status, T.paused);
+    }
+    function item(raw) {
+      // A list item is a claim without excerpts: the same check, with its total. Unknown fields are not taken.
+      if (!raw || typeof raw !== "object") return null;
+      const o = { n: raw.h + raw.a };
+      for (const k of ["key", "p", "t", "id", "t0", "at", "nsub", "h", "a"]) if (Object.prototype.hasOwnProperty.call(raw, k)) o[k] = raw[k];
+      const c = R.publicClaim(o);
+      if (!c) return null;
+      return h("li", null, h("a", { href: R.reviewPath(c.key) },
+        h("span", { class: "kind" }, R.postLabel(c)),
+        h("span", { class: "meta" },
+          h("span", null, R.fill(T.listCount, { n: c.nsub })),
+          h("span", null, R.fill(T.tally, { h: c.h, a: c.a })),
+          h("span", null, R.dayOf(c.at)))));
+    }
+    async function next() {
+      if (loading || pageNo >= R.LIMITS.pages) return;
+      loading = true;
+      more.disabled = true;
+      const mine = ++run, want = pageNo + 1;
+      const r = await ask({ op: "list", sort: sort, page: want });
+      if (mine !== run) return;
+      loading = false;
+      more.disabled = false;
+      if (!r.ok) {
+        if (r.error === "paused") return paused();
+        say(status, R.errorText(r.error, "list"));
+        if (r.error === "stale") {
+          status.append(" ", h("button", { type: "button", class: "linkish", onclick: () => restart() }, "回到第一页"));
+        }
+        return;
+      }
+      if (!Array.isArray(r.items)) return say(status, R.errorText("network"));
+      pageNo = want;
+      say(status, "");
+      for (const raw of r.items) { const li = item(raw); if (li) list.append(li); }
+      if (pageNo === 1 && !list.children.length) say(status, "还没有申诉。");
+      more.hidden = r.more !== true || pageNo >= R.LIMITS.pages;
+      last.hidden = pageNo < R.LIMITS.pages;
+    }
+    function restart() {
+      run++;
+      loading = false;
+      pageNo = 0;
+      list.textContent = "";
+      more.hidden = true;
+      last.hidden = true;
+      for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.sort === sort));
+      next();
+    }
+    for (const b of buttons) b.addEventListener("click", () => {
+      if (b.dataset.sort === sort) return;
+      sort = b.dataset.sort;
+      save(R.STORAGE.sort, sort);
+      restart();
+    });
+    more.addEventListener("click", next);
+
+    // Find by link: the shared parser makes the key, and the appeal page says itself whether there is an appeal.
+    const find = $("[data-find]"), input = $("#find-url"), note = $("[data-find-note]");
+    find.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const post = R.postFromUrl(input.value), key = post && R.appealKey(post);
+      if (!key) return say(note, R.ERRORS.url);
+      location.assign(R.reviewPath(key));
+    });
+    input.addEventListener("input", () => say(note, ""));
+    restart();
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // One appeal: /review/<p>/<t>/<id>.
+
+  function claimPage() {
+    if (/^\/review\/?$/.test(location.pathname)) { location.replace("/allowlist/"); return; }
+    const key = R.keyFromPath(location.pathname);
+    if (!key) return show(h("p", { class: "state" }, T.badAddress));
+    const first = mergedNotice();
+    let claim = null, lastRead = 0, reading = false, voting = false;
+
+    read(true);
+    // Fresh numbers without a timer: when the tab comes back to the front (at most every 15 s) and on the button.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && Date.now() - lastRead >= R.LIMITS.refocusMs) read(false);
+    });
+
+    function show() {
+      root.textContent = "";
+      for (const n of arguments) if (n) root.append(n);
+    }
+    // After a submit, the form sends the reader here with #merged=<n>[&stored=0]; the address is cleaned at once.
+    function mergedNotice() {
+      const m = /^#merged=(\d{1,9})(&stored=0)?$/.exec(location.hash);
+      if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+      if (!m) return null;
+      return h("p", { class: "notice", role: "status" }, R.fill(T.merged, { n: Number(m[1]) }) + (m[2] ? T.notStored : ""));
+    }
+    // Firestore first (claims/<key> is readable while it is open, and pub/board says whether the board is paused);
+    // anything but a readable open claim asks the endpoint, which also tells hidden, deleted and missing apart.
+    async function fetchClaim() {
+      const both = await Promise.all([readDoc(R.claimDocUrl(key)), readDoc(R.boardDocUrl())]);
+      const doc = both[0], boardDoc = both[1];
+      if (boardDoc.status === 200 && R.boardFromDoc(boardDoc.json).paused) return { state: "paused" };
+      if (doc.status === 200) {
+        const c = R.claimFromDoc(doc.json);
+        if (c && c.key === key) return { state: "open", claim: c };
+      }
+      const a = await ask({ op: "claim", key: key });
+      if (!a.ok) return a.error === "paused" ? { state: "paused" } : { state: "error", error: a.error };
+      if (a.state === "open") {
+        const c = R.publicClaim(a.claim);
+        return c && c.key === key ? { state: "open", claim: c } : { state: "error", error: "network" };
+      }
+      return a.state === "hidden" || a.state === "gone" || a.state === "none" ? { state: a.state } : { state: "error", error: "network" };
+    }
+    async function read(whole) {
+      if (reading) return;
+      reading = true;
+      lastRead = Date.now();
+      const r = await fetchClaim();
+      reading = false;
+      if (r.state === "open" && !whole && claim) {
+        claim = r.claim;
+        return drawVotes();
+      }
+      if (r.state === "open") {
+        claim = r.claim;
+        return drawClaim(whole ? first : null);
+      }
+      claim = null;
+      drawState(r);
+    }
+    function drawState(r, notice) {
+      if (r.state === "paused") return show(notice, h("p", { class: "state" }, T.paused));
+      if (r.state === "hidden") return show(notice, h("p", { class: "state" }, T.hidden));
+      if (r.state === "gone") return show(notice, h("p", { class: "state" }, T.gone));
+      if (r.state === "none") {
+        const link = R.postLink(R.parseKey(key));
+        return show(notice, h("p", { class: "state" }, T.none), h("p", null, h("a", { class: "btn primary", href: R.submitFormUrl(link), "data-submit": true }, T.submitButton)));
+      }
+      show(notice, h("p", { class: "state" }, R.errorText(r.error, "claim")),
+        h("p", null, h("button", { type: "button", class: "btn", onclick: () => read(true) }, "再试一次")));
+    }
+
+    // The page, top to bottom: the post, the excerpts with their labels, the vote, the disclaimer and the report.
+    let tallyNode, barH, barA, mineNode, pickButtons, voteStatus, voteSpot, tsVote;
+    function drawClaim(notice) {
+      const link = R.postLink(claim);
+      const head = h("header", { class: "appeal-head" },
+        h("p", { class: "appeal-kind" }, R.postLabel(claim)),
+        h("p", { class: "appeal-link" }, outLink(link, [T.original + " ↗"]), h("span", { class: "host" }, "（" + R.linkHost(link) + "）")),
+        h("p", { class: "appeal-meta" }, R.fill(T.firstAt, { date: R.dayOf(claim.at) }) + " · " + R.fill(T.count, { n: claim.nsub })));
+      const excerpts = h("section", { class: "excerpts", "aria-label": "摘录" });
+      drawExcerpts(excerpts);
+
+      pickButtons = ["h", "a"].map((p) => h("button", { type: "button", class: "pick", "data-pick": p, "aria-pressed": "false", onclick: () => vote(p) }, T.picks[p]));
+      voteSpot = h("div", { class: "picks" }, pickButtons);
+      tallyNode = h("span", { "data-tally": true });
+      barH = h("span", { class: "bar-h" });
+      barA = h("span", { class: "bar-a" });
+      mineNode = h("p", { class: "mine" });
+      voteStatus = h("p", { class: "field-error", role: "status" });
+      tsVote = h("div", { class: "ts" });
+      const refresh = h("button", { type: "button", class: "linkish", "data-refresh": true, onclick: () => {
+        if (Date.now() - lastRead >= R.LIMITS.refreshMs) read(false);
+      } }, T.refresh);
+      const votes = h("section", { class: "vote", "aria-label": "投票" },
+        h("h2", null, T.question), voteSpot,
+        h("p", { class: "tally" }, tallyNode, " ", refresh),
+        h("div", { class: "bar", "aria-hidden": "true" }, barH, barA),
+        mineNode, voteStatus, tsVote);
+      const foot = h("section", { class: "disclaimer" }, h("p", null, T.disclaimer), reportBox());
+      show(notice, h("article", { class: "appeal-card" }, head, excerpts, votes, foot));
+      drawVotes();
+    }
+    function drawExcerpts(box) {
+      box.textContent = "";
+      const hidden = claim.xh || [];
+      for (const part of ["ext", "web"]) {
+        const x = part === "ext" ? claim.xe : claim.xw;
+        if (hidden.indexOf(part) >= 0) {
+          box.append(h("figure", { class: "excerpt", "data-part": part }, h("figcaption", null, part === "ext" ? T.excerptExt : T.excerptWeb), h("p", { class: "excerpt-hidden" }, T.excerptHidden)));
+        } else if (x) {
+          box.append(h("figure", { class: "excerpt", "data-part": part },
+            h("figcaption", null, part === "ext" ? T.excerptExt : T.excerptWeb),
+            h("blockquote", null, x.text),
+            h("p", { class: "source" }, part === "ext" ? T.sourceExt : T.sourceWeb),
+            part === "ext" ? h("p", { class: "score" }, R.scoreLine(x)) : null,
+            h("p", { class: "date" }, R.dayOf(x.at))));
+        }
+      }
+      box.hidden = !box.children.length;
+    }
+
+    // The reader's own votes: { key: { pick, ut, rc, t } } for at most LIMITS.mine appeals, the oldest dropped.
+    function mine() {
+      const all = loadJson(R.STORAGE.mine), m = all && typeof all === "object" ? all[key] : null;
+      return m && (m.pick === "h" || m.pick === "a" || m.pick === null) && R.UT_RE.test(m.ut) && R.RC_RE.test(m.rc) ? m : null;
+    }
+    function keepMine(m) {
+      let all = loadJson(R.STORAGE.mine);
+      if (!all || typeof all !== "object" || Array.isArray(all)) all = {};
+      all[key] = { pick: m.pick, ut: m.ut, rc: m.rc, t: Date.now() };
+      const keys = Object.keys(all).sort((x, y) => (all[x].t || 0) - (all[y].t || 0));
+      while (keys.length > R.LIMITS.mine) delete all[keys.shift()];
+      save(R.STORAGE.mine, JSON.stringify(all));
+    }
+    function drawVotes() {
+      if (!tallyNode) return;
+      say(tallyNode, R.fill(T.total, { h: claim.h, a: claim.a, n: claim.n }));
+      barH.style.width = claim.n ? (100 * claim.h / claim.n) + "%" : "0";
+      barA.style.width = claim.n ? (100 * claim.a / claim.n) + "%" : "0";
+      const m = mine(), pick = m ? m.pick : null;
+      for (const b of pickButtons) { b.setAttribute("aria-pressed", String(b.dataset.pick === pick)); b.disabled = voting; }
+      mineNode.textContent = "";
+      if (pick) {
+        mineNode.append(R.fill(T.mine, { pick: T.picks[pick] }) + " · ",
+          h("button", { type: "button", class: "linkish", "data-change": true, disabled: voting, onclick: () => vote(pick === "h" ? "a" : "h") }, T.change),
+          " / ",
+          h("button", { type: "button", class: "linkish", "data-withdraw": true, disabled: voting, onclick: () => vote(null) }, T.withdraw));
+      }
+    }
+
+    // A pass (one Turnstile for 30 votes in 2 hours), kept for this tab: { pass, exp, vid }.
+    function heldPass() {
+      const p = loadJson(R.STORAGE.pass, true);
+      return p && typeof p.pass === "string" && R.PASS_RE.test(p.pass) && Number.isSafeInteger(p.exp) && p.exp * 1000 > Date.now() + 30000 && p.vid === vid() ? p.pass : null;
+    }
+    async function newPass() {
+      const t = await token(R.ACTIONS.pass, tsVote);
+      if (!t) return { error: "turnstile" };
+      const r = await post({ op: "pass", vid: vid(), token: t, xb: R.XB });
+      if (!r.ok) return { error: r.error };
+      if (typeof r.pass !== "string" || !R.PASS_RE.test(r.pass) || !Number.isSafeInteger(r.exp)) return { error: "network" };
+      save(R.STORAGE.pass, JSON.stringify({ pass: r.pass, exp: r.exp, vid: vid() }), true);
+      return { pass: r.pass };
+    }
+    async function vote(pick) {
+      if (voting || !claim) return;
+      const before = mine(), was = before ? before.pick : null;
+      if (pick === was) return;
+      say(voteStatus, "");
+      if (!(await consent(voteSpot))) return;
+      voting = true;
+      drawVotes();
+      const error = await sendVote(pick, before);
+      voting = false;
+      drawVotes();
+      if (error) say(voteStatus, error === "turnstile" ? T.turnstileError : R.errorText(error, "vote"));
+      if (error === "notfound") read(true);
+    }
+    async function sendVote(pick, before) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let pass = heldPass();
+        if (!pass) {
+          const p = await newPass();
+          if (p.error) return p.error;
+          pass = p.pass;
+        }
+        const body = { op: "vote", key: key, vid: vid(), pass: pass, pick: pick, xb: R.XB };
+        if (before) body.prev = { pick: before.pick, ut: before.ut, rc: before.rc };
+        const r = await post(body);
+        if (r.ok) {
+          const ok = ["h", "a", "n"].every((k) => Number.isSafeInteger(r[k]) && r[k] >= 0) && r.h + r.a === r.n &&
+            (r.mine === "h" || r.mine === "a" || r.mine === null) && R.UT_RE.test(r.ut) && R.RC_RE.test(r.rc);
+          if (!ok) return "network";
+          claim.h = r.h; claim.a = r.a; claim.n = r.n;
+          keepMine({ pick: r.mine, ut: r.ut, rc: r.rc });
+          return null;
+        }
+        // An expired or used-up pass: one new pass, one more try.
+        if (r.error === "verify" && attempt === 0) { drop(R.STORAGE.pass, true); continue; }
+        return r.error;
+      }
+      return "verify";
+    }
+
+    // Report: fixed reasons only, no note (decisions 11 and 16); 「摘录不是原文」 names the excerpt.
+    function reportBox() {
+      const wrap = h("div", { class: "report" });
+      const open = h("button", { type: "button", class: "linkish", "data-report": true, "aria-expanded": "false" }, T.report);
+      const visible = ["ext", "web"].filter((p) => (p === "ext" ? claim.xe : claim.xw) && (claim.xh || []).indexOf(p) < 0);
+      const reasons = Object.keys(R.REPORT_REASONS).filter((w) => w !== "mismatch" || visible.length);
+      const why = h("fieldset", null, h("legend", null, T.reportWhy), reasons.map((w) => h("label", { class: "choice" },
+        h("input", { type: "radio", name: "why", value: w }), " " + R.REPORT_REASONS[w])));
+      const parts = h("fieldset", { "data-parts": true, hidden: true }, h("legend", null, T.reportPart), visible.map((p, i) => h("label", { class: "choice" },
+        h("input", { type: "radio", name: "part", value: p, checked: visible.length === 1 && i === 0 }), " " + R.PARTS[p])));
+      const send = h("button", { type: "submit", class: "btn" }, T.reportSend);
+      const spot = h("div", { class: "actions" }, send);
+      const status = h("p", { class: "field-error", role: "status" });
+      const ts = h("div", { class: "ts" });
+      const form = h("form", { class: "report-form", hidden: true, novalidate: true }, why, parts, spot, status, ts);
+      open.addEventListener("click", () => {
+        form.hidden = !form.hidden;
+        open.setAttribute("aria-expanded", String(!form.hidden));
+      });
+      form.addEventListener("change", () => {
+        const w = form.querySelector('input[name="why"]:checked');
+        parts.hidden = !w || w.value !== "mismatch";
+        say(status, "");
+      });
+      let sending = false;
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (sending) return;
+        const w = form.querySelector('input[name="why"]:checked'), p = form.querySelector('input[name="part"]:checked');
+        if (!w) return say(status, "请选择举报原因。");
+        if (w.value === "mismatch" && !p) return say(status, "请选择是哪一段摘录。");
+        if (!(await consent(spot))) return;
+        sending = true;
+        send.disabled = true;
+        say(status, "");
+        const t = await token(R.ACTIONS.report, ts);
+        const body = { op: "report", key: key, vid: vid(), token: t || "", why: w.value, xb: R.XB };
+        if (w.value === "mismatch") body.part = p.value;
+        const r = t ? await post(body) : { ok: false, error: "turnstile" };
+        sending = false;
+        send.disabled = false;
+        if (!r.ok) return say(status, r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "report"));
+        if (r.hidden === true) {
+          claim = null;
+          return drawState({ state: "hidden" }, h("p", { class: "notice", role: "status" }, T.reportedHidden));
+        }
+        form.hidden = true;
+        open.hidden = true;
+        if (r.partHidden === true && w.value === "mismatch") {
+          claim.xh = (claim.xh || []).concat([p.value]).sort();
+          drawExcerpts(root.querySelector(".excerpts"));
+          return wrap.append(h("p", { class: "notice", role: "status" }, T.reportedExcerpt));
+        }
+        wrap.append(h("p", { class: "notice", role: "status" }, T.reported));
+      });
+      wrap.append(open, form);
+      return wrap;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The form: /review/new/, with #d=… (one-click from the extension, forwarded by /submit/) or #u=… (a link only).
+
+  function newAppeal() {
+    const notice = $("[data-notice]"), handoff = $("[data-handoff]"), form = $("[data-form]");
+    const url = $("#post-url"), text = $("#excerpt"), count = $("[data-count]"), urlNote = $("[data-url-note]"), textNote = $("[data-text-note]");
+    const strip = $("[data-strip]"), sendButton = $("[data-send]");
+    let sending = false;
+
+    // What came after # never stays in the address bar (it may hold someone else's words) and never reaches a server.
+    const hash = location.hash;
+    if (hash) history.replaceState(null, "", location.pathname + location.search);
+    if (/^#d=/.test(hash)) {
+      const data = R.decodeHandoff(hash), checked = data ? R.checkHandoff(data) : { ok: false, code: "invalid" };
+      if (checked.ok) preview(checked);
+      else {
+        tell(checked.code === "build" ? T.handoffBuild : T.handoffBroken);
+        if (data && typeof data.url === "string" && R.postFromUrl(data.url)) url.value = data.url;
+      }
+    } else if (/^#u=/.test(hash)) {
+      try { const u = decodeURIComponent(hash.slice(3)); if (u.length <= R.LIMITS.url) url.value = u; } catch (e) { /* not a link */ }
+    }
+    function tell(message) { say(notice, message); notice.hidden = !message; }
+
+    // (a) The one-click appeal: shown as it will be sent, read-only. Nothing is sent before 「确认提交」.
+    function preview(c) {
+      form.hidden = true;
+      handoff.hidden = false;
+      const link = R.postLink(c.appeal);
+      const box = $("[data-preview]", handoff);
+      box.append(
+        h("p", { class: "appeal-kind" }, R.postLabel(c.appeal)),
+        h("p", { class: "appeal-link" }, outLink(link, [T.original + " ↗"]), h("span", { class: "host" }, "（" + R.linkHost(link) + "）")),
+        h("figure", { class: "excerpt", "data-part": "ext" },
+          h("figcaption", null, T.excerptExt),
+          h("blockquote", null, c.text),
+          h("p", { class: "source" }, T.sourceExt),
+          h("p", { class: "score" }, R.scoreLine({ s: c.s, sc: c.sc, m: c.m, v: c.x }))));
+      const actions = $("[data-actions]", handoff), error = $("[data-error]", handoff), ts = $("[data-ts]", handoff);
+      $("[data-cancel]", handoff).addEventListener("click", () => {
+        box.textContent = "";
+        handoff.hidden = true;
+        tell("没有发送任何内容。");
+        form.hidden = false;
+      });
+      $("[data-confirm]", handoff).addEventListener("click", async () => {
+        say(error, "");
+        const body = { op: "submit", src: "ext", url: link, text: c.text, s: c.s, sc: c.sc, m: c.m, x: c.x };
+        await submit(body, actions, error, ts);
+      });
+    }
+
+    // (b) The website form: a link and a pasted excerpt, checked as they are typed with the endpoint's own checks.
+    function check() {
+      const u = url.value.trim(), post = u ? R.postFromUrl(u) : null, appeal = post && R.appealOf(post);
+      say(urlNote, !u ? "" : appeal ? R.postLabel(appeal) : R.ERRORS.url);
+      urlNote.classList.toggle("bad", !!u && !appeal);
+      const raw = text.value, ex = R.checkExcerpt(raw);
+      say(count, R.fill(T.charCount, { n: R.excerptLength(R.normalizeExcerpt(raw)) }));
+      let message = "";
+      if (!ex.ok && raw.trim()) {
+        message = R.errorText(ex.code);
+        if (ex.code === "chars") message += "（" + R.rejectedIn(raw, 6).map(R.codePointLabel).join("、") + "）";
+      }
+      say(textNote, message);
+      textNote.classList.toggle("bad", !!message);
+      strip.hidden = ex.code !== "chars";
+      sendButton.disabled = sending || !appeal || !ex.ok;
+      return appeal && ex.ok ? { url: u, text: ex.text } : null;
+    }
+    url.addEventListener("input", check);
+    text.addEventListener("input", check);
+    // 「去掉这些字符」: the shared table's deterministic removal; the reader looks again before sending.
+    strip.addEventListener("click", () => {
+      text.value = R.stripRejected(text.value);
+      check();
+      text.focus();
+    });
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const ok = check();
+      if (!ok || sending) return;
+      await submit({ op: "submit", src: "web", url: ok.url, text: ok.text }, $("[data-actions]", form), $("[data-error]", form), $("[data-ts]", form));
+    });
+    check();
+
+    // Notice, Turnstile, send; on success the appeal page, with #merged=… when it joined an earlier appeal.
+    async function submit(fields, spot, error, ts) {
+      if (sending) return;
+      if (!(await consent(spot))) return;
+      sending = true;
+      for (const b of spot.querySelectorAll("button")) b.disabled = true;
+      const t = await token(R.ACTIONS.submit, ts);
+      const r = t ? await post(Object.assign({}, fields, { vid: vid(), token: t, xb: R.XB })) : { ok: false, error: "turnstile" };
+      sending = false;
+      for (const b of spot.querySelectorAll("button")) b.disabled = false;
+      if (fields.src === "web") check();
+      if (r.ok && R.parseKey(r.key) && Number.isSafeInteger(r.nsub) && r.nsub >= 1) {
+        location.assign(R.reviewPath(r.key) + (r.merged === true ? "#merged=" + r.nsub + (r.stored === false ? "&stored=0" : "") : ""));
+        return;
+      }
+      // Only the fixed reason; what was sent is not repeated.
+      say(error, r.ok ? R.errorText("network") : r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "submit"));
+    }
+  }
+
+  // Last, once everything above is defined.
+  const page = root.dataset.page;
+  if (page === "board") board();
+  else if (page === "claim") claimPage();
+  else if (page === "new") newAppeal();
+}
+appeals();
