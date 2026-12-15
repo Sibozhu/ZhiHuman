@@ -3,7 +3,7 @@
 // or double-counting the batch they were in, and a build without a collector does nothing. The collector is a
 // stand-in that enforces the real one's format.
 import assert from "node:assert/strict";
-import { acceptablePosts, validRecord } from "../src/post_record.js";
+import { acceptablePosts, inWindow, validRecord } from "../src/post_record.js";
 const mem = new Map();
 globalThis.localStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
 const URL_ = "https://script.google.com/macros/s/AKfycb" + "x".repeat(40) + "/exec";
@@ -22,7 +22,8 @@ const record = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id), ti
   s: 40, c: 300, scope: "full", where: "list", fp: "ab".repeat(12), day: Math.floor(time / DAY), ...more });
 
 // A collector that keeps receipts the way the real one does, and says how many post records of a batch it stored
-// (`skip` says which it leaves out: a list of posts not to record).
+// (`skip` says which it leaves out: a list of posts not to record; records about a day outside the window it leaves
+// out by themselves, and stores the rest of the batch).
 function collector(replies = [], skip = () => false) {
   const seen = new Map(), calls = [], stored = new Map();
   const send = async (url, opts) => {
@@ -31,16 +32,16 @@ function collector(replies = [], skip = () => false) {
     const b = JSON.parse(opts.body);
     calls.push(b);
     const forced = replies.shift();
-    if (forced === "lost") { seen.set(b.id, opts.body); if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r)).length); throw Error("reply lost"); }
+    if (forced === "lost") { seen.set(b.id, opts.body); if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r) && inWindow(r, time)).length); throw Error("reply lost"); }
     if (forced) return Response.json(forced);
     const keys = Object.keys(b).sort().join();
     const ok = b.schema === 4 ? keys === "activeDays,chars,detections,id,install,manual,schema,scores" :
-      b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections);
+      b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections, time);
     if (!ok || b.detections > LIMITS.detections || b.chars > LIMITS.chars || b.activeDays > LIMITS.activeDays) return Response.json({ error: "invalid" });
     const answer = () => (b.schema === 6 ? { id: b.id, received: stored.get(b.id) } : { id: b.id });
     if (seen.has(b.id)) return Response.json(seen.get(b.id) === opts.body ? answer() : { error: "conflict" });
     seen.set(b.id, opts.body);
-    if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r)).length);
+    if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r) && inWindow(r, time)).length);
     return Response.json(answer());
   };
   return { send, calls, seen };
@@ -609,4 +610,61 @@ for (const [status, answer] of Object.entries(proxies)) {
   await box4.flush();
   assert.deepEqual([mem.has(QUEUE), store.posting()], [false, false]);
 }
-console.log("Cloud statistics: on until switched off, nothing within a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal passed.");
+// 6. A computer that was closed for days. The records of the posts read before are about days the collector no
+// longer keeps once it has been closed for more than ACCEPT.before days: they are left behind one by one, and the
+// records of the posts read today still go, with all the counts. Nothing is refused.
+for (const away of [8, 10, 30]) {
+  mem.clear(); mem.set(SHARE, "1"); mem.set(POSTS, "1");
+  const c = collector(), box = store.outbox(URL_, c.send, now), start = time, older = Math.floor(start / DAY);
+  // Before: 40 detections and 12 records, and the first batch not yet due. With 30 days away, the waiting list is
+  // also full: 500 records, which must not keep today's out.
+  const before = away === 30 ? LIMITS.posts : 12;
+  for (let i = 0; i < before + 28; i++) box.add(600, 60);
+  for (let i = 0; i < before; i++) box.post(record(500 + i), build);
+  assert.equal(queue().pending.posts.length, before);
+  time = start + away * DAY;
+  // After: five more posts read on the day the computer is opened again, the first of them by a newer build.
+  const newer = { ...build, v: "0.23.1" };
+  for (let i = 0; i < 5; i++) { box.add(600, 70); box.post(record(2000 + i), i ? build : newer); }
+  const today = Math.floor(time / DAY);
+  await box.flush();
+  assert.equal(c.calls.length, 1, away + " days: one batch");
+  const b = c.calls[0], kept = away <= 9 ? before + 5 : 5;
+  assert.deepEqual([b.schema, b.detections, b.posts.length, queue().batch, queue().received, queue().receivedPosts], [6, before + 33, kept, undefined, before + 33, kept],
+    away + " days: the counts go whole, and the records the collector keeps");
+  assert.ok(b.posts.every((r) => inWindow(r, time) && validRecord(r, time, b.builds.length)), away + " days: nothing about a day the collector does not keep");
+  assert.deepEqual(b.posts.filter((r) => r.day === today).map((r) => r.id), ["2000", "2001", "2002", "2003", "2004"], away + " days: today's records go");
+  if (away > 9) {
+    assert.equal(b.posts.some((r) => r.day === older), false, away + " days: the old ones stay behind");
+    // The old records left with the first record of the day, and their build with them: the newer build is the first.
+    assert.deepEqual([b.builds, b.posts.map((r) => r.b ?? 0)], [[newer, build], [0, 1, 1, 1, 1]], "the builds of the records left behind are left too");
+  }
+  time += DAY;
+}
+// … and when nothing was read on the day it is opened, the batch is the plain counts, not a refused one.
+{
+  mem.clear(); mem.set(SHARE, "1"); mem.set(POSTS, "1");
+  const c = collector(), box = store.outbox(URL_, c.send, now);
+  for (let i = 0; i < 9; i++) box.add(600, 60);
+  for (let i = 0; i < 9; i++) box.post(record(700 + i), build);
+  time += 12 * DAY;
+  await box.flush();
+  assert.deepEqual([c.calls.length, c.calls[0].schema, c.calls[0].posts, c.calls[0].detections, queue().batch, queue().received], [1, 4, undefined, 9, undefined, 9]);
+  assert.equal(/"70\d"/.test(mem.get(QUEUE)), false, "no trace of the old records is left");
+}
+// A batch on its way for days of retries: a record it took along can age out of the window meanwhile. The batch is
+// sent as it was frozen (so that a reply that got lost still matches), and the collector keeps the rest of it.
+{
+  mem.clear(); mem.set(SHARE, "1"); mem.set(POSTS, "1");
+  const c = collector([{ error: "busy" }]), box = store.outbox(URL_, c.send, now);
+  for (let i = 0; i < 5; i++) box.add(600, 60);
+  time = queue().next;
+  box.post(record(800, { day: Math.floor(time / DAY) - 9 }), build); box.post(record(801), build);
+  await box.flush();
+  assert.deepEqual([c.calls.length, c.calls[0].posts.length, queue().batch.posts.length], [1, 2, 2]);
+  time += 2 * DAY;
+  await box.flush();
+  assert.deepEqual([c.calls.length, c.calls[1].id, c.calls[1].posts.map((r) => r.id)], [2, c.calls[0].id, ["800", "801"]]);
+  assert.deepEqual([queue().batch, queue().received, queue().receivedPosts], [undefined, 5, 1], "the counts and the record still in the window are in");
+}
+console.log("Cloud statistics: on until switched off, nothing within a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");

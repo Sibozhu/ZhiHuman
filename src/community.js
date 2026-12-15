@@ -1,4 +1,4 @@
-import { MAX, postKey, validBuilds, validRecord } from "./post_record.js";
+import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
 // The cloud queue owns a random rate-limit key. Clearing the queue removes it.
 import { day } from "./activity.js";
 // Sharing is inactive in builds without an explicitly configured collector.
@@ -91,16 +91,29 @@ export function forgetOld() {
 }
 const empty = () => ({ detections: 0, manual: 0, chars: 0, activeDays: 0, scores: Array(101).fill(0) });
 const sameBuild = (a, b) => a.v === b.v && a.model === b.model && a.th.length === b.th.length && a.th.every((x, i) => x === b.th[i]);
-// The post records a batch takes along: those that still pass the check, one per post, never more than the
-// detections it counts, with the builds they point at and no others.
+// The builds that `posts` point at, in their order, and the records pointing at them anew.
+function compact(builds, posts) {
+  const used = builds.filter((_, i) => posts.some((r) => (r.b ?? 0) === i));
+  return { builds: used, posts: posts.map(({ b = 0, ...r }) => { const at = used.indexOf(builds[b]); return at ? { ...r, b: at } : r; }) };
+}
+// The post records a batch takes along: those that still pass the check and are about a day the collector still
+// keeps (a computer closed for weeks has older ones), one per post, never more than the detections it counts, with
+// the builds they point at and no others.
 function carried(pending, time) {
   const builds = pending.builds ?? [], seen = new Set();
   if (!validBuilds(builds)) return null;
-  const posts = (pending.posts ?? []).filter((r) => validRecord(r, time, builds.length) && !seen.has(postKey(r)) && !!seen.add(postKey(r)))
+  const posts = (pending.posts ?? []).filter((r) => validRecord(r, time, builds.length) && inWindow(r, time) && !seen.has(postKey(r)) && !!seen.add(postKey(r)))
     .slice(0, Math.min(LIMITS.posts, pending.detections));
-  if (!posts.length) return null;
-  const used = builds.filter((_, i) => posts.some((r) => (r.b ?? 0) === i));
-  return { builds: used, posts: posts.map(({ b = 0, ...r }) => { const at = used.indexOf(builds[b]); return at ? { ...r, b: at } : r; }) };
+  return posts.length ? compact(builds, posts) : null;
+}
+// Waiting records about a day the collector no longer keeps are left behind one by one, so that they neither take
+// the places of new ones (a batch holds at most LIMITS.posts) nor stand in the panel as if they were to be sent.
+function leaveOld(pending, time) {
+  if (!Array.isArray(pending?.posts) || pending.posts.every((r) => inWindow(r, time))) return false;
+  const kept = pending.posts.filter((r) => inWindow(r, time));
+  if (kept.length && Array.isArray(pending.builds)) Object.assign(pending, compact(pending.builds, kept));
+  else withoutPosts(pending);
+  return true;
 }
 export function outbox(url, send = fetch, now = Date.now) {
   const google = /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url);
@@ -140,6 +153,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (!canSend() || !posting() || !validBuilds([build]) || !validRecord(record, now()) || Object.hasOwn(record, "b")) return;
     const q = read();
     if (!q) return;
+    leaveOld(q.pending, now());
     const p = q.pending, list = p.posts ??= [], builds = p.builds ??= [];
     const key = postKey(record), at = list.findIndex((r) => postKey(r) === key);
     if (at < 0 && list.length >= Math.min(LIMITS.posts, p.detections)) return;
@@ -200,6 +214,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     const q = read(), time = now();
     if (!q) return;
     let changed = settle(q, time);
+    if (leaveOld(q.pending, time)) changed = true;
     // The collector remembers a batch for 14 days. Stop retrying well before it could be counted again.
     // A batch that the collector never answered was given up to the network, not to the collector. Two such batches
     // in a row (fourteen days) and the collector is taken to be out of reach from here: see below. A batch that was

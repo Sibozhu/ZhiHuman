@@ -217,14 +217,21 @@ export function acceptablePost(r, builds = 1) {
   if (!keys.every((k) => KEYS.includes(k) || loose(r[k]))) return false;
   return bytes(JSON.stringify(r)) <= ACCEPT.bytes;
 }
-// `now` (milliseconds) is the moment the batch arrives. With it, a record about a day too far from today is
-// refused as well: later than the two days clocks and zones disagree by, or older than a batch can honestly be.
-// The collector passes it; without it only the shape is checked.
-export function acceptablePosts(posts, builds, detections, now) {
+// A batch is refused for its shape only. The day a record is about is not part of that: see inWindow.
+export function acceptablePosts(posts, builds, detections) {
   if (!validBuilds(builds) || !Array.isArray(posts) || posts.length < 1 || posts.length > Math.min(MAX.posts, detections)) return false;
-  const today = typeof now === "number" ? Math.floor(now / 86400000) : null, seen = new Set();
-  return posts.every((r) => acceptablePost(r, builds.length) && (today === null || (r.day <= today + ACCEPT.after && r.day >= today - ACCEPT.before)) &&
-    !seen.has(postKey(r)) && !!seen.add(postKey(r)));
+  const seen = new Set();
+  return posts.every((r) => acceptablePost(r, builds.length) && !seen.has(postKey(r)) && !!seen.add(postKey(r)));
+}
+// Whether a record is about a day that is still kept when it arrives at `now` (milliseconds): from ACCEPT.before
+// days before that day (UTC) to the ACCEPT.after days clocks and zones disagree by after it. A record can honestly
+// be older: its day is the day the post was scored, and a computer can be closed for any number of days before its
+// batch leaves, or a batch can wait for a week of retries. So a record outside the window costs nothing but itself:
+// the extension leaves it out of the batch it makes, and the collector drops what still arrives one by one and
+// stores the rest of the batch.
+export function inWindow(r, now) {
+  const today = Math.floor(now / 86400000);
+  return plain(r) && Number.isSafeInteger(r.day) && r.day >= today - ACCEPT.before && r.day <= today + ACCEPT.after;
 }
 
 export const postKey = (r) => r.p + ":" + r.t + ":" + r.id;

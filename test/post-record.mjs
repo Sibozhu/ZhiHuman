@@ -1,7 +1,7 @@
 // The record of one detected post: what the vocabulary allows, what the extension may send, and what the collector
 // lets through without knowing the vocabulary.
 import assert from "node:assert/strict";
-import { PLATFORMS, CORE, MAX, ACCEPT, SCOPES, WHERE, ACTS, readCount, tidy, validRecord, validBuilds, acceptablePost, acceptablePosts, postKey, authorKey, links, fingerprint, forFingerprint } from "../src/post_record.js";
+import { PLATFORMS, CORE, MAX, ACCEPT, SCOPES, WHERE, ACTS, readCount, tidy, validRecord, validBuilds, acceptablePost, acceptablePosts, inWindow, postKey, authorKey, links, fingerprint, forFingerprint } from "../src/post_record.js";
 
 const now = Date.UTC(2026, 11, 15, 12), day = Math.floor(now / 86400000);
 const fp = "0123456789abcdef01234567";
@@ -111,12 +111,26 @@ let room = 0;
 while (room < 64 && size(fits(room + 1)) <= ACCEPT.bytes) room++;
 assert.ok(room > 0 && room < 64 && size(fits(room)) <= ACCEPT.bytes && size(fits(room + 1)) > ACCEPT.bytes, "the record above can be padded to the byte");
 assert.deepEqual([acceptablePost(fits(room)), acceptablePost(fits(room + 1))], [true, false]);
-// The day a record names, against the day its batch arrives: only when the caller says what time it is.
-for (const [d, ok] of [[day, true], [day + ACCEPT.after, true], [day + ACCEPT.after + 1, false], [day - ACCEPT.before, true], [day - ACCEPT.before - 1, false], [10957, false]]) {
-  assert.equal(acceptablePosts([{ ...base, day: d }, video], builds, 5, now), ok, "day " + (d - day));
-  assert.equal(acceptablePosts([{ ...base, day: d }, video], builds, 5), true, "without a clock only the shape is checked");
+// The day a record names, against the day its batch arrives: a record outside the window is left out by itself,
+// and never costs the batch it came in (a computer can be closed for weeks before its batch leaves).
+const first = now - (now % 86400000), last = first + 86399999;
+for (const [d, ok] of [[day, true], [day + ACCEPT.after, true], [day + ACCEPT.after + 1, false], [day - ACCEPT.before, true], [day - ACCEPT.before - 1, false],
+  [day - 30, false], [10957, false]]) {
+  for (const at of [first, now, last]) assert.equal(inWindow({ ...base, day: d }, at), ok, "day " + (d - day) + " at " + new Date(at).toISOString());
+  assert.equal(acceptablePosts([{ ...base, day: d }, video], builds, 5, now), true, "day " + (d - day) + ": the batch is not refused for it");
 }
-assert.equal(acceptablePosts([base, video], builds, 5, now + 86399999 - (now % 86400000)), true, "the last millisecond of the day");
+// The edges move with the UTC day of arrival, to the millisecond.
+assert.deepEqual([inWindow({ ...base, day: day - ACCEPT.before }, last + 1), inWindow({ ...base, day: day + ACCEPT.after + 1 }, last + 1)], [false, true]);
+assert.deepEqual([inWindow({ ...base, day: day + ACCEPT.after }, first - 1), inWindow({ ...base, day: day - ACCEPT.before - 1 }, first - 1)], [false, true]);
+for (const odd of [null, [], "x", { ...base, day: String(day) }, { ...base, day: day + 0.5 }, (() => { const r = { ...base }; delete r.day; return r; })()])
+  assert.equal(inWindow(odd, now), false, JSON.stringify(odd));
+// A batch that mixes records of today with records from a month ago is accepted; the collector keeps today's.
+const mixed = [base, video, { ...review, day: day - 30 }, { ...base, id: "42", day: day - ACCEPT.before - 1 }, { ...base, id: "43", day: day + ACCEPT.after + 1 }];
+assert.equal(acceptablePosts(mixed, builds, 5, now), true);
+assert.deepEqual(mixed.filter((r) => inWindow(r, now)), [base, video]);
+// … but what is wrong with its shape still refuses the batch, whatever its day.
+assert.equal(acceptablePosts([base, { ...review, day: day - 30, title: "两\n行" }], builds, 5, now), false);
+assert.equal(acceptablePosts([{ ...base, day: day - 30 }, { ...base, day: day - 30 }], builds, 5, now), false, "one record for a post, old or not");
 
 // 6b. Whatever the vocabulary accepts, the collector accepts: for the platforms of today, and for one a later
 // version might add (its own names for counts, every kind of extra field, the longest values each allows).
@@ -183,7 +197,7 @@ try {
       if (r.title) cleaned(r.title, MAX.title);
       assert.equal(validRecord(r, now), true, "the generator writes records the vocabulary accepts: " + JSON.stringify(r));
       assert.equal(acceptablePost(r), true, JSON.stringify(r));
-      assert.equal(acceptablePosts([r], builds, 5, now), true, JSON.stringify(r));
+      assert.equal(acceptablePosts([r], builds, 5, now) && inWindow(r, now), true, JSON.stringify(r));
       largest = Math.max(largest, size(r));
       checked++;
     }
