@@ -741,6 +741,8 @@ await test("focus after a request: a later request elsewhere is not pulled back;
   await page.click('input[name="why"][value="spam"]');
   await clickText(page, ".report-form button", T.reportSend);
   await until(page, () => [...document.querySelectorAll(".report-form button")].some((b) => b.disabled));
+  // Chrome moves focus off a button that became disabled at its next rendering step, not at once.
+  await until(page, () => document.activeElement === document.body);
   assert.equal(await focused(), "BODY", "both buttons are disabled");
   // The vote comes in first: the reader is on the report now, and the vote does not take the keyboard back.
   vote();
