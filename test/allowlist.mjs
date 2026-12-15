@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { contentKey, createMatcher, describeMatch, normalizeUrl } from "../src/allowlist.js";
+import { CHANGELOG, compareVersions } from "../src/changelog.js";
 import { ENUMS, buildIndex, checkWellKnown, loadEntries, validateAll, validateEntry } from "../scripts/allowlist.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -206,13 +207,41 @@ await test("the website builds with the allowlist and the privacy policy", async
     for (const issue of [...linkedIssues, progress.englishIssue]) {
       assert.ok(roadmap.includes('/issues/' + issue + '"'), String(issue));
     }
+    // The overview of the ways to install: one card per guide, and every guide leads back to it and on to what next.
+    const installs = readFileSync(join(out, "install", "index.html"), "utf8");
+    const cards = [...installs.matchAll(/<li class="path[^"]*">[\s\S]*?<\/li>/g)].map(([c]) => c);
+    assert.equal(cards.length, 5);
     for (const channel of ["chrome", "firefox", "tampermonkey", "dsh", "macos"]) {
-      assert.ok(home.includes(`href="install/${channel}/"`));
+      assert.equal(cards.filter((c) => c.includes(`href="${channel}/"`)).length, 1, channel);
+      if (channel !== "chrome") assert.ok(home.includes(`href="install/${channel}/"`));
       const guide = readFileSync(join(out, "install", channel, "index.html"), "utf8");
       assert.match(guide, /href="\.\.\/\.\.\/assets\/site\.css\?v=[0-9a-f]{8}"/);
-      assert.ok(guide.includes('href="../../#other-installs"'));
+      assert.ok(guide.includes('<a class="guide-back" href="../">← 所有安装方式</a>'), channel);
+      const next = guide.match(/<section class="wrap next-steps"[\s\S]*?<\/section>/)?.[0] ?? "";
+      assert.match(next, /<h2 id="next-steps">下一步<\/h2>/, channel);
+      assert.match(next, /href="\.\.\/\.\.\/#read"><strong>怎么读检测结果/, channel);
+      assert.match(next, /href="\.\.\/\.\.\/submit\/"><strong>被误报了/, channel);
+      assert.match(next, /href="https:\/\/github\.com\/[^"]+\/issues"[^>]*><strong>反馈问题/, channel);
     }
+    for (const c of cards) assert.equal((c.match(/<p>[^<]+<\/p>/g) ?? []).length, 1, "one sentence on who it suits");
+    assert.match(home, /<section class="wrap progress-section split" id="read">\s*<div>\s*<h2>怎么读检测结果<\/h2>/);
+    // The home page's cards lead to their part of the Chrome guide, on this site.
+    const startCards = home.match(/<section class="wrap progress-section" id="start">[\s\S]*?<\/section>/)[0];
+    const sections = [...startCards.matchAll(/<a href="install\/chrome\/#([\w-]+)">详细指南 →<\/a>/g)].map(([, id]) => id);
+    assert.deepEqual(sections, ["zhihu", "bilibili", "douban"]);
+    assert.ok(!startCards.includes("README.md"));
+    // On a phone, the first screen and the Chrome guide say where 人乎 runs; the hint copies the page's address.
+    const hint = '<p class="phone-hint"><span>人乎运行在电脑上的 Chrome / Firefox 里</span><button type="button" data-copy-link hidden>复制链接</button>';
+    assert.ok(home.includes(hint));
+    assert.ok(home.indexOf(hint) < home.indexOf('<div class="home-actions">'), "above the install button");
+    assert.match(home, /src="assets\/install\.js\?v=[0-9a-f]{8}"/);
+    const css = readFileSync(join(ROOT, "site", "site.css"), "utf8");
+    assert.match(css, /\.phone-hint \{ display: none; \}\n@media \(pointer: coarse\) and \(max-width: 700px\)/);
+    assert.match(readFileSync(join(ROOT, "site", "install.js"), "utf8"), /navigator\.clipboard\.writeText\(address\)[\s\S]*catch[\s\S]*field\.select\(\)/);
     const chromeGuide = readFileSync(join(out, "install", "chrome", "index.html"), "utf8");
+    assert.ok(chromeGuide.includes(hint));
+    assert.match(chromeGuide, /src="\.\.\/\.\.\/assets\/install\.js\?v=[0-9a-f]{8}"/);
+    for (const id of ["store", "first-use", "zhihu", "bilibili", "douban", "manual-install", "update"]) assert.match(chromeGuide, new RegExp(`<h2 id="${id}">`), id);
     assert.ok(chromeGuide.includes(storeLink));
     assert.ok(chromeGuide.includes('href="#manual-install"'));
     assert.match(chromeGuide, /id="manual-install"[\s\S]*href="[^"]+\/zhihuman-chrome\.zip"/);
@@ -227,9 +256,62 @@ await test("the website builds with the allowlist and the privacy policy", async
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
     assert.match(list, /href="https:\/\/www\.zhihu\.com\/answer\/123456789"/);
     assert.match(readFileSync(join(out, "404.html"), "utf8"), /href="\/ZhiHuman\/assets\/site\.css\?v=[0-9a-f]{8}"/);
+    // One navigation everywhere, the home page's, with the page (or the part of the site it belongs to) marked.
+    const navOf = (html) => [...html.match(/<nav aria-label="网站导航">([\s\S]*?)<\/nav>/)[1].matchAll(/<a([^>]*)>([^<]*)<\/a>/g)].map(([, attrs, label]) => ({ label, current: attrs.match(/aria-current="(\w+)"/)?.[1] ?? null }));
+    const pages = { "": home, "install/": installs, "roadmap/": roadmap, "allowlist/": list, "submit/": readFileSync(join(out, "submit", "index.html"), "utf8"),
+      "privacy/": readFileSync(join(out, "privacy", "index.html"), "utf8"), "changelog/": readFileSync(join(out, "changelog", "index.html"), "utf8"),
+      "install/chrome/": chromeGuide, "install/macos/": macGuide, "404": readFileSync(join(out, "404.html"), "utf8") };
+    const marked = { "install/": ["安装", "page"], "roadmap/": ["路线图", "page"], "allowlist/": ["白名单", "page"], "submit/": ["白名单", "true"], "install/chrome/": ["安装", "true"], "install/macos/": ["安装", "true"] };
+    for (const [path, html] of Object.entries(pages)) {
+      const nav = navOf(html);
+      assert.deepEqual(nav.map((a) => a.label), ["安装", "效果", "参与开发", "路线图", "白名单", "GitHub"], path);
+      assert.deepEqual(nav.filter((a) => a.current).map((a) => [a.label, a.current]), marked[path] ? [marked[path]] : [], path);
+      // 安装 is the overview page, except on the home page, where the ways to install are on the page itself.
+      const install = html.match(/<nav aria-label="网站导航"><a href="([^"]*)"/)[1];
+      assert.equal(install, path === "" ? "#other-installs" : path === "404" ? "/ZhiHuman/install/" : "../".repeat(path.split("/").filter(Boolean).length) + "install/", path);
+    }
+    // "Install" lands on the section that holds the other ways to install, not on the first screen.
+    assert.match(home, /<section class="wrap home-hero" id="other-installs"[^>]*>[\s\S]*?class="channel-strip"/);
+    assert.ok(!/<section class="scene"[^>]*id=/.test(home));
+    // Applying starts on the allowlist page, once, and the page says how a request is reviewed.
+    const applyLinks = (html) => (html.match(/href="\.\.\/submit\/"/g) ?? []).length;
+    assert.equal(applyLinks(list), 1);
+    assert.match(list, /<a class="btn primary" href="\.\.\/submit\/">被误报了？申请核验/);
+    // 审核怎么做 says what allowlist/README.md (审核和撤销) says, sentence for sentence, and covers what the README commits to.
+    const text = (html) => html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+    const readme = readFileSync(join(ROOT, "allowlist", "README.md"), "utf8");
+    const rules = readme.split(/^## 审核和撤销$/m)[1].split(/^## /m)[0].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*|`/g, "");
+    const review = list.match(/<section class="wrap review" id="review">([\s\S]*?)<\/section>/)[1];
+    const said = [...review.matchAll(/<(dt|dd|p)[^>]*>([\s\S]*?)<\/\1>/g)].flatMap(([, , inner]) => text(inner).split(/(?<=[。；])/)).map((s) => s.replace(/[；。]$/, "")).filter(Boolean);
+    assert.ok(said.length >= 12, said.join("|"));
+    for (const sentence of said) assert.ok(rules.includes(sentence), `not in allowlist/README.md: ${sentence}`);
+    for (const words of ["通常一周内回复", "可以申请第二人复核", "作者本人按申请页的方法证明身份", "由没有参加第一次审核的成员复核；暂时没有时，会在 Issue 里说明", "作者本人可以填撤回或复核表提一个 Issue 撤下", "任何人发现记录有问题，都可以提 PR，给它加上 revoked"]) {
+      assert.ok(text(review).includes(words), words);
+    }
+    assert.ok(review.includes('href="https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist-review.yml"'));
+    assert.ok(existsSync(join(ROOT, ".github", "ISSUE_TEMPLATE", "allowlist-review.yml")));
+    // One name for the action: 申请核验, on the home page, the privacy page and the GitHub form.
+    const form = readFileSync(join(ROOT, ".github", "ISSUE_TEMPLATE", "allowlist.yml"), "utf8");
+    assert.match(form, /^name: 申请核验$/m);
+    assert.match(form, /^description: .*误报.*申请核验/m);
+    assert.ok(!/误判|申请加入白名单/.test(form));
+    assert.match(form, /👍。👍 只用来安排审核的先后，不决定是否收录。/);
+    assert.match(home, /可以<a href="submit\/">申请核验<\/a>/, "a link that says 申请核验 leads to the application");
+    for (const [path, html] of Object.entries(pages)) assert.ok(!html.includes("申请加入白名单"), path);
+    assert.match(pages["privacy/"], /<strong>申请核验。<\/strong>/);
+    // Versions after the newest release are listed as not out yet.
+    const released = progress.updates.find((u) => u.kind === "release").ref.slice(1);
+    const changelog = pages["changelog/"];
+    for (const e of CHANGELOG) {
+      const head = changelog.match(new RegExp(`<h2 id="v${e.version.replaceAll(".", "\\.")}">.*?</h2>`))[0];
+      assert.equal(head.includes("尚未发布"), compareVersions(e.version, released) > 0, e.version);
+    }
     const empty = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...process.env, ALLOWLIST_DIR: join(out, "none") } });
     assert.equal(empty.status, 0, empty.stderr);
-    assert.match(readFileSync(join(out, "allowlist", "index.html"), "utf8"), /名单里还没有记录/);
+    const emptyList = readFileSync(join(out, "allowlist", "index.html"), "utf8");
+    assert.match(emptyList, /名单里还没有记录/);
+    assert.equal(applyLinks(emptyList), 1, "the empty list does not ask again");
+    assert.match(emptyList, /class="entry sample"[^>]*aria-label="示例记录，不是真实记录"/);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 

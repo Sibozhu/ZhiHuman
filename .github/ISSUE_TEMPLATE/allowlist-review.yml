@@ -1,0 +1,47 @@
+name: 撤回或复核白名单记录
+description: 作者撤下已经收录的记录，或者不同意审核结果、申请第二人复核。
+title: "[撤回或复核] "
+labels: ["allowlist"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这个 Issue 会公开显示在 GitHub 上。规则见 [allowlist/README.md 的「审核和撤销」](https://github.com/Sibozhu/ZhiHuman/blob/main/allowlist/README.md#审核和撤销)。
+
+        还没处理的申请不用填这张表：关闭你提交的那个 Issue 就算撤回。
+  - type: dropdown
+    id: request
+    attributes:
+      label: 要做什么
+      options:
+        - 撤下已经收录的记录（我是作者）
+        - 申请第二人复核
+    validations:
+      required: true
+  - type: input
+    id: record
+    attributes:
+      label: 记录或申请
+      description: 白名单里那条记录的链接（比如 https://zhihuman.web.app/allowlist/#zhihu-answer-123456789），或者原来那个申请 Issue 的链接。
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: 理由
+      description: 申请复核时写明你不同意哪一点，可以附上新的证据。撤下记录时写一句原因，会记在撤销的记录里。
+    validations:
+      required: true
+  - type: textarea
+    id: ownership
+    attributes:
+      label: 身份证明（撤下记录时填）
+      description: >-
+        用提交这条记录的 GitHub 账号填这张表时可以不填。否则按申请页的方法证明你是作者：在知乎个人简介或博客的“关于”页写上 aitext-detector:你的GitHub用户名，把页面网址贴在这里；也可以在自己的域名上放 /.well-known/aitext-detector.txt，内容写一行 github: 你的GitHub用户名。
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: 确认
+      options:
+        - label: 我知道这个 Issue，包括其中的链接和理由，会公开显示。
+          required: true

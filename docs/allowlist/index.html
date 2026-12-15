@@ -12,34 +12,53 @@
 <meta property="og:description" content="经过人工核验、有证据表明是人写的内容、作者和网站。扩展遇到它们会显示「已核验」。">
 <meta property="og:url" content="https://zhihuman.web.app/allowlist/">
 <meta property="og:image" content="https://zhihuman.web.app/assets/zhihu-hero.jpg">
-<meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../assets/site.css?v=468f24a6">
+<link rel="stylesheet" href="../assets/site.css?v=8ab66af3">
 </head>
 <body>
+<a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="../"><img src="../assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航"><a href="../">首页</a><a href="../#other-installs">安装</a><a href="../#platforms">已适配平台</a><a href="../roadmap/">路线图</a><a href="../allowlist/" aria-current="page">白名单</a><a href="../submit/">申请加入白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
+    <nav aria-label="网站导航"><a href="../install/">安装</a><a href="../#platforms">效果</a><a href="../#progress">参与开发</a><a href="../roadmap/">路线图</a><a href="../allowlist/" aria-current="page">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
   </div>
 </header>
-<main>
+<script>{const h=document.querySelector("header.top"),s=()=>document.documentElement.style.setProperty("--header-h",h.offsetHeight+"px");s();if(window.ResizeObserver)new ResizeObserver(s).observe(h)}</script>
+<main id="main">
 
 <section class="wrap page-head">
-  <p class="kicker rise" style="--i:0">公开档案</p>
-  <h1 class="rise" style="--i:1">白名单</h1>
-  <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。Chrome 扩展和油猴版会把白名单中的内容标为「已核验」。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
-  <div class="stats rise" style="--i:3">
-    <div class="stat"><b>0</b><span>条生效</span></div>
-
-    <div class="stat"><b>—</b><span>最近更新</span></div>
-    <div class="stat"><b>JSON</b><a href="../allowlist.json">下载名单</a></div>
+  <p class="eyebrow">公开档案</p>
+  <h1>白名单</h1>
+  <p class="lead">这些内容有证据表明是人写的。Chrome 扩展和油猴版会把白名单中的内容标为「已核验」。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
+  <div class="aux">
+    <span><b>0</b>条生效</span>
+    <span><b>暂无</b>最近更新</span>
+    <span><b>JSON</b><a href="../allowlist.json">下载名单</a></span>
   </div>
-  <div class="cta rise" style="--i:4"><a class="btn primary" href="../submit/">申请加入白名单 <span class="arrow" aria-hidden="true">→</span></a></div>
+  <div class="cta"><a class="btn primary" href="../submit/">被误报了？申请核验 <span class="arrow" aria-hidden="true">→</span></a></div>
 </section>
 <section class="wrap">
-  <div class="empty"><p>名单里还没有记录。如果你的文章被误判，<a href="../submit/">可以申请加入白名单</a>。</p></div>
+  <div class="empty"><p>名单里还没有记录。收录以后，每条记录会像下面的示例一样，写明内容链接、依据、证据和提交人，并附上修改历史。</p></div>
+  <figure class="entry sample" data-scope="content" aria-label="示例记录，不是真实记录">
+  <span class="stamp" aria-hidden="true">已核验</span>
+  <div class="entry-head"><span class="type">知乎回答</span><span class="anchor">示例 · 不是真实记录</span></div>
+  <h3>一篇 2021 年发布的知乎回答</h3>
+  <dl><div><dt>依据</dt><dd>发布时间早于大语言模型普及</dd></div><div><dt>证据</dt><dd>2021 年的网页存档快照</dd></div><div><dt>提交</dt><dd>提交人的 GitHub 用户名 · 提交日期</dd></div></dl>
+  <p class="files">记录文件 · 修改历史</p>
+</figure>
+</section>
+<section class="wrap review" id="review">
+  <h2>审核怎么做</h2>
+  <p class="muted">申请和审核都在 GitHub 上公开进行，任何人都可以查看。</p>
+  <dl>
+    <div><dt>只认能核对的证据</dt><dd>2022 年 11 月 30 日以前的存档快照、草稿的版本历史、手稿照片这类陌生人自己能核对的材料，或者作者本人按申请页的方法证明身份。只说“是我写的”、读者觉得像人写，或者检测分数低，都不能作为依据。</dd></div>
+    <div><dt>通常一周内回复</dt><dd>维护者通常在一周内回复申请：收录、请你补充材料，或者说明为什么不收录。</dd></div>
+    <div><dt>随时可以撤回</dt><dd>申请还没处理时，关闭自己提交的 Issue 就算撤回。已经收录的记录，作者本人可以填<a href="https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist-review.yml" target="_blank" rel="noopener">撤回或复核表</a>提一个 Issue 撤下。任何人发现记录有问题，都可以提 PR，给它加上 <code>revoked</code>。撤销的记录不会删除，标明“已撤销”和原因，历史保留在网站和 Git 里。</dd></div>
+    <div><dt>可以申请第二人复核</dt><dd>不同意审核结果时，任何人都可以填<a href="https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist-review.yml" target="_blank" rel="noopener">撤回或复核表</a>，写明理由。有其他项目成员时，由没有参加第一次审核的成员复核；暂时没有时，会在 Issue 里说明。</dd></div>
+    <div><dt>读者的 👍 只用来排顺序</dt><dd>觉得申请里的内容是人写的读者，可以给申请的 Issue 点 👍。👍 只用来安排审核的先后，不决定是否收录。</dd></div>
+  </dl>
 </section>
 </main>
 <footer class="bottom">

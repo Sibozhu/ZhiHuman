@@ -12,24 +12,27 @@
 <meta property="og:description" content="需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。">
 <meta property="og:url" content="https://zhihuman.web.app/install/firefox/">
 <meta property="og:image" content="https://zhihuman.web.app/assets/zhihu-hero.jpg">
-<meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../../assets/site.css?v=468f24a6">
+<link rel="stylesheet" href="../../assets/site.css?v=8ab66af3">
 </head>
 <body>
+<a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="../../"><img src="../../assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航"><a href="../../">首页</a><a href="../../#other-installs">安装</a><a href="../../#platforms">已适配平台</a><a href="../../roadmap/">路线图</a><a href="../../allowlist/">白名单</a><a href="../../submit/">申请加入白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
+    <nav aria-label="网站导航"><a href="../../install/" aria-current="true">安装</a><a href="../../#platforms">效果</a><a href="../../#progress">参与开发</a><a href="../../roadmap/">路线图</a><a href="../../allowlist/">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
   </div>
 </header>
-<main>
+<script>{const h=document.querySelector("header.top"),s=()=>document.documentElement.style.setProperty("--header-h",h.offsetHeight+"px");s();if(window.ResizeObserver)new ResizeObserver(s).observe(h)}</script>
+<main id="main">
 
 <section class="wrap page-head guide-head">
-  <a class="guide-back" href="../../#other-installs">← 所有安装方式</a>
+  <a class="guide-back" href="../">← 所有安装方式</a>
   <h1>安装 Firefox 版</h1>
   <p class="lead">需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。</p>
+  
   <div class="install-actions"><a class="btn primary" href="https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip">下载最新的 Firefox 安装包 <span class="arrow" aria-hidden="true">→</span></a></div>
 </section>
 <section class="wrap prose guide-body">
@@ -54,6 +57,14 @@
     <li>点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。</li>
     <li>更新时下载新的安装包，按上面的步骤重新载入。</li>
   </ul>
+</section>
+<section class="wrap next-steps" aria-labelledby="next-steps">
+  <h2 id="next-steps">下一步</h2>
+  <nav class="channel-strip" aria-label="下一步">
+    <a href="../../#read"><strong>怎么读检测结果 <span class="arrow" aria-hidden="true">→</span></strong><span>百分比、初步结果和「仅开头」各是什么意思</span></a>
+    <a href="../../submit/"><strong>被误报了 <span class="arrow" aria-hidden="true">→</span></strong><span>带上能核对的证据，申请核验</span></a>
+    <a href="https://github.com/Sibozhu/ZhiHuman/issues" target="_blank" rel="noopener"><strong>反馈问题 ↗</strong><span>到 GitHub 提一个 Issue</span></a>
+  </nav>
 </section>
 </main>
 <footer class="bottom">

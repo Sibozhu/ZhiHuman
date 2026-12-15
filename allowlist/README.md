@@ -1,6 +1,6 @@
 # 白名单
 
-如果你能证明被误报的内容是人写的，可以申请加入白名单。审核通过的内容在支持白名单的版本里显示「已核验」。
+如果你能证明被误报的内容是人写的，可以申请核验。审核通过的内容加入白名单，在支持白名单的版本里显示「已核验」。
 
 白名单公开可查，每条记录一个 JSON 文件，放在 [`entries/`](entries/) 里。[查看白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)
 
@@ -8,7 +8,7 @@
 
 ## 怎么申请
 
-- 填写[白名单申请表](https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist.yml)，维护者审核后代你添加。从源码构建的 Chrome 扩展可在检测结果下方打开预填了网址和标题的申请表。
+- 填写[申请核验表](https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist.yml)，维护者审核后代你添加。从源码构建的 Chrome 扩展可在检测结果下方打开预填了网址和标题的申请表。
 - **会提 PR：** 在 `entries/` 里新建一个文件，然后提交 Pull Request。下面是格式说明。
 
 申请会公开显示在 GitHub 上，包括网址和你提交的证据。
@@ -78,8 +78,16 @@ node scripts/allowlist.mjs check
 
 ## 审核和撤销
 
-- PR 上的检查会核对格式、重复记录、提交人是否与 PR 作者一致，以及 `well-known` 文件。检查通过后由维护者审核证据，合并即生效。
-- 审核通过后，维护者运行 `npm run site:docs`，把生成的 `docs/` 更新纳入同一次合并。GitHub Pages 随后发布新名单，包含核验功能的扩展会在下次同步时读取它。
-- 如果发现记录有问题，任何人都可以提 PR，给它加上 `"revoked": { "date": "YYYY-MM-DD", "reason": "撤销原因" }`。记录不会删除，历史保留在网站和 Git 里。
+申请和审核都在 GitHub 上公开进行，任何人都可以查看。网站白名单页的「审核怎么做」逐句照这一节写。
+
+- **只认能核对的证据。** 2022 年 11 月 30 日以前的存档快照、草稿的版本历史、手稿照片这类陌生人自己能核对的材料，或者作者本人按[申请页](https://zhihuman.web.app/submit/)的方法证明身份。只说“是我写的”、读者觉得像人写，或者检测分数低，都不能作为依据。
+- **通常一周内回复。** 维护者通常在一周内回复申请：收录、请你补充材料，或者说明为什么不收录。
+- **随时可以撤回。** 申请还没处理时，关闭自己提交的 Issue 就算撤回。已经收录的记录，作者本人可以填[撤回或复核表](https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist-review.yml)提一个 Issue 撤下。任何人发现记录有问题，都可以提 PR，给它加上 `revoked`。撤销的记录不会删除，标明“已撤销”和原因，历史保留在网站和 Git 里。
+- **可以申请第二人复核。** 不同意审核结果时，任何人都可以填[撤回或复核表](https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist-review.yml)，写明理由。有其他项目成员时，由没有参加第一次审核的成员复核；暂时没有时，会在 Issue 里说明。
+- **读者的 👍 只用来排顺序。** 觉得申请里的内容是人写的读者，可以给申请的 Issue 点 👍。👍 只用来安排审核的先后，不决定是否收录。
+
+撤销时写成 `"revoked": { "date": "YYYY-MM-DD", "reason": "撤销原因" }`。
+
+PR 上的检查会核对格式、重复记录、提交人是否与 PR 作者一致，以及 `well-known` 文件。检查通过后由维护者审核证据，合并即生效。审核通过后，维护者运行 `npm run site:docs`，把生成的 `docs/` 更新纳入同一次合并。GitHub Pages 随后发布新名单，包含核验功能的扩展会在下次同步时读取它。
 
 核验只说明“有证据表明这篇是人写的”，不代表对内容质量或观点的认可。
