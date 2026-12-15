@@ -823,6 +823,8 @@ function appeals() {
   function openInPlace(key, after) {
     try {
       for (const a of document.querySelectorAll("a[href], link[href]")) if (a.getAttribute("href").charAt(0) !== "#") a.setAttribute("href", a.href);
+      // The form page names itself as canonical; the claim page drawn here is another page (claim.html has none).
+      for (const m of document.querySelectorAll('link[rel="canonical"], meta[property="og:url"]')) m.remove();
       history.pushState(null, "", R.reviewPath(key));
       shownPath = location.pathname;
     } catch (e) { return false; }

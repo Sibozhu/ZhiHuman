@@ -1111,6 +1111,7 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   // 「跳到正文」 still leads within the page: the appeal stays, the address keeps its path, nothing is loaded.
   await page.evaluate(() => { window.__drawn = true; });
   assert.equal(await page.$eval("a.skip", (a) => a.getAttribute("href")), "#main");
+  assert.equal(await page.$$eval('link[rel="canonical"], meta[property="og:url"]', (l) => l.length), 0, "the claim drawn in place does not name the form as its address");
   await page.focus("a.skip"); await page.keyboard.press("Enter");
   await until(page, () => location.hash === "#main");
   assert.deepEqual(await page.evaluate(() => [location.pathname, window.__drawn === true, !!document.querySelector("main:target")]), ["/review/zhihu/answer/4567", true, true]);
