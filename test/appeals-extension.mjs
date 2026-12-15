@@ -65,14 +65,40 @@ try {
   await page.bringToFront();
   console.log("ok   「有人申诉」 opens the answer's appeal page in a new tab, through the background");
 
-  // The card's own 「认为误报？去申诉」 (decision 21), beside the finished score: the model host made it, the
-  // background checks it again and opens it; nothing is sent, and the page's DOM never holds its address.
-  await page.waitForSelector(`${badge} > .zhai-offer`, { timeout: 10000 });
-  assert.deepEqual(await page.$eval(`${badge} > .zhai-offer`, (a) => [a.textContent, a.title, a.getAttribute("role"), a.getAttribute("href")]), [TEXT.appealButton, TEXT.appealGoTip, "link", null]);
+  // The card's own one-click appeal (decision 21; design A of 12-15), beside the finished score: the model host made
+  // it, the background checks it again and opens it; nothing is sent, and the page's DOM never holds its address.
+  // It is hidden until the pointer rests on the badge (150 ms) or the keyboard is on it, and slides out beside the
+  // badge, never over its own box: a click anywhere on the badge stays the badge's.
+  const chip = `${badge} > .zhai-offer`;
+  await page.waitForSelector(chip, { timeout: 10000 });
+  const look = () => page.$eval(chip, (a) => { const c = getComputedStyle(a), r = a.getBoundingClientRect(), b = a.parentElement.getBoundingClientRect();
+    return { visibility: c.visibility, opacity: Number(c.opacity), clear: r.right <= b.left || r.left >= b.right, height: r.height, side: a.parentElement.dataset.zhSide }; });
+  await page.mouse.move(0, 0);
+  assert.equal((await look()).visibility, "hidden", "not shown while nothing is on the badge");
+  // 201 has 「有人申诉」: it stays in the badge, as text, and the chip says 「我也申诉」; its label keeps the shared words.
+  assert.deepEqual(await page.$eval(chip, (a) => [a.textContent, a.getAttribute("aria-label"), a.title, a.getAttribute("role"), a.getAttribute("href")]),
+    ["我也申诉", TEXT.appealButton, TEXT.appealGoTip, "link", null]);
+  assert.equal(await page.$eval(`${badge} > .zhai-appeal`, (a) => getComputedStyle(a).textDecorationLine), "none", "「有人申诉」 without an underline");
   assert.doesNotMatch(await page.content(), /review\/new|#d=/, "the one-click appeal's address is not in the page");
-  assert.deepEqual(await page.$eval(`${badge} > .zhai-offer`, (a) => a.getAttributeNames().sort()), ["class", "role", "tabindex", "title"]);
+  assert.deepEqual(await page.$eval(chip, (a) => a.getAttributeNames().sort()), ["aria-label", "class", "role", "tabindex", "title"]);
+  // The middle of the badge is the badge's own (its score), with the entry there or not.
+  const middle = await page.$eval(badge, (b) => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest(".zhai-offer, .zhai-appeal") === null, middle), true);
+  await page.mouse.move(...middle);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal((await look()).visibility, "hidden", "a pointer passing over does not bring it out");
+  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).visibility === "visible", { timeout: 2000 }, chip);
+  await new Promise((r) => setTimeout(r, 250));
+  const out = await look();
+  assert.deepEqual([out.opacity, out.clear, out.side], [1, true, "start"], "out beside the badge, toward the card's inside (left of a right-aligned badge)");
+  assert.ok(out.height >= 20, `${out.height} px tall, and its click target 24 px or more`);
+  assert.ok(await page.$eval(chip, (a) => { const r = a.getBoundingClientRect(), before = getComputedStyle(a, "::before"); return r.height + parseFloat(before.top) * -1 + parseFloat(before.bottom) * -1 >= 24; }));
+  // The pointer leaves for the chip across the gap: it stays (300 ms), and the click opens the hand-off.
+  const at = await page.$eval(chip, (a) => { const r = a.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  await page.mouse.move(at[0] + 30, at[1], { steps: 3 });
+  await page.mouse.move(...at, { steps: 3 });
   const quiet = log.length;
-  await page.click(`${badge} > .zhai-offer`);
+  await page.mouse.click(...at);
   const card = await waitOpened(2);
   assert.match(card, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
   const c = decodeHandoff(card.split("#")[1]);
@@ -81,7 +107,25 @@ try {
   assert.equal(checkHandoff(c).ok, true);
   assert.equal(log.length, quiet, "nothing reached the website");
   await page.bringToFront();
-  console.log("ok   the answer's card offers 「认为误报？去申诉」 beside its score; the background opens /review/new/#d= with its address, the excerpt from the start, its score and scope, and no request");
+  // Gone 300 ms after the pointer leaves.
+  await page.mouse.move(0, 0);
+  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).visibility === "hidden", { timeout: 2000 }, chip);
+  // The keyboard: on the badge the chip comes out at once, the next Tab is on it, Enter opens, Escape goes back.
+  await page.focus(badge);
+  await page.keyboard.down("Shift"); await page.keyboard.press("Tab"); await page.keyboard.up("Shift");
+  await page.keyboard.press("Tab"); // the badge, by the keyboard, as :focus-visible wants
+  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-badge");
+  assert.equal((await look()).visibility, "visible", "the keyboard on the badge shows it");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-offer zh-chip", "Tab: 「有人申诉」, then the chip");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-badge", "Escape: back on the badge");
+  await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  assert.match(await waitOpened(3), /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=/);
+  await page.bringToFront();
+  console.log("ok   the answer's card: the one-click appeal comes out beside the badge on a 150 ms hover or the keyboard and goes 300 ms after, 「我也申诉」 beside 「有人申诉」, its label the shared words; the background opens /review/new/#d= with its address, the excerpt from the start, its score and scope, and no request");
 
   // The side panel, on the same answer.
   await extension.triggerAction(page);
@@ -98,7 +142,7 @@ try {
   const before = log.length;
   await panel.evaluate(() => { window.__fetches = []; const f = window.fetch; window.fetch = (...a) => { window.__fetches.push(String(a[0])); return f(...a); }; });
   await panel.click("#appeal-go");
-  const submit = await waitOpened(3);
+  const submit = await waitOpened(4);
   assert.match(submit, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
   const d = decodeHandoff(submit.split("#")[1]);
   assert.deepEqual(d, { v: 1, url: "https://www.zhihu.com/answer/201", text: excerptFromStart(job.body), s: job.pct, sc: "full", m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" });
@@ -107,8 +151,52 @@ try {
   assert.deepEqual(await panel.evaluate(() => window.__fetches), [], "the panel made no request");
   assert.equal(log.length, before, "nothing reached the website");
   await panel.click("#appeal-seen");
-  assert.equal(await waitOpened(4), "https://zhihuman.web.app/review/zhihu/answer/201");
+  assert.equal(await waitOpened(5), "https://zhihuman.web.app/review/zhihu/answer/201");
   console.log("ok   side panel: 「有人申诉」 and 「认为误报？去申诉」; the button opens /review/new/#d= with the post's address, the excerpt from the start, the score, scope, model and version, and no request");
+
+  // A question page lists its answers: the panel shows each finished one with its own entries, always shown.
+  const qUrl = "https://www.zhihu.com/question/987654321", pUrl = `${qUrl}/answer/202`;
+  const qPage = await browser.newPage();
+  await qPage.setRequestInterception(true);
+  qPage.on("request", (r) => ([qUrl, pUrl].includes(r.url()) ? r.respond({ status: 200, contentType: "text/html; charset=utf-8", body: questionHtml(answers) }) : r.abort()));
+  await qPage.goto(qUrl);
+  for (const id of [201, 202]) await qPage.waitForSelector(`[name="${id}"] .zhai-badge[data-state="done"] > .zhai-offer`, { timeout: 10000 });
+  await qPage.bringToFront();
+  await panel.click("#btn-page");
+  await panel.waitForFunction(() => document.querySelectorAll("#answer-list li button.appeal").length === 2, { timeout: 10000 });
+  const rows = await panel.$$eval("#answer-list li", (lis) => lis.map((li) => ({ key: li.dataset.key, who: li.querySelector(".who").textContent, pct: li.querySelector(".pct").textContent,
+    seen: li.querySelector("a.appeal")?.textContent ?? null, go: li.querySelector("button.appeal")?.textContent ?? null, shown: li.querySelector("button.appeal")?.getClientRects().length > 0 })));
+  const scores = await qPage.$$eval(".zhai-badge .zhai-num", (ns) => ns.map((n) => n.textContent));
+  assert.deepEqual(rows.slice(0, 2), [
+    { key: "answer:201", who: `${answers[0].name} 的回答`, pct: scores[0], seen: TEXT.appealed, go: TEXT.appealButton, shown: true },
+    { key: "answer:202", who: `${answers[1].name} 的回答`, pct: scores[1], seen: null, go: TEXT.appealButton, shown: true },
+  ]);
+  assert.match(await panel.$eval("#status", (s) => s.textContent), /这是知乎问题页，已加载 3 条回答/);
+  const listed = log.length;
+  await panel.evaluate(() => document.querySelectorAll("#answer-list li")[1].querySelector("button.appeal").click());
+  const second = decodeHandoff((await waitOpened(6)).split("#")[1]);
+  assert.deepEqual([second.url, second.sc, second.s, checkHandoff(second).ok], ["https://www.zhihu.com/answer/202", "full", Number(scores[1].replace(/\D+/g, "")), true]);
+  assert.ok(answers[1].text.startsWith(second.text));
+  await panel.evaluate(() => document.querySelector("#answer-list li a.appeal").click());
+  assert.equal(await waitOpened(7), "https://zhihuman.web.app/review/zhihu/answer/201");
+  assert.equal(log.length, listed, "nothing reached the website");
+  console.log("ok   side panel on a question page: each answer with its score and its own entries, always shown; each opens that answer's hand-off or appeal page");
+
+  // An answer's own address with more answers below it (as 知乎 always shows): the panel reads that one answer, as
+  // a single post, with its result and its entry.
+  await qPage.bringToFront();
+  await qPage.goto(pUrl);
+  await qPage.waitForSelector('[name="202"] .zhai-badge[data-state="done"]', { timeout: 10000 });
+  await panel.click("#btn-page");
+  await panel.waitForSelector("#appeal-go:not([hidden])", { timeout: 10000 });
+  assert.equal(await panel.$eval("#answer-list", (l) => l.hidden), true);
+  await panel.click("#appeal-go");
+  const permalink = decodeHandoff((await waitOpened(8)).split("#")[1]);
+  assert.equal(permalink.url, "https://www.zhihu.com/answer/202");
+  assert.ok(answers[1].text.startsWith(permalink.text));
+  await qPage.close();
+  await page.bringToFront();
+  console.log("ok   side panel on an answer's own address with more answers listed: that answer alone, with its result and 「认为误报？去申诉」");
 
   // The list was asked for once for every page: its three files, without cookies or a referrer.
   assert.deepEqual(log.map((x) => x.url.replace(/\?h=.*/, "?h=")), ["/appeals/index.json", "/appeals/m/2026-12.json?h=", "/appeals/removed.json?h="]);

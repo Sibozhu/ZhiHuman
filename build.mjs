@@ -57,7 +57,8 @@ cpSync("static", OUT, { recursive: true });
 const douban = JSON.parse(readFileSync("static/manifest.json", "utf8")).content_scripts.find(entry => entry.js.includes("douban_feed.js"));
 if (JSON.stringify(douban.matches) !== JSON.stringify(DOUBAN_MATCHES)) throw new Error("Sync static/manifest.json with DOUBAN_MATCHES");
 // Reuse each site's existing CSS registration, including optional Bilibili access.
-const motion = readFileSync("static/badge-motion.css", "utf8");
+// The dots' motion and the one-click appeal's chip are the same on every platform.
+const motion = readFileSync("static/badge-motion.css", "utf8") + "\n" + readFileSync("static/badge-offer.css", "utf8");
 for (const site of ["zhihu", "bilibili", "douban"]) {
   const file = site + "_feed.css";
   writeFileSync(OUT + "/" + file, readFileSync("static/" + file, "utf8") + "\n" + motion);

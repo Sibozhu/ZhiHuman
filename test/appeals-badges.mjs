@@ -8,7 +8,7 @@ import puppeteer from "puppeteer";
 import { TEXT } from "../src/appeal_rules.js";
 
 const bundle = (entry, name) => buildSync({ stdin: { contents: `export * from "./src/${entry}";`, resolveDir: "." }, bundle: true, write: false, format: "iife", globalName: name }).outputFiles[0].text;
-const css = (file) => readFileSync(`static/${file}`, "utf8") + readFileSync("static/badge-motion.css", "utf8");
+const css = (file) => readFileSync(`static/${file}`, "utf8") + readFileSync("static/badge-motion.css", "utf8") + readFileSync("static/badge-offer.css", "utf8");
 let passed = 0;
 const ok = (name) => { passed++; console.log("ok  ", name); };
 

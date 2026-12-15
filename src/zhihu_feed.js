@@ -1,5 +1,5 @@
 import { postLog, zhihuPost } from "./post_read.js";
-import { appealLink, badgeOwner, offerLink, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs elsewhere (the extension's background page, or the hosted detector frame) and is reached
 // through a port. Clicking a scored badge highlights that card's flagged sentences; clicking an idle one
@@ -193,14 +193,13 @@ function paint(card, st) {
   weak.style.width = `${pctWeak}%`; strong.style.width = `${pctStrong}%`;
   paintLabel(num, label);
   // 「有人申诉」 beside a score: its own small link, opened by the extension (hooks.openAppeal), never by the page.
-  const appeal = b.querySelector(`:scope > .${APPEAL}`), wanted = st.appeal && hooks.openAppeal && (st.result || st.partial) ? st.appeal : null;
-  if (!wanted) appeal?.remove();
-  else if (appeal?.dataset.link !== wanted) { appeal?.remove(); b.append(appealLink(document, wanted, APPEAL)); }
-  // 「认为误报？去申诉」 beside a finished score only (not a first part, not while sentences are being scored), when the
-  // host offered it (the list's switch is on, the build is one the board takes) and the extension can open it.
-  const go = b.querySelector(`:scope > .${OFFER}`), offered = st.offer && hooks.openSubmit && st.state === "done" && st.result && !st.pending;
-  if (!offered) go?.remove();
-  else if (!go) b.append(offerLink(document, OFFER));
+  // The one-click appeal beside a finished score only (not a first part, not while sentences are being scored), when
+  // the host offered it (the list's switch is on, the build is one the board takes) and the extension can open it.
+  // Both are drawn by the one function every platform uses (src/badges.js attachOffer). A column title's badge
+  // follows the title, so its chip opens to the right; every other 知乎 badge is right-aligned and opens to the left.
+  attachOffer(b, { prefix: "zhai", appeal: st.appeal && hooks.openAppeal && (st.result || st.partial) ? st.appeal : null,
+    offer: !!(st.offer && hooks.openSubmit && st.state === "done" && st.result && !st.pending),
+    side: b.parentElement?.matches(".Post-Title") ? "end" : "start" });
   b.title = tip; b.setAttribute("aria-label", label === PROCESSING ? tip : `AI 检测:${label}。${tip}`);
 }
 
@@ -231,7 +230,26 @@ function report() {
     if (st.state === "done") n.done++; else if (st.state === "skip") n.skip++; else if (st.state === "error" || (st.state === "incomplete" && !st.held)) n.error++; else n.wait++;
     if (st.via) n.via[st.via] = (n.via[st.via] ?? 0) + 1;
   }
+  // On a question page, each answer's finished result, in page order, for the side panel's list: who wrote it (the
+  // name the page shows), its score, and its appeal entries as the badge has them. They stay in the extension.
+  if (questionRoute(location.pathname)) n.answers = answerEntries(page);
   try { port.postMessage({ type: "stats", stats: n }); } catch { /* panel gone */ }
+}
+const ANSWERS_MAX = 60;
+function answerEntries(page) {
+  const out = [], seen = new Set();
+  for (const card of page) {
+    const key = card.dataset.zhaiKey, st = states.get(key);
+    if (!key || seen.has(key) || st?.state !== "done" || !st.result) continue;
+    seen.add(key);
+    const name = (card.querySelector('[itemprop="author"] meta[itemprop="name"]')?.content
+      ?? card.querySelector(".AuthorInfo-name, .AuthorInfo .UserLink-link, .AuthorInfo strong")?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    out.push({ key, name, pct: st.result.pct, level: st.result.level, scope: st.scope ?? null,
+      appeal: st.appeal && hooks.openAppeal ? st.appeal : null,
+      offer: typeof st.offer === "string" && hooks.openSubmit && !st.pending ? st.offer : null });
+    if (out.length >= ANSWERS_MAX) break;
+  }
+  return out;
 }
 function reportSoon() { if (reportTimer == null) reportTimer = setTimeout(report, 400); }
 

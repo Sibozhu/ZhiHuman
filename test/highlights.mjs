@@ -1,6 +1,6 @@
 // Use the real side panel and content scripts, with a deterministic worker in place of the model.
-// Run twice: with the appeals list's switch off, and on, when every finished 知乎 card also carries
-// 「认为误报？去申诉」 inside its badge. Clicking the score must still highlight, and never open the appeal.
+// Run twice: with the appeals list's switch off, and on, when every finished 知乎 card also carries the one-click
+// appeal beside its badge. Clicking the badge's middle must still highlight, and never open the appeal.
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,9 +66,9 @@ try {
     button.remove();
   }));
   const badge = '[name="201"] .zhai-badge';
-  // The reader clicks the score (the bar and the number), not the middle of the whole badge, which with the switch
-  // on is the appeal entry beside it.
-  const hit = `${badge} > .zhai-num`;
+  // The reader clicks the middle of the badge, as anyone would: with the switch on too, that is the badge's own (the
+  // appeal entry stands outside it, and only on a hover), so it highlights and never opens the website.
+  const hit = badge;
   await zhihu.waitForSelector(`${badge}[data-state="done"]`);
   if (submit) await zhihu.waitForSelector(`${badge} > .zhai-offer`, { timeout: 10000 });
   const score = await zhihu.$eval(badge, (el) => el.querySelector(".zhai-num").textContent);
@@ -142,9 +142,11 @@ try {
   assert.equal(await panel.$eval("#opt-hl", (el) => el.checked), true);
   console.log("Reopening the panel keeps the preference, and re-enabling respects manual card dismissal.");
   assert.equal(await zhihu.$$eval(".zhai-offer", (all) => all.length), submit ? 2 : 0, "the appeal entry follows the list's switch");
-  assert.deepEqual(opened, [], "no click on a score opened the website");
+  // The entry came out on the hover of those clicks, and still the middle of the badge is the badge.
+  assert.equal(await zhihu.$eval(badge, (b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest(".zhai-offer, .zhai-appeal"); }), null);
+  assert.deepEqual(opened, [], "no click on a badge opened the website");
   assert.deepEqual([...new Set(board.log.map((x) => x.url.replace(/\?.*/, "")))].sort(), ["/appeals/index.json", "/appeals/m/2026-12.json", "/appeals/removed.json"]);
-  if (submit) console.log("With 「认为误报？去申诉」 on the cards, a click on the score still highlights and dismisses, and opens nothing.");
+  if (submit) console.log("With the one-click appeal on the cards, a click on the middle of the badge still highlights and dismisses, and opens nothing.");
 } finally {
   await browser.close();
   rmSync(scratch, { recursive: true, force: true });

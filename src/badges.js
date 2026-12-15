@@ -44,18 +44,54 @@ export function appealLink(doc, link, className) {
   return a;
 }
 
-// 「认为误报？去申诉」 beside a finished score on a card (decision 21): the one-click appeal, made by the model host
-// and opened by the background (which checks it again) on the website's submit page, where nothing is sent until
-// the reader confirms. Like 「有人申诉」 it is no <a href>, and its address stays with the content script, out of
-// the page's DOM. A click on it is neither the card's link nor a reader's click on the post.
-// The words are the shared module's (TEXT.appealButton, TEXT.appealGoTip; a test holds them equal).
+// The one-click appeal beside a finished score on a card (decision 21), made by the model host and opened by the
+// background (which checks it again) on the website's submit page, where nothing is sent until the reader confirms.
+// Like 「有人申诉」 it is no <a href>, and its address stays with the content script, out of the page's DOM. A click
+// on it is neither the card's link nor a reader's click on the post. Its label and tip are the shared module's
+// words (TEXT.appealButton, TEXT.appealGoTip; a test holds them equal); what it shows is shorter (attachOffer).
 export const APPEAL_GO = "认为误报？去申诉";
 export const APPEAL_GO_TIP = "打开人乎网站的提交页：先给你看将要发送的帖子链接、开头一段摘录和分数，你确认后才会发送";
-export function offerLink(doc, className) {
-  const a = doc.createElement("span");
-  a.className = className; a.setAttribute("role", "link"); a.tabIndex = 0;
-  a.textContent = APPEAL_GO; a.title = APPEAL_GO_TIP;
-  return a;
+
+// The two entries of a badge, the same on every platform and page (知乎 cards, answers and column titles, B 站 covers
+// and video titles, 豆瓣 lists and reviews; the owner's decisions of 12-15, design A). One function draws them all, so
+// that no page has an entry another lacks:
+//   「有人申诉」 (`appeal`, the post's appeal page, or null) stays in the badge, always, as quiet text;
+//   the one-click appeal (`offer`, true when the card has one) is a small chip outside the badge's box, toward the
+//   card's inside (`side`: "start" to the left of a right-aligned badge, "end" to the right), hidden until the
+//   pointer rests on the badge for 150 ms or the keyboard is on it, and kept 300 ms after the pointer leaves
+//   (static/badge-offer.css). It reads 「申诉」, or 「我也申诉」 beside 「有人申诉」; its label and tip keep the shared
+//   words (TEXT.appealButton, TEXT.appealGoTip). A touch-only device shows it always, as a small chip.
+// The badge's own box is never the entry's: a click anywhere on it is the badge's (highlights on 知乎). `prefix` keeps
+// each platform's class names (zhai-, zhb-, zh-douban-), which its click handler looks for. A badge that takes no
+// focus of its own is given it while it has a chip, so that the keyboard reaches the chip; Escape on the chip goes
+// back to the badge.
+export const OFFER_SHORT = "申诉";
+export const OFFER_AGAIN = "我也申诉";
+export function attachOffer(badge, { prefix, appeal = null, offer = false, side = "end" }) {
+  const doc = badge.ownerDocument;
+  const appealClass = `${prefix}-appeal`, offerClass = `${prefix}-offer`;
+  let seen = badge.querySelector(`:scope > .${appealClass}`), chip = badge.querySelector(`:scope > .${offerClass}`);
+  if (seen && seen.dataset.link !== appeal) { seen.remove(); seen = null; }
+  if (appeal && !seen) { seen = appealLink(doc, appeal, appealClass); seen.classList.add("zh-seen"); }
+  if (seen && seen.parentElement !== badge) badge.append(seen);
+  if (!offer) {
+    chip?.remove();
+    delete badge.dataset.zhSide;
+    // Only the focus given for the chip goes with it: a badge that is a button (知乎, a failed 豆瓣 card) keeps its own.
+    if (badge.dataset.zhFocus) { delete badge.dataset.zhFocus; if (badge.getAttribute("role") !== "button") badge.removeAttribute("tabindex"); }
+    return;
+  }
+  if (!chip) {
+    chip = doc.createElement("span");
+    chip.className = `${offerClass} zh-chip`; chip.setAttribute("role", "link"); chip.tabIndex = 0;
+    chip.setAttribute("aria-label", APPEAL_GO); chip.title = APPEAL_GO_TIP;
+    chip.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); chip.parentElement?.focus(); } });
+  }
+  const words = seen ? OFFER_AGAIN : OFFER_SHORT;
+  if (chip.textContent !== words) chip.textContent = words;
+  if (chip.parentElement !== badge || chip.nextSibling) badge.append(chip); // last, after 「有人申诉」
+  badge.dataset.zhSide = side === "start" ? "start" : "end";
+  if (!badge.hasAttribute("tabindex")) { badge.tabIndex = 0; badge.dataset.zhFocus = "1"; }
 }
 
 export function previewLabel(pct, interrupted = false, excerpt = false) {

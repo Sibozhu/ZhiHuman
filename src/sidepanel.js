@@ -14,7 +14,7 @@ import { appealOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
-import { publicUrl, route, isDoubanWork, isDoubanPage } from "./douban.js";
+import { doubanReviewUrl, publicUrl, route, isDoubanWork, isDoubanPage } from "./douban.js";
 import { bilibiliVideo, subtitleProblem } from "./bilibili.js";
 import { compareVersions, getSeen, news, setSeen } from "./changelog.js";
 import { clock, paragraphsFromCues, timeAt } from "./subtitles.js";
@@ -51,7 +51,7 @@ const els = { engine: $("engine"), status: $("status"), progress: $("progress"),
   text: $("text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"), feedBg: $("opt-feed-bg"),
   gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), summary: $("summary"),
   sumTitle: $("sum-title"), sumLine: $("sum-line"), sumMeta: $("sum-meta"), sumDoc: $("sum-doc"), sumScope: $("sum-scope"), sumHl: $("sum-hl"), list: $("chunks"),
-  appealSeen: $("appeal-seen"), appealGo: $("appeal-go"), appealForm: $("appeal-form") };
+  appealSeen: $("appeal-seen"), appealGo: $("appeal-go"), appealForm: $("appeal-form"), answers: $("answer-list") };
 
 const params = new URLSearchParams(location.search);
 let STRONG = 0.9; // sentence mean at or above this is shown as a strong signal; set by the model's config
@@ -365,11 +365,45 @@ function renderSummary(final) {
 // The one-click appeal is put together here, from the start of the text that was scored (src/appeal_offer.js),
 // and opened by the background; nothing is sent until the reader confirms on the website.
 const appeals = createAppealsStore({ site: SITE });
-let appealRun = 0;
+let appealRun = 0, answersTab = null;
 const openInTab = (message) => ext.runtime.sendMessage(message).catch(() => false);
 function hideAppeal() {
   appealRun++;
   for (const el of [els.appealSeen, els.appealGo, els.appealForm]) if (el) el.hidden = true;
+  answersTab = null;
+  if (els.answers) { els.answers.hidden = true; els.answers.replaceChildren(); }
+}
+// A 知乎 question page is scored by its badges, answer by answer; the panel lists each answer's result as its page
+// reports it (src/zhihu_feed.js answerEntries), each with its own entries: 「有人申诉」 when the post is on the list,
+// and 「认为误报？去申诉」 with the one-click appeal its badge has (the same conditions: the list's switch, a known
+// build, an excerpt). Here they are always shown, not on hover. `answersTab` is the tab whose answers are listed.
+const ANSWER_LEVEL = { ai: "判为 AI", some: "部分有 AI 信号", clear: "未见明显 AI 信号" };
+function renderAnswers() {
+  const box = els.answers;
+  if (!box || answersTab == null) return;
+  const list = Array.isArray(feedStats.get(answersTab)?.answers) ? feedStats.get(answersTab).answers : [];
+  box.replaceChildren(...list.filter((a) => a && typeof a.key === "string" && Number.isSafeInteger(a.pct)).map((a, i) => {
+    const li = document.createElement("li");
+    li.dataset.key = a.key;
+    const who = document.createElement("span"); who.className = "who"; who.textContent = a.name ? `${a.name} 的回答` : `第 ${i + 1} 条回答`;
+    const pct = document.createElement("span"); pct.className = "pct"; pct.dataset.level = a.level ?? ""; pct.textContent = `${a.scope === "excerpt" ? "摘要 " : ""}${a.pct}% AI`;
+    pct.title = ANSWER_LEVEL[a.level] ?? "";
+    li.append(who, pct);
+    const acts = document.createElement("span"); acts.className = "acts";
+    if (typeof a.appeal === "string") {
+      const seen = document.createElement("a"); seen.className = "appeal"; seen.href = "#"; seen.textContent = els.appealSeen.textContent; seen.title = els.appealSeen.title;
+      seen.addEventListener("click", (e) => { e.preventDefault(); openInTab({ type: "open-appeal", link: a.appeal }); });
+      acts.append(seen);
+    }
+    if (typeof a.offer === "string") {
+      const go = document.createElement("button"); go.type = "button"; go.className = "appeal"; go.textContent = els.appealGo.textContent; go.title = els.appealGo.title;
+      go.addEventListener("click", () => openInTab({ type: "open-submit", url: a.offer }));
+      acts.append(go);
+    }
+    if (acts.childElementCount) li.append(acts);
+    return li;
+  }));
+  box.hidden = !box.childElementCount;
 }
 async function renderAppeal(complete, cut) {
   hideAppeal();
@@ -583,6 +617,7 @@ async function analysePage(tabId, { auto = false } = {}) {
         : `这是知乎列表页,有 ${result.list} 篇:每篇的结果显示在标题右侧的标记上,不在这里汇总。`;
       finish(scope + (feedOn ? (s ? "" : "如果页面没有显示检测标记，请刷新知乎页面。") : "「知乎卡片自动检测」当前已关闭。")
         + "开启「在网页中高亮」后，点检测标记即可高亮这一条。也可以选中正文再点检测。");
+      if (result.listKind === "question") { answersTab = tabId; renderAnswers(); }
       return;
     }
     // A video page is read from its subtitles, not its text; a selection on it is still scored as selected.
@@ -809,7 +844,9 @@ async function autoAnalyse(tabId, reloaded) {
     beginRun(); finish("这个页面无法检测(浏览器内置页面或本地页面)。");
     return;
   }
-  if (isDoubanPage(tab.url)) {
+  // A single 豆瓣 review is read like any other page, so that the panel shows its result and its appeal entry; other
+  // 豆瓣 pages are marked in the page itself.
+  if (isDoubanPage(tab.url) && !doubanReviewUrl(tab.url)) {
     if (!els.page.disabled) {
       const detail = Boolean(publicUrl(tab.url));
       beginRun();
@@ -1232,7 +1269,7 @@ els.feedBg?.addEventListener("change", () => {
   try { localStorage.setItem("feed-bg", feedBg ? "1" : "0"); } catch { /* storage unavailable */ }
   toEngine({ t: "settings" });
 });
-const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); };
+const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); if (tabId === answersTab) renderAnswers(); };
 // The model may already be in memory for the badges, or get loaded by another window: show that here too.
 const attachIfLoaded = ({ phase }) => { if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {}); };
 // ---- speed: how long the badges took, from the host's records ----

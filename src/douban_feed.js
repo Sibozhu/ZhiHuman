@@ -1,4 +1,4 @@
-import { appealLink, badgeOwner, offerLink, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 import { cleanPart, doubanKey, doubanPost, mergeParts, postLog } from "./post_read.js";
 import { extraCards, communityCards } from "./douban_cards.js";
 import { restricted, guestView, publicText, publicUrl, route, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
@@ -185,10 +185,11 @@ export function startDoubanFeed(connect, { wake, openAppeal = null, openSubmit =
     if (state === "error" || state === "incomplete") { badge.tabIndex = 0; badge.setAttribute("role", "button"); }
     else { badge.removeAttribute("tabindex"); if (row.detail) badge.setAttribute("role", "status"); else badge.removeAttribute("role"); }
     paintLabel(badge, label);
-    // 「有人申诉」 beside the score: a link of its own inside the badge, opened by the extension (not by the page).
-    if (row.appeal && outcome?.result && openAppeal) badge.append(appealLink(doc, row.appeal, APPEAL));
-    // 「认为误报？去申诉」 beside a finished score (decision 21): the host's one-click appeal, kept here, not in the page.
-    if (row.offer && state === "done" && openSubmit) badge.append(offerLink(doc, OFFER));
+    // 「有人申诉」 beside the score, and the one-click appeal beside a finished score (decision 21; the host's, kept
+    // here, not in the page): opened by the extension, not by the page, and drawn as on every platform
+    // (src/badges.js attachOffer). A 豆瓣 badge follows its title, so the chip opens to the right.
+    attachOffer(badge, { prefix: "zh-douban", appeal: row.appeal && outcome?.result && openAppeal ? row.appeal : null,
+      offer: !!(row.offer && state === "done" && openSubmit), side: "end" });
     badge.title = tip;
     badge.setAttribute("aria-label", label === PROCESSING ? tip : label);
     badge.dataset.state = state;

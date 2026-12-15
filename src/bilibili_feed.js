@@ -1,6 +1,6 @@
 import { biliPost, postLog } from "./post_read.js";
 import { countTextChars } from "./text_length.js";
-import { appealLink, badgeOwner, offerLink, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
 // home page, rankings, the recommendations next to a video) and beside the title of a video page.
 //
@@ -92,10 +92,11 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     for (const b of v.badges) {
       b.dataset.state = v.state; b.dataset.level = v.level ?? "";
       paintLabel(b, v.label);
-      // 「有人申诉」 beside a score (the host says so after the score); opened by the extension, not by the cover's link.
-      if (v.appeal && openAppeal && SCORED.has(v.state)) b.append(appealLink(doc, v.appeal, APPEAL));
-      // 「认为误报？去申诉」 beside a finished score (decision 21): the host's one-click appeal, kept here, not in the page.
-      if (v.offer && openSubmit && v.state === "done") b.append(offerLink(doc, OFFER));
+      // 「有人申诉」 beside a score (the host says so after the score), and the one-click appeal beside a finished score
+      // (decision 21; the host's, kept here, not in the page): both opened by the extension, not by the cover's link,
+      // and drawn as on every platform (src/badges.js attachOffer). Covers and titles both open to the right.
+      attachOffer(b, { prefix: "zhb", appeal: v.appeal && openAppeal && SCORED.has(v.state) ? v.appeal : null,
+        offer: !!(v.offer && openSubmit && v.state === "done"), side: "end" });
       b.title = v.tip ?? "";
       b.setAttribute("aria-label", v.label === PROCESSING ? b.title || "等待检测字幕" : v.label);
     }

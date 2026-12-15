@@ -7,12 +7,14 @@ import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } fr
 import { sentenceLevel } from "./score_summary.js";
 import { hanShare } from "./language.js";
 import { fingerprint, forFingerprint, validRecord } from "./post_record.js";
+import { LIMITS } from "./appeal_rules.js";
 
 const CHUNK = 800;
 const CACHE_MAX = 500;
 const PAUSED_MAX = 16;
 const FACTS_MAX = 64;
 const SHOWN_MAX = 200;
+const EXCERPT_MAX = LIMITS.excerptChars; // an excerpt (excerptFromStart) is at most 300 characters without white space
 // The record of one detected post (src/post_record.js): what the page said about it, taken key by key from the
 // content script's message, and what only this side knows about the detection. The content script is not asked
 // for the score, the length or the fingerprint. null when the two do not make a record the contract allows.
@@ -63,7 +65,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // rule), offer.url({ post, text, s, sc }) the address, with this build's model and version, or null; offer.on()
   // is the list's switch. Only the excerpt is kept here, never the text; nothing is asked of any website.
   // `fact` is { text, s, sc } for a whole result, null for a first part (the card is being scored again), and left
-  // out where the result is known without its text (what the host already knew): the last one stands then.
+  // out where nothing is known of the text: the last one stands then. A result the host already knew (remembered,
+  // a page following another page's job) carries the excerpt that was taken when it was scored: `remember` keeps it
+  // with the result (only on this device, never sent; the owner's decision of 12-15), so that a video page opened
+  // from a cover that was scored before still has its entry.
   const shown = new Map(); // port -> Map(key -> { post, link, fact, offered })
   function noteShown(port, key, meta, fact) {
     if (!appeals || !appealPost || typeof key !== "string") return;
@@ -104,6 +109,9 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     return typeof excerpt === "string" ? { text: excerpt, sc: typeof sc === "string" ? sc : null } : null;
   }
   const withScore = (f, result) => (f && Number.isSafeInteger(result?.pct) ? { text: f.text, sc: f.sc, s: result.pct } : null);
+  // The excerpt kept with a remembered result: { text, sc }, the text at most EXCERPT_MAX characters; else null.
+  const keptExcerpt = (x) => (x && typeof x.text === "string" && x.text.length > 0 && x.text.length <= EXCERPT_MAX
+    && (x.sc === null || typeof x.sc === "string") ? { text: x.text, sc: x.sc } : null);
   function lookUp(port, key, entry) {
     Promise.resolve().then(() => appeals.lookup(entry.post)).then((link) => {
       if (typeof link !== "string" || entry.link || !ports.has(port) || shown.get(port)?.get(key) !== entry) return;
@@ -178,7 +186,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       else if (m.type === "detail") noteDetail(r.port, r.key, withScore(r.fact, m.result));
     }
     // A page following another's job sent no text of its own here: what it was told before stands.
-    for (const port of job.followers ?? []) if (port !== job.port) { send(port, { ...m, key: job.key }); if (scored) noteShown(port, job.key, job.meta, whole ? undefined : null); }
+    // Its result is the same post's, so the excerpt of the page that sent the text goes with it.
+    for (const port of job.followers ?? []) if (port !== job.port) { send(port, { ...m, key: job.key }); if (scored) noteShown(port, job.key, job.meta, whole ? withScore(job.fact, m.result) ?? undefined : null); }
   };
   const partialMessage = (job) => ({ type: "result", partial: true, result: summarise([job.results[0]]) });
   const ms = (x) => Math.max(0, Math.round(x));
@@ -273,7 +282,8 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         if (counted) { try { noteFacts(c, entry.result); } catch { /* Statistics must not interrupt a result. */ } }
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
-        keep(c.key, { result: entry.result, used: c.used }, c.quiet);
+        const x = keptExcerpt(c.fact);
+        keep(c.key, { result: entry.result, used: c.used, ...(x ? { x } : {}) }, c.quiet);
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
         tell(c, c.detail ? { type: "detail", ...entry } : { type: "result", result: entry.result });
         // How long it took, in numbers only: nothing that says which text it was.
@@ -357,8 +367,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
           }
           else {
             if (e?.result && !quiet) onUsage?.(0);
-            send(port, e ? { type: "known", key, ...e } : { type: "unknown", key });
-            if (e?.result) noteShown(port, key, null);
+            // The page is told the result, never the excerpt kept with it.
+            const { x, ...told } = e ?? {};
+            send(port, e ? { type: "known", key, ...told } : { type: "unknown", key });
+            if (e?.result) noteShown(port, key, null, withScore(keptExcerpt(x), e.result) ?? undefined);
           }
         }
         return;

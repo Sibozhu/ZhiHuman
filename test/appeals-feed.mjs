@@ -228,17 +228,52 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   await d.run(); await later();
   assert.deepEqual(dp.of("appeal-offer").map((m) => [m.key, decode(m).sc]), [["answer:41", "head"], ["answer:41", "full"]]);
 
-  // B 站: the video's own address and the scope the page gave; a result the host already knew (no text) offers nothing.
-  const saved = {};
-  const b = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember: { load: () => saved, save: () => {}, ttlMs: 1e9, statusTtlMs: 1e9, max: 10 } });
+  // B 站: the video's own address and the scope the page gave. A result the host already knew (a video page opened
+  // from a cover scored before, also after the host restarted) offers the same: the excerpt taken when it was scored
+  // is kept with the remembered result, on this device only, and never sent to a page (the owner's decision of 12-15).
+  let saved = {};
+  const remember = { load: () => saved, save: (all) => { saved = JSON.parse(JSON.stringify(all)); }, ttlMs: 1e9, statusTtlMs: 1e9, max: 10 };
+  const b = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember });
   const ba = b.page("bili-feed");
   ba.say({ type: "score", key: "bili:BV1xx411c7mD", paragraphs: body("癸"), meta: { url: "https://www.bilibili.com/video/BV1xx411c7mD/" }, sc: "head" });
   await b.run(); await later();
-  assert.deepEqual([decode(ba.of("appeal-offer")[0]).url, decode(ba.of("appeal-offer")[0]).sc], ["https://www.bilibili.com/video/BV1xx411c7mD", "head"]);
+  const scored = decode(ba.of("appeal-offer")[0]);
+  assert.deepEqual([scored.url, scored.sc], ["https://www.bilibili.com/video/BV1xx411c7mD", "head"]);
+  const kept = saved["bili:BV1xx411c7mD"].x;
+  assert.deepEqual(kept, { text: scored.text, sc: "head" }, "the excerpt and its scope are kept with the result");
+  assert.ok(R.excerptLength(kept.text) <= R.LIMITS.excerptMax && body("癸").join("\n").startsWith(kept.text), "only the opening excerpt, not the text");
   const bb = b.page("bili-feed");
   bb.say({ type: "peek", keys: ["bili:BV1xx411c7mD"] });
   await later();
-  assert.deepEqual([bb.of("known").length, bb.of("appeal-offer").length], [1, 0], "known without its text: no offer");
+  assert.deepEqual([bb.of("known").length, bb.of("appeal-offer").length], [1, 1], "known: the same entry");
+  assert.equal(bb.of("appeal-offer")[0].url, ba.of("appeal-offer")[0].url, "the same hand-off as the page that scored it");
+  assert.equal(bb.of("known")[0].x, undefined, "the page is told the result, not the excerpt");
+  assert.ok(!JSON.stringify(bb.of("known")).includes(kept.text.slice(0, 12)));
+  // The host started again: the remembered result still has its entry.
+  const b2 = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember });
+  const bc = b2.page("bili-feed");
+  bc.say({ type: "peek", keys: ["bili:BV1xx411c7mD"] });
+  await later();
+  assert.deepEqual([bc.of("known").length, bc.of("appeal-offer").length], [1, 1], "after a restart too");
+  // A remembered entry from before (no excerpt) or a damaged one offers nothing, as before.
+  saved["bili:BV1xx411c7mD"].x = { text: "x".repeat(R.LIMITS.excerptChars + 1), sc: "head" };
+  saved["bili:BV1yy411c7mD"] = { result: saved["bili:BV1xx411c7mD"].result, at: Date.now() };
+  const b3 = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember });
+  const bd = b3.page("bili-feed");
+  bd.say({ type: "peek", keys: ["bili:BV1xx411c7mD", "bili:BV1yy411c7mD"] });
+  await later();
+  assert.deepEqual([bd.of("known").length, bd.of("appeal-offer").length], [2, 0], "known without an excerpt: no offer");
+  // A page that follows another page's job (the same video in two tabs) gets the entry with the whole result.
+  saved = {};
+  const f = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember, staged: true });
+  const fa = f.page("bili-feed"), fb = f.page("bili-feed");
+  fa.say({ type: "score", key: "bili:BV1zz411c7mD", paragraphs: body("子").concat(body("丑")), meta: { url: "https://www.bilibili.com/video/BV1zz411c7mD/" }, sc: "full" });
+  await later();
+  fb.say({ type: "score", key: "bili:BV1zz411c7mD", paragraphs: body("子").concat(body("丑")), meta: { url: "https://www.bilibili.com/video/BV1zz411c7mD/" }, sc: "full" });
+  await f.run(); await later();
+  assert.equal(fb.of("result").filter((m) => !m.partial).length, 1, "the follower has the whole result");
+  assert.equal(fb.of("appeal-offer").filter((m) => m.url).length, 1, "and its entry");
+  assert.equal(fb.of("appeal-offer").at(-1).url, fa.of("appeal-offer").at(-1).url);
   // 豆瓣: by the review's address (its own host), never for a note or a comment.
   const db = host({ name: "douban-feed", jobPrefix: "douban:", appeals: listed(), appealPost: doubanAppeal, offer, scoreIdentity: (chunks, meta) => JSON.stringify([meta.scope, chunks]) });
   const dq = db.page("douban-feed");
@@ -291,10 +326,19 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   for (const [id, words] of [["appeal-seen", R.TEXT.appealed], ["appeal-go", R.TEXT.appealButton], ["appeal-form", R.TEXT.noExcerpt]])
     assert.match(panel, new RegExp(`id="${id}"[^>]*>(<a href="#">)?${words.replace(/[？?]/g, "\\$&")}<`), id);
   assert.ok(panel.includes(`title="${R.TEXT.appealedTip}"`));
-  // src/extract.js and src/post_record.js are as this work found them (the statistics' record contract).
-  const r = spawnSync("git", ["diff", "--quiet", "ea2d633", "--", "src/extract.js", "src/post_record.js"], { cwd: ROOT });
+  // src/post_record.js is as this work found it (the statistics' record contract), and src/extract.js still reads
+  // what the records use (the author and the date): its only change since is the answer permalink read as one post
+  // (the owner's decisions of 12-15), which takes nothing away.
+  const r = spawnSync("git", ["diff", "--quiet", "ea2d633", "--", "src/post_record.js"], { cwd: ROOT });
   if (r.error || r.status > 1) console.log("     (no git: extract.js and post_record.js not compared)");
-  else assert.equal(r.status, 0, "src/extract.js and src/post_record.js unchanged");
+  else {
+    assert.equal(r.status, 0, "src/post_record.js unchanged");
+    const was = spawnSync("git", ["show", "ea2d633:src/extract.js"], { cwd: ROOT, encoding: "utf8" }).stdout;
+    const now = readFileSync(join(ROOT, "src", "extract.js"), "utf8");
+    for (const word of ["author", "published", "cardMeta(", "pageMeta(", "dateCreated", "datePublished"]) {
+      assert.equal(now.split(word).length, was.split(word).length, `src/extract.js reads ${word} as it did`);
+    }
+  }
   ok("no 已核验, no allowlist store or data, no forbidden words in src/ and static/; content scripts never ask the website; the words are the shared module's");
 }
 

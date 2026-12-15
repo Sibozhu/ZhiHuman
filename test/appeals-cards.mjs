@@ -16,7 +16,7 @@ import { answers, questionHtml, questionUrl } from "./question-fixture.mjs";
 const bundle = (contents, name) => buildSync({ stdin: { contents, resolveDir: "." }, bundle: true, write: false, format: "iife", globalName: name }).outputFiles[0].text;
 const HOST = bundle(`export { initFeed } from "./src/feed.js"; export { cardOffer } from "./src/appeal_offer.js"; export { excerptFromStart, postFromUrl } from "./src/appeal_rules.js";
   export { makeGate } from "./src/bilibili_gate.js";`, "ZhHost");
-const css = (file) => readFileSync(`static/${file}`, "utf8") + readFileSync("static/badge-motion.css", "utf8");
+const css = (file) => readFileSync(`static/${file}`, "utf8") + readFileSync("static/badge-motion.css", "utf8") + readFileSync("static/badge-offer.css", "utf8");
 const BUILD = R.BUILDS[0];
 let passed = 0;
 const ok = (name) => { passed++; console.log("ok  ", name); };
@@ -85,14 +85,28 @@ try {
   const offers = (p) => p.evaluate(() => window.toPage.filter((m) => m.type === "appeal-offer").map((m) => ({ key: m.key, url: m.url })));
   const decode = (url) => R.decodeHandoff(url.split("#")[1]);
   const pause = (ms = 150) => new Promise((r) => setTimeout(r, ms));
-  // The entry as it is in the page: the shared words, a link's role, no address of any kind in the DOM.
+  // The entry as it is in the page (src/badges.js attachOffer, the same on every platform): 「申诉」, labelled with the
+  // shared words, a link's role, hidden until the pointer rests on its badge, then beside the badge (never over it);
+  // no address of any kind in the DOM.
   async function entry(p, sel) {
-    const e = await p.$eval(sel, (a) => ({ text: a.textContent, title: a.title, role: a.getAttribute("role"), tab: a.tabIndex, attrs: a.getAttributeNames().sort(), tag: a.tagName }));
-    assert.deepEqual(e, { text: R.TEXT.appealButton, title: R.TEXT.appealGoTip, role: "link", tab: 0, attrs: ["class", "role", "tabindex", "title"], tag: "SPAN" });
+    const e = await p.$eval(sel, (a) => ({ text: a.textContent, label: a.getAttribute("aria-label"), title: a.title, role: a.getAttribute("role"), tab: a.tabIndex, attrs: a.getAttributeNames().sort(), tag: a.tagName }));
+    assert.deepEqual(e, { text: "申诉", label: R.TEXT.appealButton, title: R.TEXT.appealGoTip, role: "link", tab: 0, attrs: ["aria-label", "class", "role", "tabindex", "title"], tag: "SPAN" });
+    await p.mouse.move(0, 0);
+    await p.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).visibility === "hidden", { timeout: 2000 }, sel);
+    await out(p, sel);
+    const box = await p.$eval(sel, (a) => { const r = a.getBoundingClientRect(), b = a.parentElement.getBoundingClientRect(); return r.right <= b.left || r.left >= b.right; });
+    assert.equal(box, true, "beside the badge, not over it");
     // The page's DOM, without the scripts and styles this test put in it.
     const dom = await p.evaluate(() => { const c = document.documentElement.cloneNode(true); c.querySelectorAll("script, style").forEach((s) => s.remove()); return c.outerHTML; });
     const hit = /#d=|review\/new|zhihuman/.exec(dom);
     assert.equal(hit && dom.slice(Math.max(0, hit.index - 200), hit.index + 50), null, "the one-click appeal's address is not in the page");
+  }
+  // The pointer rests on the entry's badge: the entry comes out (after 150 ms), and the pointer may go to it.
+  async function out(p, sel) {
+    await p.$eval(sel, (a) => a.parentElement.scrollIntoView({ block: "center" }));
+    const at = await p.$eval(sel, (a) => { const r = a.parentElement.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await p.mouse.move(...at);
+    await p.waitForFunction((sel) => { const c = getComputedStyle(document.querySelector(sel)); return c.visibility === "visible" && c.opacity === "1"; }, { timeout: 2000 }, sel);
   }
   // What the extension was asked to open is what its background opens, from a page of this site.
   const accepted = (list, pageUrl) => { for (const m of list) assert.equal(openTarget(m, true, pageUrl), m.url, "the background opens it"); };
@@ -120,6 +134,7 @@ try {
     assert.equal(await p.$eval('[name="202"] .zhai-num', (n) => n.textContent), "37% AI", "the score as it was");
     // A click and Enter: the extension is asked to open it, nothing else happens.
     const before = await p.evaluate(() => window.toHost.length);
+    await out(p, '[name="202"] .zhai-offer');
     await p.click('[name="202"] .zhai-offer');
     await p.focus('[name="202"] .zhai-offer'); await p.keyboard.press("Enter");
     await pause();
@@ -134,8 +149,21 @@ try {
     await p.waitForFunction(() => !document.querySelector(".zhai-offer"));
     await p.evaluate(() => { window.switchOn = true; window.recheck(); });
     await p.waitForFunction(() => document.querySelectorAll(".zhai-offer").length === 2);
+    // Reduced motion: it only fades, it does not slide. A touch-only device (no hover, a coarse pointer): always
+    // shown, as a small chip after the score, inside the badge's line.
+    await p.mouse.move(0, 0);
+    const look = () => p.$eval('[name="201"] .zhai-offer', (a) => { const c = getComputedStyle(a); return [c.visibility, c.position, c.transform]; });
+    const cdp = await p.createCDPSession();
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await p.waitForFunction(() => getComputedStyle(document.querySelector('[name="201"] .zhai-offer')).transform === "none", { timeout: 2000 });
+    assert.deepEqual(await look(), ["hidden", "absolute", "none"]);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }] });
+    await p.waitForFunction(() => getComputedStyle(document.querySelector('[name="201"] .zhai-offer')).visibility === "visible", { timeout: 2000 });
+    assert.deepEqual(await look(), ["visible", "static", "none"]);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await p.close();
-    ok("知乎: 「认为误报？去申诉」 beside both finished scores, with the host's hand-off from the start of each answer; its click and Enter only ask the extension, which opens it; the switch takes it away and back; nothing requested");
+    ok("知乎: the one-click appeal beside both finished scores, with the host's hand-off from the start of each answer; its click and Enter only ask the extension, which opens it; the switch takes it away and back; nothing requested; reduced motion fades only, a touch-only device shows it always");
   }
   { // Folded answers: the entry says "excerpt", and a click on it is not the reader's hand on the card: an answer the
     // page then expands is not "expanded" by the reader. A click on the answer's text is (the control).
@@ -155,6 +183,7 @@ try {
       rich.classList.remove("is-collapsed"); rich.querySelector(".ContentItem-more").remove();
       rich.querySelector(".RichText").insertAdjacentHTML("beforeend", "<p>展开以后才看得到的后半段，也写得很长很长，足够再检测一次。</p>");
     }, id);
+    await out(p, '[name="301"] .zhai-offer');
     await p.click('[name="301"] .zhai-offer');
     await expand(301);
     await p.click('[name="302"] .RichText p');
@@ -201,6 +230,7 @@ try {
     assert.equal(await p.$eval(`.zhb-badge[data-bvid="${bvid(1)}"]`, (b) => b.firstChild.textContent), "37% AI");
     // The click is the extension's, never the cover's link, and no reader's click on the video.
     await p.evaluate(() => { window.left = 0; navigation.addEventListener("navigate", (e) => { window.left++; e.preventDefault(); }); });
+    await out(p, `.zhb-badge[data-bvid="${bvid(1)}"] > .zhb-offer`);
     await p.click(`.zhb-badge[data-bvid="${bvid(1)}"] > .zhb-offer`);
     await p.focus(`.zhb-badge[data-bvid="${bvid(1)}"] > .zhb-offer`); await p.keyboard.press(" ");
     await pause(300);
@@ -235,6 +265,7 @@ try {
       assert.deepEqual(d, { v: 1, url: s.meta.url, text: R.excerptFromStart(s.paragraphs.join("\n")), s: 37, sc: "full", m: BUILD.m, x: BUILD.x });
       assert.match(d.url, /^https:\/\/movie\.douban\.com\/review\/10[56]\/$/);
     }
+    await out(p, "#r105 .zh-douban-offer");
     await p.click("#r105 .zh-douban-offer");
     await p.focus("#r105 .zh-douban-offer"); await p.keyboard.press("Enter");
     await pause(300);

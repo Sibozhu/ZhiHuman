@@ -151,7 +151,8 @@ try {
   assert.match(await page.$eval("#embedded .zh-douban-badge", (el) => el.title), /正文（230 字）/);
   assert.match(await page.$eval("#embedded-short .zh-douban-badge", (el) => el.title), /当前 199 字/);
   assert.match(await page.$eval("#first .zh-douban-badge", (el) => el.title), /正文（1320 字）/);
-  assert.equal(await page.$eval("#first h2 .zh-douban-badge", (el) => getComputedStyle(el).position), "static");
+  // In the line of its title; positioned only so that its appeal chip can stand beside it (static/badge-offer.css).
+  assert.equal(await page.$eval("#first h2 .zh-douban-badge", (el) => getComputedStyle(el).position), "relative");
   assert.equal(page.url(), origin + subject);
   assert.deepEqual(overlapped, ["running", ""]);
   if (trialPanel) {

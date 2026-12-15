@@ -143,8 +143,19 @@ try {
   assert.equal(await page.evaluate(() => window.fixtureScores.filter((m) => m.key === "answer:204").length), 1);
   console.log("A newly loaded answer is detected after scrolling and hydration, using its answer URL as the key.");
 
+  // An answer's own address, with more answers listed below it (as 知乎 always shows them): that one answer, read
+  // whole as a single post, so that the side panel shows its result and appeal entry (the owner's decisions of 12-15).
   await page.evaluate(() => history.pushState(null, "", `${location.pathname}/answer/201`));
+  out = await extract();
+  assert.equal(out.list, undefined);
+  assert.deepEqual([out.source, out.url, out.paragraphs.join("\n")], ["zhihu", `${questionUrl}/answer/201`, answers[0].text]);
+  // Folded (阅读全文), or an address naming no answer on the page: the list, as before.
+  await page.$eval('[name="201"] .RichContent', (r) => r.classList.add("is-collapsed"));
   assert.equal((await extract()).list, 4);
+  await page.$eval('[name="201"] .RichContent', (r) => r.classList.remove("is-collapsed"));
+  await page.evaluate(() => history.replaceState(null, "", location.pathname.replace(/201$/, "999")));
+  assert.equal((await extract()).list, 4);
+  await page.evaluate(() => history.replaceState(null, "", location.pathname.replace(/999$/, "201")));
   await page.evaluate(() => {
     const range = new Range();
     range.selectNodeContents(document.querySelector('[name="201"] .RichText'));
@@ -153,7 +164,7 @@ try {
   out = await extract();
   assert.equal(out.source, "selection");
   assert.equal(out.paragraphs.join("\n"), answers[0].text);
-  console.log("An answer permalink with more responses still uses per-answer mode, and selections take priority.");
+  console.log("An answer permalink with more responses is read as that one answer (not while folded), and selections take priority.");
 
   await page.evaluate(() => {
     getSelection().removeAllRanges();
