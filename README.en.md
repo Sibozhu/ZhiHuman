@@ -164,19 +164,20 @@ Group lists prioritize visible public topics. A post that explicitly requires lo
 
 The sidebar settings let you turn off **自动标记 → 豆瓣** (Douban badges) and see how long detection took under **检测速度** (Detection speed). When updating to v0.20.0, your browser may ask for access to `book.douban.com`, `music.douban.com` and `www.douban.com`.
 
-## Allowlist and false positives
+## Appeals board (false positives)
 
-If you have evidence of a false positive, [submit an allowlist request](https://zhihuman.web.app/submit/). Approved content is marked **已核验** (Verified) in the Chrome extension. Tampermonkey also uses the [allowlist](https://zhihuman.web.app/allowlist/) on Zhihu. The side panel offers **仍然检测** (Check anyway).
+If you think ZhiHuman wrongly flagged a post as AI-written, put it on the [appeals board](https://zhihuman.web.app/allowlist/) (申诉公示) and let readers vote on their impression. ZhiHuman does not rate appeals or draw conclusions, and votes never change detection. The rules are on the board.
 
-- Anyone can nominate a single answer, article, or web page. The request needs evidence others can check, such as an archived copy from before November 30, 2022.
-- Authors and site owners can cover their own writing up to a cut-off date after proving ownership. Later writing is still checked, and its badge notes that the author was reviewed.
-- The Chrome extension links to a prefilled request form below a page result. You can also add a file under [`allowlist/entries/`](allowlist/entries/) and open a pull request. See [allowlist/README.md](allowlist/README.md) (in Chinese) for the format and review rules.
+- Zhihu answers and column articles, Bilibili videos, and Douban film, book, music and long reviews can be appealed, whatever their score. Appeals are anonymous and the submitter writes nothing: only an excerpt of at most 300 characters and the link to the original.
+- From 0.23.0, the side panel of the Chrome and Firefox extension shows **认为误报？去申诉** (Think it is a false positive? Appeal) below the result for such a post while the board takes one-click appeals. It opens the submit page in a new tab with the post's link, an excerpt taken by a fixed rule from the start of the checked text, the score, how much of the post was checked and the model version filled in. Nothing is sent until you confirm on the page. You can also paste a link and an excerpt on the [submit page](https://zhihuman.web.app/submit/).
+- Appealed posts are still checked and still show their score; the badge only gains a **有人申诉** (Appealed) link to the post's appeal page.
+- The old evidence-based allowlist, whose matches were not checked, was cancelled on 2026-12-15: no list stops a detection any more. Older versions still download `allowlist.json`, and the website keeps serving an empty one.
 
 ## Local inference and privacy
 
 - Checked text stays in the browser; for statistics, see above. The Chrome extension uses WebGPU when available and falls back to WASM on the CPU.
 - Model downloads can switch between Hugging Face and ModelScope and resume after an interruption. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
-- The extension includes the allowlist and downloads updates at most once a day. Matching happens locally. Opening the prefilled review form sends the detected page URL and title to GitHub.
+- At most once a day the extension downloads the public list of appealed posts from the project website. It holds only truncated hashes of post IDs and is matched locally against the posts you see. The request comes from the extension's own pages, omits credentials and the referring URL, and says nothing about what you read. A web page opens only when you click **有人申诉** or **认为误报**; what **认为误报** carries is put after the `#` of the address, which is not sent to any server, and is sent only after you confirm on the page. That address, excerpt included, stays in your browser history.
 - To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
 - To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). Subtitles are processed locally, including in the background when cover badges are enabled.
 - The toolbar action grants access to the current page. Badges use site access for `www.zhihu.com`, `movie.douban.com`, `book.douban.com`, `music.douban.com` and `www.douban.com`. Requests for public reviews, reading notes, diaries and group posts go directly to Douban at a limited rate, with credentials and the referring URL omitted.
