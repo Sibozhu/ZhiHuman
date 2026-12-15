@@ -19,7 +19,7 @@ try {
   const downloads = join(scratch, "downloads");
   const dsh = join(scratch, "dsh");
   const { version } = JSON.parse(readFileSync(join(root, "integrations/dsh/package.json"), "utf8"));
-  const userscriptVersion = "0.2.7"; // Updated independently of the DSH package.
+  const userscriptVersion = "0.2.8"; // Updated independently of the DSH package.
   const metadata = userscriptMetadata(siteUrl, userscriptVersion);
   mkdirSync(join(detector, "ort"), { recursive: true });
   mkdirSync(downloads, { recursive: true });
