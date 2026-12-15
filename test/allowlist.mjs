@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { contentKey, createMatcher, describeMatch, normalizeUrl } from "../src/allowlist.js";
+import { CHANGELOG, compareVersions } from "../src/changelog.js";
 import { ENUMS, buildIndex, checkWellKnown, loadEntries, validateAll, validateEntry } from "../scripts/allowlist.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -227,9 +228,38 @@ await test("the website builds with the allowlist and the privacy policy", async
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
     assert.match(list, /href="https:\/\/www\.zhihu\.com\/answer\/123456789"/);
     assert.match(readFileSync(join(out, "404.html"), "utf8"), /href="\/ZhiHuman\/assets\/site\.css\?v=[0-9a-f]{8}"/);
+    // One navigation everywhere, the home page's, with the page (or the part of the site it belongs to) marked.
+    const navOf = (html) => [...html.match(/<nav aria-label="网站导航">([\s\S]*?)<\/nav>/)[1].matchAll(/<a([^>]*)>([^<]*)<\/a>/g)].map(([, attrs, label]) => ({ label, current: attrs.match(/aria-current="(\w+)"/)?.[1] ?? null }));
+    const pages = { "": home, "roadmap/": roadmap, "allowlist/": list, "submit/": readFileSync(join(out, "submit", "index.html"), "utf8"),
+      "privacy/": readFileSync(join(out, "privacy", "index.html"), "utf8"), "changelog/": readFileSync(join(out, "changelog", "index.html"), "utf8"),
+      "install/chrome/": chromeGuide, "install/macos/": macGuide, "404": readFileSync(join(out, "404.html"), "utf8") };
+    const marked = { "roadmap/": ["路线图", "page"], "allowlist/": ["白名单", "page"], "submit/": ["白名单", "true"], "install/chrome/": ["安装", "true"], "install/macos/": ["安装", "true"] };
+    for (const [path, html] of Object.entries(pages)) {
+      const nav = navOf(html);
+      assert.deepEqual(nav.map((a) => a.label), ["安装", "效果", "参与开发", "路线图", "白名单", "GitHub"], path);
+      assert.deepEqual(nav.filter((a) => a.current).map((a) => [a.label, a.current]), marked[path] ? [marked[path]] : [], path);
+    }
+    // "Install" lands on the section that holds the other ways to install, not on the first screen.
+    assert.match(home, /<section class="wrap home-hero" id="other-installs"[^>]*>[\s\S]*?class="channel-strip"/);
+    assert.ok(!/<section class="scene"[^>]*id=/.test(home));
+    // Applying starts on the allowlist page, once, and the page says how a request is reviewed.
+    const applyLinks = (html) => (html.match(/href="\.\.\/submit\/"/g) ?? []).length;
+    assert.equal(applyLinks(list), 1);
+    assert.match(list, /<a class="btn primary" href="\.\.\/submit\/">被误报了？申请核验/);
+    for (const words of ["审核怎么做", "通常一周内回复", "撤回", "复核"]) assert.ok(list.includes(words), words);
+    // Versions after the newest release are listed as not out yet.
+    const released = progress.updates.find((u) => u.kind === "release").ref.slice(1);
+    const changelog = pages["changelog/"];
+    for (const e of CHANGELOG) {
+      const head = changelog.match(new RegExp(`<h2 id="v${e.version.replaceAll(".", "\\.")}">.*?</h2>`))[0];
+      assert.equal(head.includes("尚未发布"), compareVersions(e.version, released) > 0, e.version);
+    }
     const empty = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...process.env, ALLOWLIST_DIR: join(out, "none") } });
     assert.equal(empty.status, 0, empty.stderr);
-    assert.match(readFileSync(join(out, "allowlist", "index.html"), "utf8"), /名单里还没有记录/);
+    const emptyList = readFileSync(join(out, "allowlist", "index.html"), "utf8");
+    assert.match(emptyList, /名单里还没有记录/);
+    assert.equal(applyLinks(emptyList), 1, "the empty list does not ask again");
+    assert.match(emptyList, /class="entry sample"[^>]*aria-label="示例记录，不是真实记录"/);
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 
