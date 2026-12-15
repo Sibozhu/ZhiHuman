@@ -16,3 +16,25 @@ for (const button of document.querySelectorAll("[data-copy]")) {
     }
   });
 }
+
+// "复制链接" on a phone: the page's own address, to open on a computer. Where the clipboard is not allowed, the
+// address is shown, selected, for the reader to copy.
+for (const button of document.querySelectorAll("[data-copy-link]")) {
+  const field = button.parentElement.querySelector(".copy-link");
+  const status = button.parentElement.querySelector(".copy-status");
+  const address = location.href.split("#")[0];
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(address);
+      status.textContent = "已复制，到电脑上打开";
+    } catch {
+      field.value = address;
+      field.hidden = false;
+      field.focus();
+      field.select();
+      field.setSelectionRange(0, address.length);
+      status.textContent = "请复制选中的链接";
+    }
+  });
+}

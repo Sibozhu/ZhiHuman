@@ -38,7 +38,7 @@ if (!INK.startsWith('<svg class="art"')) throw Error("site/ink.svg must start wi
 // A page and its stylesheet or script are cached for an hour each. The address carries the file's hash, so a page
 // never meets the other release's file.
 const stamp = (file) => createHash("sha1").update(readFileSync(join(ROOT, "site", file))).digest("hex").slice(0, 8);
-const CSS_V = stamp("site.css"), JS_V = stamp("progress.js");
+const CSS_V = stamp("site.css"), JS_V = stamp("progress.js"), INSTALL_V = stamp("install.js");
 // The newest published extension release, whatever version main has reached. Desktop releases are published with
 // --latest=false, so "latest" is always an extension release.
 const ZIP = `${GH}/releases/latest/download/zhihuman-chrome.zip`;
@@ -63,12 +63,13 @@ const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="$
 const arrow = '<span class="arrow" aria-hidden="true">→</span>';
 
 // One navigation for every page, the home page's. The brand links home; applying for the allowlist starts on the
-// allowlist page. An item is marked on its own page ("page") and on the pages that belong to it ("true"): the
-// install guides under 安装, the how-to-apply page under 白名单.
-const NAV = [["#other-installs", "安装", /^install\//], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", "白名单", /^submit\//]];
+// allowlist page. 安装 leads to the overview of the ways to install, except on the home page, where those ways are
+// further down the same page. An item is marked on its own page ("page") and on the pages that belong to it
+// ("true"): the install guides under 安装, the how-to-apply page under 白名单.
+const NAV = [["install/", "安装", /^install\/./, "#other-installs"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", "白名单", /^submit\//]];
 const current = (p, path, within) => (p === path ? ' aria-current="page"' : within?.test(path) ? ' aria-current="true"' : "");
 function page({ path, title, description, body, scripts = "", up = "../".repeat(path.split("/").filter(Boolean).length) || "./" }) {
-  const nav = NAV.map(([p, label, within]) => `<a href="${!path && p.startsWith("#") ? "" : up}${p}"${current(p, path, within)}>${label}</a>`).join("");
+  const nav = NAV.map(([p, label, within, onHome]) => `<a href="${!path ? onHome ?? (p.startsWith("#") ? p : up + p) : up + p}"${current(p, path, within)}>${label}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -118,6 +119,11 @@ function chromeStoreButton() {
 }
 
 const progressScript = (base = "") => `<script src="${base}assets/progress.js?v=${JS_V}" defer></script>`;
+const installScript = (base = "") => `<script src="${base}assets/install.js?v=${INSTALL_V}" defer></script>`;
+
+// On a phone, above the way to install: 人乎 runs on a computer, so the reader can take this page's address there.
+// Hidden everywhere else (site.css), so it takes no room on a computer. The button appears with its script.
+const phoneHint = () => `<p class="phone-hint"><span>人乎运行在电脑上的 Chrome / Firefox 里</span><button type="button" data-copy-link hidden>复制链接</button><input class="copy-link" readonly aria-label="这个页面的链接" hidden><span class="copy-status" role="status"></span></p>`;
 
 function platformGallery() {
   const tabs = roadmap.platforms.map(({ zh }, i) =>
@@ -184,9 +190,9 @@ function home() {
   return page({
     path: "", title: "人乎（ZhiHuman） · 在本机查看 AI 写作信号",
     description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
-    scripts: progressScript(),
+    scripts: progressScript() + installScript(),
     body: `
-<section class="scene">${INK}<div class="wrap"><span class="eyebrow"><span aria-hidden="true">人 乎　 /　 开 源 文 本 检 测</span><span class="sr">人乎 / 开源文本检测</span></span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div><div class="home-actions">${chromeStoreButton()}<a href="#start" class="btn">开始使用 ↘</a></div>
+<section class="scene">${INK}<div class="wrap"><span class="eyebrow"><span aria-hidden="true">人 乎　 /　 开 源 文 本 检 测</span><span class="sr">人乎 / 开源文本检测</span></span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div>${phoneHint()}<div class="home-actions">${chromeStoreButton()}<a href="#start" class="btn">开始使用 ↘</a></div>
       <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" id="other-installs" aria-label="平台示例和其他安装方式">
   <div class="product">
     <div>
@@ -210,17 +216,17 @@ function home() {
   <p>安装后打开侧边栏，下载模型。在「自动标记」管理平台并按需授权。将鼠标移到三个圆点上可查看处理阶段。</p>
   <div class="platform-grid">${roadmap.platforms.map(({ zh }) =>
     `<article class="platform-card platform-copy"><h3>${esc(zh.name)}</h3><p>${esc(zh.scope)}</p>
-    ${ext(`${GH}/blob/main/README.md#${encodeURIComponent(zh.guide)}`, "详细指南 ↗")}</article>`).join("")}</div>
+    <a href="install/chrome/#${platformSection(zh.name)}">详细指南 →</a></article>`).join("")}</div>
 </section>
 
-<section class="wrap progress-section split">
+<section class="wrap progress-section split" id="read">
   <div>
     <h2>怎么读检测结果</h2>
     <p>卡片上的百分比表示有 AI 写作信号的句子占已检测文字的比例。「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。检测可能误报或漏报，结果仅供阅读参考。</p>
   </div>
   <div>
     <h2>内容被误报了？</h2>
-    <p>有写作记录等可核对的证据时，可以<a href="submit/">申请加入白名单</a>。审核通过的内容会标为「已核验」。</p>
+    <p>有写作记录等可核对的证据时，可以<a href="allowlist/#review">申请核验</a>。审核通过的内容会标为「已核验」。</p>
     <a href="allowlist/">查看白名单</a>
   </div>
 </section>
@@ -302,21 +308,67 @@ function copyBox(id, text, label) {
   </div>`;
 }
 
-function installGuide({ channel, title, intro, actions = "", body, copy = false }) {
+// Where each platform is explained in the Chrome guide, for the home page's cards.
+const PLATFORM_SECTION = { "知乎": "zhihu", "B 站": "bilibili", "豆瓣作品与社区": "douban" };
+function platformSection(name) {
+  if (!PLATFORM_SECTION[name]) throw Error(`scripts/site.mjs: no Chrome guide section for the platform ${name}`);
+  return PLATFORM_SECTION[name];
+}
+
+// The ways to install, in the order of the overview page: who each one suits, in one sentence.
+const CHANNELS = [
+  { channel: "chrome", name: "Chrome 扩展", suits: "适合大多数人：从商店安装、自动更新，在知乎、B 站和豆瓣边读边看分数。", recommended: true },
+  { channel: "firefox", name: "Firefox 版", suits: "适合用 Firefox 的人：功能和 Chrome 版相近，还没有上架，重启 Firefox 后要重新载入。" },
+  { channel: "tampermonkey", name: "油猴脚本", suits: "适合已经装了 Tampermonkey、只想在知乎逐条标记回答的人。" },
+  { channel: "dsh", name: "DSH Web 插件", suits: "适合用 DeepSeek Harness Web 的人：在它的面板里粘贴文字检测。" },
+  { channel: "macos", name: "macOS 桌面版", suits: "适合要检测浏览器以外文字的人：微信、备忘录、PDF 阅读器，或者屏幕上不能复制的文字。" },
+];
+
+function installIndex() {
+  return page({
+    path: "install/", title: "安装 · 人乎（ZhiHuman）",
+    description: "人乎的五种安装方式：Chrome 扩展、Firefox 版、油猴脚本、DSH Web 插件和 macOS 桌面版，各适合谁。",
+    body: `
+<section class="wrap page-head">
+  <h1>安装人乎</h1>
+  <p class="lead">人乎运行在电脑上。按你用的浏览器或要检测的地方选一种，每种都有一步一步的安装指南。</p>
+</section>
+<section class="wrap">
+  <ul class="install-cards">${CHANNELS.map(({ channel, name, suits, recommended }) => `
+    <li class="path${recommended ? " primary" : ""}">${recommended ? '<span class="tag">推荐</span>' : ""}
+      <h2 class="card-title">${name}</h2>
+      <p>${suits}</p>
+      <a href="${channel}/">${name}安装指南 ${arrow}</a>
+    </li>`).join("")}
+  </ul>
+</section>`,
+  });
+}
+
+function installGuide({ channel, title, intro, actions = "", body, copy = false, hint = false }) {
   return page({
     path: `install/${channel}/`, title: `${title} · 人乎（ZhiHuman）`,
     description: intro,
     body: `
 <section class="wrap page-head guide-head">
-  <a class="guide-back" href="../../#other-installs">← 所有安装方式</a>
+  <a class="guide-back" href="../">← 所有安装方式</a>
   <h1>${title}</h1>
   <p class="lead">${intro}</p>
+  ${hint ? phoneHint() : ""}
   ${actions ? `<div class="install-actions">${actions}</div>` : ""}
 </section>
 <section class="wrap prose guide-body">
 ${body}
+</section>
+<section class="wrap next-steps" aria-labelledby="next-steps">
+  <h2 id="next-steps">下一步</h2>
+  <nav class="channel-strip" aria-label="下一步">
+    <a href="../../#read"><strong>怎么读检测结果 ${arrow}</strong><span>百分比、初步结果和「仅开头」各是什么意思</span></a>
+    <a href="../../allowlist/#review"><strong>被误报了 ${arrow}</strong><span>带上能核对的证据，申请核验</span></a>
+    ${ext(`${GH}/issues`, "<strong>反馈问题 ↗</strong><span>到 GitHub 提一个 Issue</span>")}
+  </nav>
 </section>`,
-    scripts: copy ? '<script src="../../assets/install.js" defer></script>' : "",
+    scripts: copy || hint ? installScript("../../") : "",
   });
 }
 
@@ -324,9 +376,10 @@ function chromeGuide() {
   return installGuide({
     channel: "chrome", title: "安装 Chrome 扩展",
     intro: "需要 Chrome 121 或更新版本。",
+    hint: true,
     actions: `${chromeStoreButton()}<a href="#manual-install">手动安装 ZIP</a>`,
     body: `
-  <h2>从 Chrome 商店安装</h2>
+  <h2 id="store">从 Chrome 商店安装</h2>
   <ol>
     <li>打开上方的商店页面，点<strong>添加至 Chrome</strong>。</li>
     <li>在确认对话框里点<strong>添加扩展程序</strong>。</li>
@@ -340,24 +393,24 @@ function chromeGuide() {
   </ol>
 
   <p><strong>英文检测暂时关闭。</strong>当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。英文的讨论页和论文会提示这一点，中文的照常检测。</p>
-  <h2>讨论页</h2>
+  <h2 id="openreview">讨论页</h2>
   <p>在 OpenReview 的论文页点<strong>检测当前页面</strong>，投稿正文、每份 review、每条回复会分开检测并各自汇总。不足 200 字的发言不检测。</p>
 
-  <h2>PDF 和论文</h2>
+  <h2 id="pdf">PDF 和论文</h2>
   <p>在 Chrome 里打开 PDF（比如 arXiv 论文），点工具栏的人乎图标，再点<strong>检测当前页面</strong>。侧边栏读取整个 PDF（最多前 80 页），略过页眉页脚、公式、表格和参考文献后检测，结果只显示在侧边栏。网页里嵌入的 PDF 预览也能检测。电脑上的 PDF 可以点<strong>打开 PDF</strong>或拖进侧边栏。arXiv 的 HTML 全文按网页检测，可以在网页里高亮。</p>
 
-  <h2>管理自动标记</h2>
+  <h2 id="auto-mark">管理自动标记</h2>
   <p>点侧边栏底部的<strong>自动标记</strong>，分别管理知乎、B 站（开关名为<strong>哔哩哔哩</strong>）和豆瓣。后台检测也可以在这里关闭。</p>
   <p>新版自动标记中，「…」表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。</p>
-  <h2>在 B 站浏览</h2>
+  <h2 id="bilibili">在 B 站浏览</h2>
   <p>登录 B 站，开启<strong>哔哩哔哩</strong>（B 站）并授权访问主站、个人空间和搜索页。已开启的用户可点<strong>补齐个人空间和搜索页授权</strong>。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
-  <h2>在知乎浏览</h2>
+  <h2 id="zhihu">在知乎浏览</h2>
   <p>在知乎下点<strong>授权专栏文章页</strong>，即可在专栏标题旁查看标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>关闭侧边栏后继续检测</strong>。</p>
   <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
   <p>「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
 
-  <h2>在豆瓣浏览作品与社区</h2>
+  <h2 id="douban">在豆瓣浏览作品与社区</h2>
   <p>作品页、短评页和长评列表会优先检测屏幕里的评论。打开单篇影评、书评、乐评、游戏评测、攻略或剧评后，标题旁会显示检测标记。超过 6000 字符的长评先显示初步分数，全文完成后自动更新。</p>
   <p>还可以查看读书笔记、日记、广播、首页动态、活动详情和豆列长文。小组列表按需读取公开主帖，详情页仅在能确认访客可读时分别检测主帖与长回复。小组单帖明确要求登录时会跳过该帖。遇到限流时，悬停「暂缓读取」查看预计恢复时间。搜索页会标记可识别的长文和摘要，跳过普通作品条目。「摘要」表示只检测了页面显示的片段。通过侧边栏的<strong>自动标记 → 豆瓣</strong>可以关闭这项功能。</p>
 
@@ -368,7 +421,7 @@ function chromeGuide() {
     <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹，然后按<a href="#first-use">首次使用</a>准备模型。</li>
   </ol>
 
-  <h2>更新扩展</h2>
+  <h2 id="update">更新扩展</h2>
   <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。升级到 v0.20.0 时，Chrome 可能提示允许访问 <code>book.douban.com</code>、<code>music.douban.com</code> 和 <code>www.douban.com</code>，用于标记作品评论和社区长文。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的页面。</p>`,
   });
@@ -648,16 +701,18 @@ function sampleCard() {
 </figure>`;
 }
 
-// How a request is reviewed, in plain words: the standard, the reply time, withdrawing, and a second review.
+// How a request is reviewed: the rules of allowlist/README.md (审核和撤销), sentence for sentence (test/allowlist.mjs
+// holds the page to them), with the forms that go with them.
+const REVIEW_ISSUE = `${GH}/issues/new?template=allowlist-review.yml`;
 function reviewSection() {
   return `<section class="wrap review" id="review">
   <h2>审核怎么做</h2>
   <p class="muted">申请和审核都在 GitHub 上公开进行，任何人都可以查看。</p>
   <dl>
-    <div><dt>只认能核对的证据</dt><dd>2022 年 11 月 30 日以前的存档快照、草稿的版本历史、手稿照片这类陌生人自己能核对的材料才算数。只说“是我写的”、读者觉得像人写，或者检测分数低，都不能作为依据。</dd></div>
+    <div><dt>只认能核对的证据</dt><dd>2022 年 11 月 30 日以前的存档快照、草稿的版本历史、手稿照片这类陌生人自己能核对的材料，或者作者本人按申请页的方法证明身份。只说“是我写的”、读者觉得像人写，或者检测分数低，都不能作为依据。</dd></div>
     <div><dt>通常一周内回复</dt><dd>维护者通常在一周内回复申请：收录、请你补充材料，或者说明为什么不收录。</dd></div>
-    <div><dt>随时可以撤回</dt><dd>申请还没处理时，关闭自己提交的 Issue 就算撤回。已经收录的记录，作者本人提一个 Issue 说明即可撤下；任何人发现记录有问题，也可以提 Pull Request 撤销。撤销的记录留在名单里，标明“已撤销”和原因。</dd></div>
-    <div><dt>可以请第二个人复核</dt><dd>不同意审核结果时，在原来的 Issue 里写明理由，请另一个人重新核对证据。复核的人不是第一次审核的人。</dd></div>
+    <div><dt>随时可以撤回</dt><dd>申请还没处理时，关闭自己提交的 Issue 就算撤回。已经收录的记录，作者本人可以填${ext(REVIEW_ISSUE, "撤回或复核表")}提一个 Issue 撤下。任何人发现记录有问题，都可以提 PR，给它加上 <code>revoked</code>。撤销的记录不会删除，标明“已撤销”和原因，历史保留在网站和 Git 里。</dd></div>
+    <div><dt>可以申请第二人复核</dt><dd>不同意审核结果时，任何人都可以填${ext(REVIEW_ISSUE, "撤回或复核表")}，写明理由。有其他项目成员时，由没有参加第一次审核的成员复核；暂时没有时，会在 Issue 里说明。</dd></div>
   </dl>
 </section>`;
 }
@@ -712,13 +767,13 @@ function submitPage() {
 <section class="wrap paths">
   <article class="path primary">
     <span class="tag">推荐 · 不需要会用 Git</span>
-    <h2>填申请表</h2>
+    <h2 class="card-title">填申请表</h2>
     <p>填好网址和证据，维护者审核后代你添加。在 Chrome 扩展的检测结果下方，可以直接打开预填了网址和标题的申请表。</p>
     <div>${ext(ISSUE, `打开申请表 ${arrow}`, "btn primary")}</div>
   </article>
   <article class="path">
     <span class="tag">会用 Git</span>
-    <h2>提交 Pull Request</h2>
+    <h2 class="card-title">提交 Pull Request</h2>
     <p>在 <code>allowlist/entries/</code> 里新建一个 JSON 文件。PR 上的自动检查会核对格式、重复记录和身份证明。</p>
     <div>${ext(`${GH}/blob/main/allowlist/README.md`, `查看文件格式 ${arrow}`, "btn")}</div>
   </article>
@@ -770,7 +825,7 @@ function notFound() {
 <section class="wrap page-head">
   <p class="eyebrow">404</p>
   <h1>找不到这个页面</h1>
-  <p class="lead">链接可能已经失效。可以去<a href="${BASE}">首页</a>、<a href="${BASE}#other-installs">安装</a>或<a href="${BASE}changelog/">更新记录</a>，也可以${ext(`${GH}/issues`, "到 GitHub 反馈失效的链接 ↗")}。</p>
+  <p class="lead">链接可能已经失效。可以去<a href="${BASE}">首页</a>、<a href="${BASE}install/">安装</a>或<a href="${BASE}changelog/">更新记录</a>，也可以${ext(`${GH}/issues`, "到 GitHub 反馈失效的链接 ↗")}。</p>
 </section>` });
 }
 
@@ -823,6 +878,7 @@ export function buildSite(out) {
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "roadmap/index.html"), roadmapPage());
+  writeFileSync(join(out, "install/index.html"), installIndex());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
   writeFileSync(join(out, "install/firefox/index.html"), firefoxGuide());
   writeFileSync(join(out, "install/tampermonkey/index.html"), tampermonkeyGuide());
