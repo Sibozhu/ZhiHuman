@@ -1,0 +1,938 @@
+// The website, and the appeals board (申诉公示) on it: what scripts/site.mjs builds, and the three appeals pages in a
+// real browser. The browser runs the pages as zhihuman.web.app serves them (the hosting rewrite of /review/**, the
+// pages' CSP), against a stand-in of the endpoint contract (Apps Script, with its redirect to googleusercontent),
+// a stand-in of the Firestore REST reads, and a stand-in of Turnstile that behaves like Cloudflare's documented test
+// site keys. Nothing here reaches the network: every request the pages make is answered by this file or refused.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import puppeteer from "puppeteer";
+import * as R from "../src/appeal_rules.js";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+const T = R.TEXT;
+let n = 0;
+const test = async (name, fn) => { await fn(); n++; console.log(`ok   ${name}`); };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Builds.
+
+const DEPLOYMENT = "AKfycb" + "Stand1nEndpo1nt_for-the-appeals-site-tests";
+const ENDPOINT = `https://script.google.com/macros/s/${DEPLOYMENT}/exec`;
+const PASS_KEY = "1x00000000000000000000AA", BLOCK_KEY = "2x00000000000000000000AB", DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
+const WEBSITE = { SITE_URL: "https://zhihuman.web.app/", SITE_BASE: "/" };
+const buildAt = (out, env) => {
+  const { SITE_URL, SITE_BASE, CANONICAL_URL, REPO, APPEALS_DEPLOYMENT, TURNSTILE_SITEKEY, PULSE_DEPLOYMENT, ...rest } = process.env;
+  const r = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...rest, ...env } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return r;
+};
+const PAGES = ["", "roadmap/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "changelog/"];
+const APPEAL_PAGES = ["allowlist/index.html", "review/claim.html", "review/new/index.html"];
+const read = (out, f) => readFileSync(join(out, f), "utf8");
+const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const site = mkdtempSync(join(tmpdir(), "zh-appeals-site-"));
+const blocked = mkdtempSync(join(tmpdir(), "zh-appeals-blocked-"));
+const bare = mkdtempSync(join(tmpdir(), "zh-appeals-bare-"));
+const mirror = mkdtempSync(join(tmpdir(), "zh-appeals-mirror-"));
+process.on("exit", () => { for (const d of [site, blocked, bare, mirror]) rmSync(d, { recursive: true, force: true }); });
+buildAt(site, { ...WEBSITE, APPEALS_DEPLOYMENT: DEPLOYMENT, TURNSTILE_SITEKEY: PASS_KEY });
+buildAt(blocked, { ...WEBSITE, APPEALS_DEPLOYMENT: DEPLOYMENT, TURNSTILE_SITEKEY: BLOCK_KEY });
+buildAt(bare, WEBSITE);
+buildAt(mirror, {});
+
+await test("the website builds its pages, the board's three pages and the files installed copies fetch", () => {
+  for (const f of ["index.html", "404.html", "allowlist/index.html", "allowlist/schema.json", "allowlist.json", "review/claim.html", "review/new/index.html", "submit/index.html",
+    "privacy/index.html", "assets/site.css", "assets/grain.svg", "assets/appeals.js", "assets/submit.js", "assets/icon.svg", "assets/zhihu-question.png"]) {
+    assert.ok(existsSync(join(site, f)), f);
+  }
+  // The old extension keeps the newer of its packed list and this one: empty, dated the day the allowlist ended.
+  assert.deepEqual(JSON.parse(read(site, "allowlist.json")), { format: 1, updated: "2026-12-15", count: 0, entries: [] });
+  assert.deepEqual(readFileSync(join(site, "allowlist", "schema.json")), readFileSync(join(ROOT, "allowlist", "schema.json")));
+  // /appeals/ belongs to publish-index on the maintenance machine, never to this build.
+  assert.ok(!existsSync(join(site, "appeals")));
+  assert.ok(!existsSync(join(site, "assets", "allowlist.js")));
+  assert.ok(read(site, "privacy/index.html").includes(readFileSync(join(ROOT, "site", "privacy.html"), "utf8")));
+  for (const path of PAGES) {
+    const html = read(site, path + "index.html");
+    assert.ok(!html.includes('http-equiv="refresh"'), `${path}: the website's own pages are not redirects`);
+    assert.ok(html.includes(`<link rel="canonical" href="https://zhihuman.web.app/${path}">`), path);
+    assert.doesNotMatch(html, /github\.io/, `${path}: no link to the old copy`);
+    // Navigation and footer, the same on every page.
+    assert.ok(html.includes(">申诉公示</a>") && !/>白名单</.test(html), `${path}: navigation says 申诉公示`);
+    assert.ok(html.includes(escHtml(T.footer) + "见<a href="), `${path}: footer`);
+    assert.ok(!html.includes("申请加入白名单") && !html.includes("issues/new?template=allowlist.yml"), `${path}: no allowlist application`);
+  }
+  const home = read(site, "index.html");
+  assert.ok(home.includes('<a href="./privacy/">隐私政策</a>'));
+  assert.ok(home.includes('<a href="review/new/">提交申诉</a>') && home.includes('<a href="allowlist/">查看申诉公示</a>'));
+  assert.match(home, /src="assets\/progress\.js\?v=[0-9a-f]{8}"/);
+  assert.match(read(site, "404.html"), /href="\/assets\/site\.css\?v=[0-9a-f]{8}"[\s\S]*<a href="\/allowlist\/">申诉公示<\/a>/);
+  const roadmap = JSON.parse(readFileSync(join(ROOT, "site", "roadmap.json"), "utf8"));
+  for (const { image } of roadmap.platforms) assert.deepEqual(readFileSync(join(site, "assets", image)), readFileSync(join(ROOT, "docs", "assets", image)));
+  const desktopVersion = JSON.parse(readFileSync(join(ROOT, "desktop", "package.json"), "utf8")).version;
+  assert.ok(read(site, "install/macos/index.html").includes(`/releases/download/desktop-v${desktopVersion}/zhihuman-desktop-${desktopVersion}-arm64.dmg"`));
+  for (const [file, url] of [["install/tampermonkey/index.html", "https://zhihuman.web.app/downloads/zhihuman-zhihu.user.js"], ["install/dsh/index.html", "https://zhihuman.web.app/downloads/zhihuman-dsh.tgz"]]) {
+    assert.ok(read(site, file).includes(url), `${file} installs from ${url}`);
+  }
+});
+
+await test("no word the evidence-based allowlist used is left on the website", () => {
+  for (const path of [...PAGES, "submit/"]) {
+    const html = read(site, path + "index.html");
+    for (const w of ["已核验", "已人工核验", "核验名单", "证明身份", "可核对的证据", "申请核验"]) assert.ok(!html.includes(w), `${path}: ${w}`);
+  }
+});
+
+await test("the appeals pages are written for their CSP: no inline script, style or handler, scripts from the site only", () => {
+  for (const f of [...APPEAL_PAGES, "submit/index.html", "privacy/index.html"]) {
+    const html = read(site, f);
+    assert.ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html), `${f}: inline script`);
+    assert.ok(!/\sstyle=/.test(html) && !/<style\b/.test(html), `${f}: inline style`);
+    assert.ok(!/\son[a-z]+=/.test(html), `${f}: inline handler`);
+    for (const [, src] of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)) assert.match(src, /^(\/|\.\.\/)+assets\/(appeals|submit)\.js(\?v=[0-9a-f]{8})?$/, `${f}: ${src}`);
+    assert.ok(!html.includes("challenges.cloudflare.com"), `${f}: Turnstile is loaded only after consent, by the script`);
+  }
+  assert.ok(!/url\(\s*["']?data:/.test(read(site, "assets/site.css")), "the stylesheet asks for nothing img-src 'self' refuses");
+});
+
+await test("the pages' script is the shared rules and site/appeals.js, and renders text only as text", () => {
+  const bundle = read(site, "assets/appeals.js"), own = readFileSync(join(ROOT, "site", "appeals.js"), "utf8");
+  assert.ok(bundle.includes(own), "site/appeals.js as written");
+  assert.ok(bundle.includes(`const REJECT_SHA = "${R.REJECT_SHA}";`), "the same character table as everywhere else");
+  for (const name of Object.keys(R)) assert.match(bundle, new RegExp(`return \\{[^}]*\\b${name.replace("$", "\\$")}\\b`), `R.${name}`);
+  for (const bad of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"]) assert.ok(!bundle.includes(bad), bad);
+  assert.ok(!/setInterval/.test(own), "nothing on a timer");
+  // Settings: the endpoint and the site key reach the page; without a deployment the endpoint is empty.
+  assert.ok(read(site, "review/claim.html").includes(`data-endpoint="${ENDPOINT}" data-sitekey="${PASS_KEY}"`));
+  assert.ok(read(bare, "review/claim.html").includes('data-endpoint="" data-sitekey="0x4AAAAAAGwdWtphMnUBNYKF"'), "the public site key is the default");
+});
+
+await test("fixed text: titles, the board's rules word for word, red line 1 on all three pages and the script", () => {
+  const titles = { "allowlist/index.html": T.boardPageTitle, "review/claim.html": T.claimPageTitle, "review/new/index.html": T.submitPageTitle };
+  for (const [f, title] of Object.entries(titles)) assert.ok(read(site, f).includes(`<title>${escHtml(title)}</title>`), f);
+  const boardHtml = read(site, "allowlist/index.html");
+  assert.ok(boardHtml.includes(`<h1>${T.boardTitle}</h1>`) && boardHtml.includes(escHtml(T.lede)));
+  for (const r of T.rules) assert.ok(boardHtml.includes(`<li>${escHtml(r)}</li>`), r);
+  for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<b data-stat="${k}">—</b><span>${T.stats[k]}</span>`), k);
+  assert.ok(boardHtml.includes('id="how"') && boardHtml.includes('href="../review/new/"'));
+  // What the form says it will publish, and nothing to type but a link and an excerpt.
+  const form = read(site, "review/new/index.html");
+  assert.ok(form.includes(escHtml(T.excerptNote)) && form.includes(`placeholder="${escHtml(T.excerptHint)}"`));
+  assert.equal(form.match(/<input\b/g).length, 1, "one input: the link");
+  assert.equal(form.match(/<textarea\b/g).length, 1, "one text box: the excerpt");
+  const words = APPEAL_PAGES.map((f) => read(site, f)).join("\n") + readFileSync(join(ROOT, "site", "appeals.js"), "utf8");
+  assert.deepEqual(R.bannedIn(words.replaceAll("&quot;", '"')), [], "no word of red line 1 outside the fixed negations");
+});
+
+await test("the privacy page has the appeals section in place of the allowlist's", () => {
+  const p = readFileSync(join(ROOT, "site", "privacy.html"), "utf8");
+  assert.ok(p.includes('<h2 id="appeals">申诉公示</h2>'));
+  assert.ok(!p.includes("<h2>白名单") && !p.includes("申请加入白名单") && !p.includes("申请核验"));
+  for (const s of ["Cloud Firestore", "Cloudflare, Inc.（美国）", "不写原因", "只选原因，不写说明", "只隐藏这一段", "之后的举报只交给维护者查看", "不让搜索引擎收录", "没有数据下载或导出接口", "这个编号也不会交给 Cloudflare"]) assert.ok(p.includes(s), s);
+});
+
+await test("/submit/ forwards: a one-click appeal or a form link to /review/new/ with its # part, anything else to how to appeal", () => {
+  const html = read(site, "submit/index.html");
+  assert.ok(html.includes('<script src="../assets/submit.js"></script>'));
+  assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="0; url=../allowlist/#how"></noscript>'));
+  assert.ok(R.handoffUrl({ url: "https://www.zhihu.com/answer/1", text: "这是一段用来测试一键申诉的摘录，长度足够通过检查。", s: 50, sc: "full", m: R.BUILDS[0].m, x: R.BUILDS[0].x }).startsWith(R.SITE + "/submit/#d="),
+    "the extension's hand-off still opens /submit/ (the forward keeps it working)");
+});
+
+await test("the old GitHub Pages copy sends every page on to zhihuman.web.app, an appeal's address with its path", () => {
+  const message = (to) => `<p>人乎的网站已经搬到 zhihuman.web.app：<a href="${to}">${to}</a></p>`;
+  for (const path of [...PAGES, "submit/"]) {
+    const html = read(mirror, path + "index.html"), to = `https://zhihuman.web.app/${path}`;
+    assert.ok(html.includes(`<meta http-equiv="refresh" content="0; url=${to}">`), `${path}: refresh to ${to}`);
+    assert.ok(html.includes(`<link rel="canonical" href="${to}">`), `${path}: canonical`);
+    assert.ok(html.includes(message(to)), `${path}: the visible line`);
+    assert.ok(html.includes(`<script>location.replace(${JSON.stringify(to)} + location.search + location.hash)</script>`), `${path}: keeps the anchor`);
+    assert.equal(html.match(/<script\b/g).length, 1, `${path}: one script`);
+    assert.ok(!/<(style|nav|header|footer|img)\b|stylesheet/.test(html), `${path}: nothing but the redirect`);
+    assert.equal(html, readFileSync(join(ROOT, "docs", path, "index.html"), "utf8"), `docs/${path}index.html is up to date`);
+  }
+  assert.ok(!existsSync(join(mirror, "review", "claim.html")), "the old copy has no appeal page");
+  const notFound = read(mirror, "404.html");
+  assert.ok(notFound.includes('<meta http-equiv="refresh" content="0; url=https://zhihuman.web.app/">') && notFound.includes('<meta name="robots" content="noindex">'));
+  assert.equal(notFound, readFileSync(join(ROOT, "docs", "404.html"), "utf8"));
+  const go = /<script>([^<]+)<\/script>/.exec(notFound)[1];
+  const where = (pathname) => { let to = null; new Function("location", go)({ pathname, search: "?q=1", hash: "#merged=2", replace: (u) => { to = u; } }); return to; };
+  assert.equal(where("/ZhiHuman/review/bili/video/BV1xx411c7mD"), "https://zhihuman.web.app/review/bili/video/BV1xx411c7mD?q=1#merged=2");
+  assert.equal(where("/ZhiHuman/whatever/page"), "https://zhihuman.web.app/?q=1#merged=2");
+  assert.deepEqual(JSON.parse(read(mirror, "allowlist.json")), { format: 1, updated: "2026-12-15", count: 0, entries: [] });
+  for (const f of ["detector/index.html", "detector/detector.js", "downloads/zhihuman-zhihu.user.js", "downloads/zhihuman-dsh.tgz"]) {
+    assert.deepEqual(readFileSync(join(mirror, f)), readFileSync(join(ROOT, "docs", f)), f);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The stand-ins.
+
+const CSP = "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self'; " +
+  "connect-src https://script.google.com https://script.googleusercontent.com https://firestore.googleapis.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp" };
+const CORS = { "access-control-allow-origin": "*" };
+const json = (status, body, extra) => ({ status, headers: { ...CORS, ...extra }, contentType: "application/json; charset=utf-8", body: JSON.stringify(body) });
+
+// Firestore REST values, the way the REST API writes them.
+function toValue(v) {
+  if (typeof v === "string") return { stringValue: v };
+  if (typeof v === "boolean") return { booleanValue: v };
+  if (Number.isInteger(v)) return { integerValue: String(v) };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toValue) } };
+  if (v && typeof v === "object") return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toValue(x)])) } };
+  return { nullValue: null };
+}
+const DOCS = "projects/" + R.FIREBASE_PROJECT + "/databases/(default)/documents/";
+
+// The endpoint as the contract describes it, kept in memory: claims, votes, passes, subs and reports.
+class StandIn {
+  constructor() {
+    this.claims = new Map(); this.gone = new Map(); this.votes = new Map(); this.subs = new Set(); this.reports = new Set(); this.passes = new Map();
+    this.paused = false; this.boardPaused = false; this.firestore = "ok"; this.answers = new Map(); this.clock = Date.UTC(2026, 11, 20, 2);
+  }
+  seed(key, f = {}) {
+    const k = R.parseKey(key);
+    const c = { key, ...k, at: f.at ?? (this.clock -= 60000), nsub: f.nsub ?? 1, h: f.h ?? 0, a: f.a ?? 0, status: "open", rep: 0, rx: { ext: 0, web: 0 }, kept: false, xh: [], ...f };
+    c.n = c.h + c.a;
+    this.claims.set(key, c);
+    return c;
+  }
+  open(c) { return c && c.status === "open"; }
+  view(c) {
+    const o = { key: c.key, p: c.p, t: c.t, id: c.id, at: c.at, nsub: c.nsub, h: c.h, a: c.a, n: c.n };
+    if (c.t0) o.t0 = c.t0;
+    if (c.xe) o.xe = c.xe;
+    if (c.xw) o.xw = c.xw;
+    if (c.xh.length) o.xh = c.xh;
+    return { ...o, ...(c.extra || {}) };
+  }
+  // GET .../documents/claims/<key> and .../documents/pub/board, under the published security rules.
+  firestoreAnswer(path) {
+    if (this.firestore === "429") return json(429, { error: { code: 429, status: "RESOURCE_EXHAUSTED" } });
+    if (path === "pub/board") return this.boardPaused ? json(200, { name: DOCS + "pub/board", fields: { paused: { booleanValue: true } } }) : json(404, { error: { code: 404, status: "NOT_FOUND" } });
+    const m = /^claims\/(.+)$/.exec(path), key = m && decodeURIComponent(m[1]), c = key && this.claims.get(key);
+    if (!this.open(c)) return json(403, { error: { code: 403, status: "PERMISSION_DENIED" } });
+    const { key: _, ...fields } = this.view(c);
+    return json(200, { name: DOCS + "claims/" + key, fields: Object.fromEntries(Object.entries({ ...fields, status: "open", vis: true }).map(([k, v]) => [k, toValue(v)])), createTime: "2026-12-20T00:00:00Z", updateTime: "2026-12-20T00:00:00Z" });
+  }
+  get(q) {
+    const op = q.get("op");
+    if (op === "state") {
+      const open = [...this.claims.values()].filter((c) => this.open(c));
+      return { ok: true, claims: open.length, votes: open.reduce((s, c) => s + c.n, 0), today: 3, accepting: { submit: true, vote: true, report: true }, paused: this.paused };
+    }
+    if (this.paused) return { ok: false, error: "paused" };
+    if (op === "list") {
+      const sort = q.get("sort"), page = Number(q.get("page"));
+      if (!R.LIST.sorts.includes(sort) || !Number.isInteger(page) || page < 1 || page > R.LIMITS.pages) return { ok: false, error: "invalid" };
+      const by = { few: (x, y) => x.n - y.n || y.at - x.at, new: (x, y) => y.at - x.at, most: (x, y) => y.n - x.n || y.at - x.at }[sort];
+      const all = [...this.claims.values()].filter((c) => this.open(c)).sort(by);
+      const items = all.slice((page - 1) * R.LIMITS.page, page * R.LIMITS.page).map((c) => {
+        const o = { key: c.key, p: c.p, t: c.t, at: c.at, nsub: c.nsub, h: c.h, a: c.a };
+        if (c.t0) o.t0 = c.t0;
+        return { ...o, ...(c.listExtra || {}) };
+      });
+      return { ok: true, sort, page, items, more: page < R.LIMITS.pages && page * R.LIMITS.page < all.length };
+    }
+    if (op === "claim") {
+      const key = q.get("key");
+      if (!R.parseKey(key)) return { ok: false, error: "notfound" };
+      if (this.gone.has(key)) return { ok: true, state: "gone" };
+      const c = this.claims.get(key);
+      if (!c) return { ok: true, state: "none" };
+      return this.open(c) ? { ok: true, state: "open", claim: this.view(c) } : { ok: true, state: "hidden" };
+    }
+    return { ok: false, error: "invalid" };
+  }
+  post(raw) {
+    const r = R.checkRequest(raw);
+    if (!r.ok) return { ok: false, error: r.code };
+    if (this.paused) return { ok: false, error: "paused" };
+    if (r.token !== undefined && r.token !== DUMMY_TOKEN) return { ok: false, error: "verify" };
+    if (r.op === "pass") {
+      const exp = Math.floor(Date.now() / 1000) + 7200, nonce = R.base64url([...randomBytes(16)]), sig = R.base64url([...randomBytes(32)]);
+      const pass = exp + "." + nonce + "." + sig;
+      this.passes.set(pass, { vid: r.vid, left: R.LIMITS.passVotes });
+      return { ok: true, pass, exp, left: R.LIMITS.passVotes };
+    }
+    if (r.op === "vote") {
+      const p = this.passes.get(r.pass);
+      if (!p || p.vid !== r.vid || p.left <= 0) return { ok: false, error: "verify" };
+      const c = this.claims.get(r.key);
+      if (!this.open(c)) return { ok: false, error: "notfound" };
+      p.left--;
+      const id = r.key + "|" + r.vid, was = this.votes.has(id) ? this.votes.get(id).pick : null;
+      if (was) c[was]--;
+      if (r.pick) c[r.pick]++;
+      c.n = c.h + c.a;
+      const ut = new Date(Date.now() + this.votes.size).toISOString(), rc = R.sha256Hex("rc|" + id + "|" + r.pick + "|" + ut);
+      this.votes.set(id, { pick: r.pick, ut });
+      return { ok: true, h: c.h, a: c.a, n: c.n, mine: r.pick, rc, ut };
+    }
+    if (r.op === "submit") {
+      const g = this.gone.get(r.key);
+      if (g && g.deny) return { ok: false, error: "notAccepted" };
+      if (this.subs.has(r.key + "|" + r.vid)) return { ok: false, error: "already" };
+      this.subs.add(r.key + "|" + r.vid);
+      const slot = r.src === "ext" ? "xe" : "xw", other = r.src === "ext" ? "xw" : "xe";
+      const excerpt = r.src === "ext" ? { text: r.text, ...r.score, at: this.clock } : { text: r.text, at: this.clock };
+      let c = this.claims.get(r.key), merged = !!c, stored = false;
+      if (!c) c = this.seed(r.key, r.appeal.t0 ? { t0: r.appeal.t0, nsub: 0 } : { nsub: 0 });
+      c.nsub++;
+      if (!c[slot] && !c.xh.includes(r.src) && !(c[other] && R.sameExcerpt(c[other].text, r.text))) { c[slot] = excerpt; stored = true; }
+      return { ok: true, key: r.key, merged, nsub: c.nsub, stored };
+    }
+    if (r.op === "report") {
+      const c = this.claims.get(r.key);
+      if (!this.open(c)) return { ok: false, error: "notfound" };
+      if (this.reports.has(r.key + "|" + r.vid)) return { ok: false, error: "already" };
+      this.reports.add(r.key + "|" + r.vid);
+      let hidden = false, partHidden = false;
+      if (r.why === "mismatch") {
+        c.rx[r.part]++;
+        const slot = r.part === "ext" ? "xe" : "xw";
+        if (c.rx[r.part] >= 3 && !c.kept && c[slot]) { delete c[slot]; c.xh = [...c.xh, r.part].sort(); partHidden = true; }
+      } else if (++c.rep >= 3 && !c.kept) { c.status = "hidden"; hidden = true; }
+      return { ok: true, hidden, partHidden };
+    }
+    return { ok: false, error: "invalid" };
+  }
+}
+
+// Cloudflare's test site keys: 1x…AA always passes, 2x…AB always fails (the widget calls error-callback). The token
+// is Cloudflare's documented dummy token. What each widget was asked for is kept for the tests to look at.
+const TURNSTILE_JS = `window.turnstile = { _n: 0,
+  render(el, o) { const id = "w" + (++this._n), all = JSON.parse(sessionStorage.getItem("__renders") || "[]");
+    all.push({ sitekey: o.sitekey, action: o.action, appearance: o.appearance }); sessionStorage.setItem("__renders", JSON.stringify(all));
+    setTimeout(() => { if (o.sitekey === "${BLOCK_KEY}") o["error-callback"]("110200"); else o.callback("${DUMMY_TOKEN}"); }, 25); return id; },
+  remove() {}, reset() {}, ready(cb) { cb(); } };`;
+
+// What zhihuman.web.app answers: the build, with the hosting rules the appeals pages need (the private hosting
+// configuration must have the same): /review and /review/ go to the board, /review/** is the appeal page, and the
+// board's pages, the form, /submit/ and the privacy page carry the CSP above.
+function hosting(dir, path) {
+  if (path === "/review" || path === "/review/") return { status: 301, headers: { location: "/allowlist/" } };
+  let file = path === "/review/new/" || path === "/review/new" ? "/review/new/index.html" : path.startsWith("/review/") ? "/review/claim.html" : path.endsWith("/") ? path + "index.html" : path;
+  let status = 200;
+  if (file.includes("..") || !existsSync(join(dir, file))) { file = "/404.html"; status = 404; }
+  const headers = { "x-content-type-options": "nosniff" };
+  if (/^\/(allowlist|review|submit|privacy)\//.test(path)) headers["content-security-policy"] = CSP;
+  if (/^\/(allowlist|review)\//.test(path)) headers["x-robots-tag"] = "noindex";
+  return { status, headers, contentType: TYPES[extname(file)] || "application/octet-stream", body: readFileSync(join(dir, file)) };
+}
+
+const browser = await puppeteer.launch({ args: ["--no-sandbox"] });
+process.on("exit", () => browser.process()?.kill());
+const ctxs = [];
+async function browserProfile() { const c = await browser.createBrowserContext(); ctxs.push(c); return c; }
+
+// A tab of a separate browser profile (its own storage: another "browser" to the board). `log` holds every request.
+async function tab(standIn, { dir = site, width = 1280, height = 900, dark = false, profile } = {}) {
+  const ctx = profile || await browserProfile();
+  const page = await ctx.newPage();
+  const log = [], errors = [];
+  page.log = log; page.errors = errors; page.profile = ctx;
+  await page.setViewport({ width, height });
+  await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
+  await page.evaluateOnNewDocument(() => {
+    const realNow = Date.now;
+    window.__shift = 0;
+    Date.now = () => realNow() + window.__shift;
+    window.__intervals = 0;
+    const si = window.setInterval;
+    window.setInterval = function () { window.__intervals++; return si.apply(this, arguments); };
+    window.__csp = [];
+    document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));
+  });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => { if (process.env.DEBUG) console.log("console:", m.text()); });
+  page.on("dialog", (d) => { errors.push("dialog: " + d.message()); d.dismiss(); });
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const u = new URL(req.url()), entry = { host: u.host, path: u.pathname, query: u.searchParams, method: req.method(), body: req.postData() };
+    log.push(entry);
+    if (req.method() === "OPTIONS") return req.respond({ status: 403, body: "" });
+    if (u.host === "zhihuman.web.app" || u.host === "zhihuman.firebaseapp.com") return req.respond(hosting(dir, decodeURIComponent(u.pathname)));
+    if (u.host === "firestore.googleapis.com") {
+      const prefix = "/v1/" + DOCS;
+      if (req.method() !== "GET" || !u.pathname.startsWith(prefix) || u.search) return req.respond(json(400, {}));
+      return req.respond(standIn.firestoreAnswer(u.pathname.slice(prefix.length)));
+    }
+    if (u.host === "script.google.com" && u.pathname === `/macros/s/${DEPLOYMENT}/exec`) {
+      // Apps Script answers on script.googleusercontent.com, after a redirect.
+      const answer = req.method() === "POST" ? standIn.post(req.postData() || "") : standIn.get(u.searchParams);
+      entry.op = req.method() === "POST" ? (() => { try { return JSON.parse(req.postData()).op; } catch { return "?"; } })() : u.searchParams.get("op");
+      entry.answer = answer;
+      const id = String(standIn.answers.size + 1);
+      standIn.answers.set(id, answer);
+      return req.respond({ status: 302, headers: { ...CORS, location: `https://script.googleusercontent.com/macros/echo?user_content_key=${id}&lib=standin` }, body: "" });
+    }
+    if (u.host === "script.googleusercontent.com" && u.pathname === "/macros/echo") return req.respond(json(200, standIn.answers.get(u.searchParams.get("user_content_key")) || { ok: false, error: "busy" }));
+    if (u.href === "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit") return req.respond({ status: 200, contentType: "text/javascript", headers: CORS, body: TURNSTILE_JS });
+    entry.refused = true;
+    return req.abort();
+  });
+  return page;
+}
+const go = (page, path) => page.goto("https://zhihuman.web.app" + path, { waitUntil: "load" });
+const text = (page) => page.evaluate(() => document.body.innerText);
+const until = (page, fn, arg) => page.waitForFunction(fn, { timeout: 8000 }, arg);
+const untilText = (page, s) => until(page, (s) => document.body.innerText.includes(s), s);
+const posts = (page, op) => page.log.filter((e) => e.host === "script.google.com" && e.method === "POST" && (!op || e.op === op));
+const gets = (page, op) => page.log.filter((e) => e.host === "script.google.com" && e.method === "GET" && (!op || e.op === op));
+const claimReads = (page) => page.log.filter((e) => e.host === "firestore.googleapis.com" && e.path.includes("/claims/"));
+const cloudflare = (page) => page.log.filter((e) => e.host === "challenges.cloudflare.com");
+async function clean(page) {
+  assert.deepEqual(page.errors, [], "no script errors");
+  assert.deepEqual(await page.evaluate(() => window.__csp), [], "nothing the CSP refuses");
+  assert.deepEqual(page.log.filter((e) => e.refused || e.method === "OPTIONS").map((e) => e.method + " " + e.host + e.path), [], "no request outside the stand-ins, no preflight");
+  for (const e of page.log.filter((x) => x.host === "script.google.com" && x.method === "POST")) assert.notEqual(e.answer?.error, "invalid", "every body the page sent passes checkRequest: " + e.body);
+}
+const click = async (page, sel) => { await page.waitForSelector(sel, { visible: true, timeout: 8000 }); await page.click(sel); };
+const clickText = async (page, selector, label) => {
+  const handle = await until(page, ([sel, label]) => [...document.querySelectorAll(sel)].find((b) => b.textContent.trim() === label && b.offsetParent !== null) || null, [selector, label]);
+  await handle.asElement().click();
+};
+const agree = (page) => click(page, "[data-agree]");
+const posted = (e) => JSON.parse(e.body);
+// What the stand-in Turnstile was asked to render in this tab (kept across the tab's navigations).
+const renders = async (page, fn) => JSON.parse(await page.evaluate(() => sessionStorage.getItem("__renders") || "[]")).map(fn);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The appeal page.
+
+const EXT_TEXT = "这是扩展从检测正文开头取出的一段摘录，用来看申诉页怎样显示它。第二句也在这里。";
+const WEB_TEXT = "这是提交人从原文里复制粘贴的一段文字，网站表单提交的摘录。";
+const BUILD = R.BUILDS[0];
+
+await test("an appeal page: the post, both excerpts with their labels, the score as measured, the vote, no title or author", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:4242", { nsub: 3, h: 12, a: 7, xe: { text: EXT_TEXT, s: 82, sc: "head", m: BUILD.m, v: BUILD.x, at: Date.UTC(2026, 11, 20, 3) }, xw: { text: WEB_TEXT, at: Date.UTC(2026, 11, 21, 3) } });
+  const page = await tab(s);
+  await go(page, "/review/zhihu/answer/4242");
+  await untilText(page, T.question);
+  const body = await text(page);
+  for (const want of ["知乎 · 回答", T.original, "（zhihu.com）", R.fill(T.firstAt, { date: "2026-12-20" }), R.fill(T.count, { n: 3 }), T.excerptExt, EXT_TEXT, T.sourceExt,
+    `提交人的人乎扩展测得：82% AI（模型 ${BUILD.m}，扩展 ${BUILD.x}；只测了开头）`, T.excerptWeb, WEB_TEXT, T.sourceWeb, "2026-12-21",
+    R.fill(T.total, { h: 12, a: 7, n: 19 }), T.refresh, T.disclaimer, T.report, T.picks.h, T.picks.a]) assert.ok(body.includes(want), want);
+  assert.ok(body.indexOf(EXT_TEXT) < body.indexOf(WEB_TEXT), "the one-click excerpt first");
+  assert.equal(await page.title(), T.claimPageTitle);
+  const link = await page.$eval(".appeal-link a", (a) => ({ href: a.href, rel: a.rel, target: a.target }));
+  assert.deepEqual(link, { href: "https://www.zhihu.com/answer/4242", rel: "noopener noreferrer nofollow ugc", target: "_blank" });
+  // The same two buttons: same size, same colours, the 「像人写」 one on the left, nothing marked as ahead.
+  const looks = await page.$$eval(".pick", (bs) => bs.map((b) => { const c = getComputedStyle(b), r = b.getBoundingClientRect();
+    return { label: b.textContent, left: r.left, look: [r.width, r.height, c.color, c.backgroundColor, c.borderColor, c.fontSize, c.fontWeight, c.boxShadow].join("|") }; }));
+  assert.deepEqual(looks.map((l) => l.label), [T.picks.h, T.picks.a]);
+  assert.ok(looks[0].left < looks[1].left);
+  assert.equal(looks[0].look, looks[1].look);
+  assert.ok(!body.includes("多数"));
+  assert.deepEqual(R.bannedIn(body), []);
+  // One direct read of the claim and of the board switch; the endpoint is not asked.
+  assert.equal(claimReads(page).length, 1);
+  assert.equal(page.log.filter((e) => e.host === "firestore.googleapis.com" && e.path.endsWith("/pub/board")).length, 1);
+  assert.equal(gets(page).length, 0);
+  assert.equal(cloudflare(page).length, 0, "only reading loads nothing from Cloudflare");
+  await clean(page);
+});
+
+await test("voting: the one-time notice first, then a pass and the vote; change, withdraw and vote again", async () => {
+  const s = new StandIn();
+  s.seed("bili:video:BV1xx411c7mD", { h: 2, a: 5, xw: { text: WEB_TEXT, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/review/bili/video/BV1xx411c7mD");
+  await untilText(page, R.fill(T.total, { h: 2, a: 5, n: 7 }));
+  await click(page, '.pick[data-pick="h"]');
+  await untilText(page, T.consent);
+  assert.ok((await text(page)).includes(T.privacyLabel));
+  assert.equal(await page.$eval(".picks", (p) => p.hidden), true, "the notice stands in place of the buttons");
+  await click(page, "[data-decline]");
+  assert.equal(await page.$(".consent"), null);
+  assert.equal(cloudflare(page).length, 0, "declined: nothing loaded");
+  assert.equal(posts(page).length, 0);
+  await click(page, '.pick[data-pick="h"]');
+  assert.equal(cloudflare(page).length, 0, "nothing before agreeing");
+  await agree(page);
+  await untilText(page, R.fill(T.total, { h: 3, a: 5, n: 8 }));
+  await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
+  assert.equal(cloudflare(page).length, 1);
+  assert.deepEqual(await renders(page, (r) => [r.sitekey, r.action, r.appearance]), [[PASS_KEY, R.ACTIONS.pass, "interaction-only"]]);
+  assert.deepEqual(posts(page).map((e) => e.op), ["pass", "vote"]);
+  const first = posted(posts(page, "vote")[0]);
+  assert.deepEqual(Object.keys(first).sort(), ["key", "op", "pass", "pick", "vid", "xb"]);
+  assert.equal(first.pick, "h");
+  assert.equal(first.key, "bili:video:BV1xx411c7mD");
+  assert.equal(first.vid, await page.evaluate((k) => localStorage.getItem(k), R.STORAGE.vid));
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), R.STORAGE.consent), R.STORAGE.consentValue);
+  assert.deepEqual(await page.$$eval(".pick", (bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["true", "false"]);
+  // 改选: the other pick, with the receipt of the vote held.
+  await click(page, "[data-change]");
+  await untilText(page, R.fill(T.total, { h: 2, a: 6, n: 8 }));
+  await untilText(page, R.fill(T.mine, { pick: T.picks.a }));
+  const change = posted(posts(page, "vote")[1]);
+  assert.equal(change.pick, "a");
+  assert.equal(change.prev.pick, "h");
+  assert.match(change.prev.ut, R.UT_RE);
+  assert.match(change.prev.rc, R.RC_RE);
+  // 撤回, then a vote again: from a withdrawn vote the receipt says null.
+  await click(page, "[data-withdraw]");
+  await untilText(page, R.fill(T.total, { h: 2, a: 5, n: 7 }));
+  assert.equal(await page.$("[data-withdraw]"), null);
+  assert.deepEqual(await page.$$eval(".pick", (bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "false"]);
+  assert.equal(posted(posts(page, "vote")[2]).pick, null);
+  await click(page, '.pick[data-pick="a"]');
+  await untilText(page, R.fill(T.total, { h: 2, a: 6, n: 8 }));
+  assert.equal(posted(posts(page, "vote")[3]).prev.pick, null);
+  assert.equal(posts(page, "pass").length, 1, "one pass for all four");
+  assert.equal(cloudflare(page).length, 1);
+  // Clicking the pick already held sends nothing.
+  await page.click('.pick[data-pick="a"]');
+  assert.equal(posts(page, "vote").length, 4);
+  // Another visit: no notice again, and the reader's pick is shown from this browser's own record.
+  const tab2 = await tab(s, { profile: page.profile });
+  await go(tab2, "/review/bili/video/BV1xx411c7mD");
+  await untilText(tab2, R.fill(T.mine, { pick: T.picks.a }));
+  await click(tab2, "[data-change]");
+  await untilText(tab2, R.fill(T.total, { h: 3, a: 5, n: 8 }));
+  assert.equal(await tab2.$(".consent"), null, "agreed once, not asked again");
+  assert.equal(posts(tab2, "pass").length, 1, "a new tab gets its own pass (sessionStorage)");
+  // A second browser has its own vote.
+  const other = await tab(s);
+  await go(other, "/review/bili/video/BV1xx411c7mD");
+  await click(other, '.pick[data-pick="a"]');
+  await agree(other);
+  await untilText(other, R.fill(T.total, { h: 3, a: 6, n: 9 }));
+  assert.notEqual(posted(posts(other, "vote")[0]).vid, first.vid);
+  for (const p of [page, tab2, other]) await clean(p);
+});
+
+await test("a used-up pass is renewed once and the vote goes through; a blocked Turnstile sends nothing", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:article:77", { xe: { text: EXT_TEXT, s: 15, sc: "full", m: BUILD.m, v: BUILD.x, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/review/zhihu/article/77");
+  await click(page, '.pick[data-pick="h"]');
+  await agree(page);
+  await untilText(page, R.fill(T.total, { h: 1, a: 0, n: 1 }));
+  for (const p of s.passes.values()) p.left = 0;
+  await click(page, "[data-change]");
+  await untilText(page, R.fill(T.total, { h: 0, a: 1, n: 1 }));
+  assert.deepEqual(posts(page).map((e) => e.op), ["pass", "vote", "vote", "pass", "vote"]);
+  assert.ok(!(await text(page)).includes(R.ERRORS.verify));
+  await clean(page);
+
+  const no = await tab(s, { dir: blocked });
+  await go(no, "/review/zhihu/article/77");
+  await click(no, '.pick[data-pick="a"]');
+  await agree(no);
+  await untilText(no, T.turnstileError);
+  assert.equal(posts(no).length, 0, "no token, no request");
+  assert.equal(s.claims.get("zhihu:article:77").n, 1);
+  await clean(no);
+});
+
+await test("no polling: one read on opening, one when the tab comes back after 15 s, the button at most every 10 s", async () => {
+  const s = new StandIn();
+  s.seed("douban:www:1234567", { t0: "movie", h: 1, a: 1, xw: { text: WEB_TEXT, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/review/douban/www/1234567");
+  await untilText(page, "豆瓣 · 影评");
+  assert.equal(await page.$eval(".appeal-link a", (a) => a.href), "https://movie.douban.com/review/1234567/", "豆瓣 links the review's own host (t0)");
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(claimReads(page).length, 1);
+  const back = () => page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); document.dispatchEvent(new Event("visibilitychange")); });
+  await back();
+  assert.equal(claimReads(page).length, 1, "back within 15 s: no read");
+  await page.evaluate((ms) => { window.__shift += ms; }, R.LIMITS.refocusMs + 1000);
+  s.claims.get("douban:www:1234567").h = 5;
+  s.claims.get("douban:www:1234567").n = 6;
+  await back();
+  await untilText(page, R.fill(T.total, { h: 5, a: 1, n: 6 }));
+  assert.equal(claimReads(page).length, 2);
+  await page.click("[data-refresh]");
+  assert.equal(claimReads(page).length, 2, "the button within 10 s of the last read: nothing");
+  await page.evaluate((ms) => { window.__shift += ms; }, R.LIMITS.refreshMs + 1000);
+  await page.click("[data-refresh]");
+  await page.click("[data-refresh]");
+  await until(page, () => true);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(claimReads(page).length, 3);
+  assert.equal(await page.evaluate(() => window.__intervals), 0);
+  assert.equal(gets(page, "claim").length, 0);
+  await clean(page);
+});
+
+await test("reporting: fixed reasons, no note; three browsers hide the appeal, three 「摘录不是原文」 hide only that excerpt", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:999", { xe: { text: EXT_TEXT, s: 60, sc: "full", m: BUILD.m, v: BUILD.x, at: s.clock }, xw: { text: WEB_TEXT, at: s.clock } });
+  s.seed("zhihu:answer:998", { xw: { text: WEB_TEXT, at: s.clock } });
+  const report = async (page, why, part) => {
+    await click(page, "[data-report]");
+    await page.click(`input[name="why"][value="${why}"]`);
+    if (part) await page.click(`input[name="part"][value="${part}"]`);
+    await clickText(page, ".report-form button", T.reportSend);
+    if (!(await page.evaluate(() => !!document.querySelector(".consent")))) return;
+    await agree(page);
+  };
+  const first = await tab(s);
+  await go(first, "/review/zhihu/answer/999");
+  await click(first, "[data-report]");
+  const labels = await first.$$eval(".report-form label", (ls) => ls.map((l) => l.textContent.trim()));
+  assert.deepEqual(labels.slice(0, 6), Object.values(R.REPORT_REASONS));
+  assert.ok(!labels.includes("其他"));
+  assert.equal(await first.$(".report-form textarea, .report-form input[type=text]"), null, "no note");
+  assert.equal(await first.$eval("[data-parts]", (f) => f.hidden), true);
+  await first.click('input[name="why"][value="mismatch"]');
+  assert.equal(await first.$eval("[data-parts]", (f) => f.hidden), false);
+  assert.deepEqual(await first.$$eval("[data-parts] label", (ls) => ls.map((l) => l.textContent.trim())), [R.PARTS.ext, R.PARTS.web]);
+  await first.click('input[name="part"][value="web"]');
+  await clickText(first, ".report-form button", T.reportSend);
+  await agree(first);
+  await untilText(first, T.reported);
+  const sent = posted(posts(first, "report")[0]);
+  assert.deepEqual(Object.keys(sent).sort(), ["key", "op", "part", "token", "vid", "why", "xb"]);
+  assert.deepEqual([sent.why, sent.part, sent.token], ["mismatch", "web", DUMMY_TOKEN]);
+  assert.deepEqual(await renders(first, (r) => r.action), [R.ACTIONS.report]);
+  // The same browser again: already.
+  const firstAgain = await tab(s, { profile: first.profile });
+  await go(firstAgain, "/review/zhihu/answer/999");
+  await report(firstAgain, "spam");
+  await untilText(firstAgain, R.errorText("already", "report"));
+  // Two more browsers on the same excerpt: only that excerpt is hidden, the vote goes on.
+  for (let i = 0; i < 2; i++) {
+    const p = await tab(s);
+    await go(p, "/review/zhihu/answer/999");
+    await report(p, "mismatch", "web");
+    await untilText(p, i === 1 ? T.reportedExcerpt : T.reported);
+    if (i === 1) {
+      const t = await text(p);
+      assert.ok(t.includes(T.excerptHidden) && !t.includes(WEB_TEXT) && t.includes(EXT_TEXT));
+    }
+    await clean(p);
+  }
+  const later = await tab(s);
+  await go(later, "/review/zhihu/answer/999");
+  await untilText(later, T.excerptHidden);
+  assert.ok(!(await text(later)).includes(WEB_TEXT));
+  assert.ok(await later.$(".pick"), "voting goes on");
+  // Three browsers with another reason hide the whole appeal.
+  for (let i = 0; i < 3; i++) {
+    const p = await tab(s);
+    await go(p, "/review/zhihu/answer/998");
+    await report(p, ["spam", "illegal", "harass"][i]);
+    await untilText(p, i === 2 ? T.reportedHidden : T.reported);
+    if (i === 2) {
+      const t = await text(p);
+      assert.ok(t.includes(T.hidden) && !t.includes(WEB_TEXT) && !t.includes(T.question));
+      assert.equal(await p.$(".pick, [data-report], .appeal-link"), null);
+    }
+    await clean(p);
+  }
+  for (const p of [first, firstAgain, later]) await clean(p);
+});
+
+await test("hidden, deleted, missing and paused appeals, a bad address, and Firestore out of reads", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:1", { status: "hidden", xw: { text: WEB_TEXT, at: s.clock } });
+  s.gone.set("zhihu:answer:2", { why: "infringe", deny: true });
+  s.seed("zhihu:answer:3", { h: 4, a: 4, xw: { text: WEB_TEXT, at: s.clock } });
+  const state = async (path, want) => {
+    const page = await tab(s);
+    await go(page, path);
+    await untilText(page, want);
+    return page;
+  };
+  let p = await state("/review/zhihu/answer/1", T.hidden);
+  assert.ok(!(await text(p)).includes(WEB_TEXT) && !(await p.$(".pick, .appeal-link, [data-report]")));
+  assert.deepEqual(gets(p).map((e) => e.op), ["claim"], "Firestore cannot read it: the endpoint says why");
+  await clean(p);
+  p = await state("/review/zhihu/answer/2", T.gone);
+  const goneText = await p.$eval("#appeals", (e) => e.innerText.trim());
+  assert.equal(goneText, T.gone, "no reason, ever");
+  await clean(p);
+  p = await state("/review/zhihu/answer/5", T.none);
+  assert.equal(await p.$eval("[data-submit]", (a) => a.href), R.submitFormUrl("https://www.zhihu.com/answer/5"));
+  await clean(p);
+  s.boardPaused = true;
+  p = await state("/review/zhihu/answer/3", T.paused);
+  assert.equal(gets(p).length, 0);
+  assert.ok(!(await text(p)).includes(WEB_TEXT));
+  await clean(p);
+  s.boardPaused = false;
+  for (const bad of ["/review/zhihu/answer/12a", "/review/zhihu/people/3", "/review/douban/movie/5", "/review/zhihu/answer/%3Cscript%3E", "/review/a/b/c/d"]) {
+    p = await state(bad, T.badAddress);
+    assert.equal(p.log.filter((e) => e.host !== "zhihuman.web.app").length, 0, bad + ": nothing asked");
+    await clean(p);
+  }
+  s.firestore = "429";
+  p = await state("/review/zhihu/answer/3", R.fill(T.total, { h: 4, a: 4, n: 8 }));
+  assert.deepEqual(gets(p).map((e) => e.op), ["claim"], "out of Firestore reads: the endpoint answers");
+  await clean(p);
+  s.firestore = "ok";
+  s.paused = true;
+  s.firestore = "429";
+  p = await state("/review/zhihu/answer/3", T.paused);
+  await clean(p);
+  s.paused = false;
+  s.firestore = "ok";
+  // Another address of the same site goes to zhihuman.web.app with its path, query and #.
+  p = await tab(s);
+  await p.goto("https://zhihuman.firebaseapp.com/review/zhihu/answer/3?from=x#merged=2", { waitUntil: "load" });
+  await until(p, () => location.host === "zhihuman.web.app");
+  await untilText(p, R.fill(T.merged, { n: 2 }));
+  assert.equal(p.log.find((e) => e.host === "zhihuman.web.app" && e.path === "/review/zhihu/answer/3").query.get("from"), "x");
+  assert.equal(await p.evaluate(() => location.hash), "", "the notice's # is cleaned at once");
+});
+
+await test("what the endpoint or Firestore holds stays text: markup in excerpts, fields that are not public, list items", async () => {
+  const s = new StandIn();
+  const evil = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script><a href="javascript:window.__pwned=3">点我</a>';
+  s.seed("zhihu:answer:666", { xw: { text: evil, at: s.clock }, xe: { text: "</blockquote><b>粗体</b>" + EXT_TEXT, s: 99, sc: "excerpt", m: BUILD.m, v: BUILD.x, at: s.clock },
+    extra: { title: "<b>不该出现的标题</b>", author: "不该出现的作者", rep: 7 } });
+  const page = await tab(s);
+  await go(page, "/review/zhihu/answer/666");
+  await untilText(page, T.question);
+  assert.equal(await page.evaluate(() => window.__pwned), undefined);
+  assert.equal(await page.$$eval(".excerpt img, .excerpt script, .excerpt b, .excerpt a, main img", (e) => e.length), 0);
+  assert.deepEqual(await page.$$eval(".excerpt blockquote", (b) => b.map((x) => x.textContent)), ["</blockquote><b>粗体</b>" + EXT_TEXT, evil]);
+  const body = await text(page);
+  assert.ok(!body.includes("不该出现") && body.includes("；只测了折叠摘要"));
+  // The fallback answer goes through the same check: a claim with a wrong key or a bad field is not shown.
+  s.firestore = "429";
+  s.seed("zhihu:answer:667", { h: -1 });
+  const bad = await tab(s);
+  await go(bad, "/review/zhihu/answer/667");
+  await untilText(bad, R.ERRORS.network);
+  s.firestore = "ok";
+  for (const p of [page, bad]) await clean(p);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The board.
+
+await test("the board: fewest votes first, the order remembered, no excerpts, ten pages at most, find by link", async () => {
+  const s = new StandIn();
+  for (let i = 0; i < 230; i++) s.seed("zhihu:answer:" + (100000 + i), { h: i % 7, a: (i * 3) % 5, nsub: 1 + (i % 3), xw: { text: "列表不应显示的摘录" + i + WEB_TEXT, at: s.clock } });
+  s.seed("douban:www:31415", { t0: "book", h: 0, a: 0, at: Date.UTC(2026, 11, 25), listExtra: { title: "<b>不该出现</b>" } });
+  const page = await tab(s);
+  await go(page, "/allowlist/");
+  await until(page, () => document.querySelectorAll(".claims li").length === 20);
+  assert.equal(await page.title(), T.boardPageTitle);
+  assert.equal(gets(page, "list")[0].query.get("sort"), "few");
+  assert.equal(gets(page, "list")[0].query.get("page"), "1");
+  await untilText(page, (230 + 1).toLocaleString("zh-CN"));
+  assert.deepEqual(await page.$$eval("[data-sort]", (bs) => bs.map((b) => [b.textContent, b.getAttribute("aria-pressed")])), [[T.sorts.few, "true"], [T.sorts.new, "false"], [T.sorts.most, "false"]]);
+  const firstItem = await page.$eval(".claims li a", (a) => ({ href: a.getAttribute("href"), text: a.innerText }));
+  assert.equal(firstItem.href, "/review/douban/www/31415", "0 votes and newest first");
+  for (const want of ["豆瓣 · 书评", R.fill(T.listCount, { n: 1 }), R.fill(T.tally, { h: 0, a: 0 }), "2026-12-25"]) assert.ok(firstItem.text.includes(want), want);
+  const body = await text(page);
+  assert.ok(!body.includes("列表不应显示的摘录") && !body.includes(WEB_TEXT) && !body.includes("不该出现"), "no excerpts on the list");
+  // Order: switch and remember.
+  await clickText(page, "[data-sort]", T.sorts.most);
+  await until(page, () => document.querySelector('[data-sort="most"]').getAttribute("aria-pressed") === "true" && document.querySelectorAll(".claims li").length === 20);
+  assert.equal(gets(page, "list").at(-1).query.get("sort"), "most");
+  assert.equal(await page.evaluate((k) => localStorage.getItem(k), R.STORAGE.sort), "most");
+  const again = await tab(s, { profile: page.profile });
+  await go(again, "/allowlist/");
+  await until(again, () => document.querySelectorAll(".claims li").length === 20);
+  assert.equal(gets(again, "list")[0].query.get("sort"), "most");
+  // Load more, up to page 10, then the line that says where the rest are.
+  for (let p = 2; p <= 10; p++) {
+    await click(again, "[data-more]");
+    await until(again, (k) => document.querySelectorAll(".claims li").length === k, p * 20);
+  }
+  assert.equal(await again.$eval("[data-more]", (b) => b.hidden), true);
+  assert.equal(await again.$eval("[data-last]", (p) => p.hidden), false);
+  assert.ok((await text(again)).includes(T.lastPage) && (await text(again)).includes(T.listNote));
+  assert.deepEqual(gets(again, "list").map((e) => e.query.get("page")), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+  // Find by link: the shared parser, straight to the appeal page, nothing asked.
+  const asked = gets(again).length;
+  await again.type("#find-url", "nonsense");
+  await again.keyboard.press("Enter");
+  await untilText(again, R.ERRORS.url);
+  await again.$eval("#find-url", (i) => { i.value = ""; });
+  await again.type("#find-url", "https://m.douban.com/movie/review/31415/?from=share");
+  await Promise.all([again.waitForNavigation({ waitUntil: "load" }), again.keyboard.press("Enter")]);
+  assert.equal(new URL(again.url()).pathname, "/review/douban/www/31415");
+  assert.equal(again.log.filter((e) => e.host === "script.google.com" && e.query.get("op") === "list").length, 10);
+  assert.ok(gets(again).length >= asked);
+  assert.equal(cloudflare(page).length + cloudflare(again).length, 0);
+  await clean(page);
+  await clean(again);
+});
+
+await test("the board when paused, and an old extension's allowlist/#<entry> link", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:5");
+  s.paused = true;
+  const page = await tab(s);
+  await go(page, "/allowlist/#zhihu-answer-123456789");
+  await untilText(page, T.paused);
+  assert.equal(await page.$$eval(".claims li", (l) => l.length), 0);
+  assert.ok((await text(page)).includes(T.rules[7]));
+  await clean(page);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The form: /review/new/ and /submit/.
+
+await test("the website form: live checks from the shared rules, 「去掉这些字符」, the notice, Turnstile, then the appeal page", async () => {
+  const s = new StandIn();
+  const page = await tab(s);
+  await go(page, "/review/new/");
+  assert.equal(await page.title(), T.submitPageTitle);
+  assert.equal(await page.$eval("[data-send]", (b) => b.disabled), true);
+  await page.type("#post-url", "https://b23.tv/abc");
+  await untilText(page, R.ERRORS.url);
+  await page.$eval("#post-url", (i) => { i.value = ""; });
+  await page.type("#post-url", "https://www.zhihu.com/question/123/answer/4567?utm_source=x");
+  await untilText(page, "知乎 · 回答");
+  const typed = "这一段文字是从原文里复制的​摘录，里面混进了一个零宽空格‍，还有一些别的字。";
+  await page.$eval("#excerpt", (t, v) => { t.value = v; t.dispatchEvent(new Event("input")); }, typed);
+  await untilText(page, R.ERRORS.chars);
+  assert.ok((await text(page)).includes("U+200B、U+200D"));
+  assert.equal(await page.$eval("[data-send]", (b) => b.disabled), true, "refused characters: no sending");
+  assert.equal(await page.$eval("[data-strip]", (b) => b.hidden), false);
+  await page.click("[data-strip]");
+  assert.equal(await page.$eval("#excerpt", (t) => t.value), R.stripRejected(typed));
+  assert.equal(await page.$eval("[data-send]", (b) => b.disabled), false);
+  assert.equal(await page.$eval("[data-count]", (c) => c.textContent), R.fill(T.charCount, { n: R.excerptLength(R.normalizeExcerpt(R.stripRejected(typed))) }));
+  assert.ok((await text(page)).includes(T.excerptNote));
+  // Nothing kept in this browser: no draft.
+  assert.ok(!(await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))).includes("复制的"));
+  assert.equal(posts(page).length + cloudflare(page).length, 0);
+  await page.click("[data-send]");
+  await untilText(page, T.consent);
+  await agree(page);
+  await page.waitForNavigation({ waitUntil: "load" });
+  assert.equal(new URL(page.url()).pathname, "/review/zhihu/answer/4567");
+  await untilText(page, R.stripRejected(typed));
+  assert.ok((await text(page)).includes(T.sourceWeb));
+  const sent = posted(posts(page, "submit")[0]);
+  assert.deepEqual(Object.keys(sent).sort(), ["op", "src", "text", "token", "url", "vid", "xb"], "no score from the form");
+  assert.equal(sent.src, "web");
+  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.submit]);
+  // The same browser again: already. Another browser: merged into the same appeal, its excerpt not kept.
+  await go(page, "/review/new/");
+  await page.type("#post-url", "https://zhihu.com/answer/4567");
+  await page.$eval("#excerpt", (t, v) => { t.value = v; t.dispatchEvent(new Event("input")); }, WEB_TEXT);
+  await page.click("[data-send]");
+  await untilText(page, R.errorText("already", "submit"));
+  assert.ok(!(await page.$eval("[data-form] [data-error]", (e) => e.textContent)).includes(WEB_TEXT), "the reason only, not what was sent");
+  const other = await tab(s);
+  await go(other, "/review/new/");
+  await other.type("#post-url", "https://m.zhihu.com/answer/4567");
+  await other.$eval("#excerpt", (t, v) => { t.value = v; t.dispatchEvent(new Event("input")); }, WEB_TEXT);
+  await other.click("[data-send]");
+  await agree(other);
+  await other.waitForNavigation({ waitUntil: "load" });
+  await untilText(other, R.fill(T.merged, { n: 2 }) + T.notStored);
+  assert.equal(await other.evaluate(() => location.hash), "");
+  for (const p of [page, other]) await clean(p);
+});
+
+await test("the one-click appeal: /submit/#d=… forwards, the data leaves the address bar, nothing is sent before 「确认提交」", async () => {
+  const s = new StandIn();
+  const body = "这是一篇被检测的回答。" + "开头这一段会被扩展取作摘录，和分数无关。".repeat(3) + "后面还有很多很多文字。".repeat(40);
+  const hand = { url: "https://www.zhihu.com/answer/8080", text: R.excerptFromStart(body), s: 82, sc: "head", m: BUILD.m, x: BUILD.x };
+  const url = R.handoffUrl(hand);
+  const page = await tab(s);
+  await page.goto(url, { waitUntil: "load" });
+  await until(page, () => location.pathname === "/review/new/");
+  await untilText(page, T.willSend);
+  assert.equal(new URL(page.url()).hash, "", "#d= is gone from the address bar");
+  assert.ok(page.log.some((e) => e.path === "/submit/"), "it came by /submit/");
+  const shown = await text(page);
+  for (const want of ["知乎 · 回答", hand.text, T.sourceExt, `提交人的人乎扩展测得：82% AI（模型 ${BUILD.m}，扩展 ${BUILD.x}；只测了开头）`, "另外会发送本浏览器的随机编号", T.confirm, T.cancel]) assert.ok(shown.includes(want), want);
+  assert.equal(await page.$eval("[data-form]", (f) => f.hidden), true, "no form, nothing to edit");
+  assert.equal(await page.$$eval("[data-handoff] textarea, [data-handoff] input", (e) => e.length), 0);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(page.log.filter((e) => e.host === "script.google.com").length + cloudflare(page).length, 0, "nothing sent, nothing loaded");
+  await page.click("[data-cancel]");
+  assert.ok(!(await text(page)).includes(hand.text));
+  assert.equal(page.log.filter((e) => e.host === "script.google.com").length + cloudflare(page).length, 0, "「不提交」: nothing sent");
+  await clean(page);
+  // Again, confirmed.
+  const yes = await tab(s);
+  await yes.goto(url, { waitUntil: "load" });
+  await untilText(yes, T.willSend);
+  await click(yes, "[data-confirm]");
+  await agree(yes);
+  await yes.waitForNavigation({ waitUntil: "load" });
+  assert.equal(new URL(yes.url()).pathname, "/review/zhihu/answer/8080");
+  await untilText(yes, hand.text);
+  const sent = posted(posts(yes, "submit")[0]);
+  assert.deepEqual({ src: sent.src, url: sent.url, text: sent.text, s: sent.s, sc: sent.sc, m: sent.m, x: sent.x }, { src: "ext", ...hand });
+  assert.ok((await text(yes)).includes("；只测了开头"));
+  await clean(yes);
+});
+
+await test("a hand-off from an unregistered build, a broken one, a form link, and /submit/ on its own", async () => {
+  const s = new StandIn();
+  const encode = (o) => R.SITE + "/submit/#d=" + R.base64url(R.utf8(JSON.stringify(o)));
+  const page = await tab(s);
+  await page.goto(encode({ v: 1, url: "https://www.bilibili.com/video/BV1xx411c7mD", text: EXT_TEXT, s: 40, sc: "full", m: "verified-human", x: "0.23.0" }), { waitUntil: "load" });
+  await untilText(page, T.handoffBuild);
+  assert.equal(await page.$eval("#post-url", (i) => i.value), "https://www.bilibili.com/video/BV1xx411c7mD", "the link only, no words");
+  assert.equal(await page.$eval("#excerpt", (t) => t.value), "");
+  assert.equal(await page.$eval("[data-handoff]", (h) => h.hidden), true);
+  await page.goto(R.SITE + "/submit/#d=not-base64-json", { waitUntil: "load" });
+  await untilText(page, T.handoffBroken);
+  await page.goto(R.submitFormUrl("https://book.douban.com/review/271828/"), { waitUntil: "load" });
+  await until(page, () => location.pathname === "/review/new/" && document.querySelector("#post-url").value !== "");
+  assert.equal(await page.$eval("#post-url", (i) => i.value), "https://book.douban.com/review/271828/");
+  assert.equal(new URL(page.url()).hash, "");
+  await page.goto(R.SITE + "/submit/", { waitUntil: "load" });
+  await until(page, () => location.pathname === "/allowlist/" && location.hash === "#how");
+  assert.equal(posts(page).length + cloudflare(page).length, 0, "nothing sent, nothing loaded from Cloudflare");
+  await clean(page);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Layout.
+
+await test("320, 390 and 1440 wide, light and dark: nothing wider than the screen, the theme followed", async () => {
+  const s = new StandIn();
+  const longExt = R.excerptFromStart("第一句话比较长，用来撑满整段摘录的宽度，看看在窄屏上会不会溢出。".repeat(12));
+  s.seed("bili:video:BV1Ab411c7Zz", { nsub: 123456, h: 98765, a: 43210, xe: { text: longExt, s: 100, sc: "excerpt", m: BUILD.m, v: BUILD.x, at: s.clock },
+    xw: { text: "Averyveryverylongwordwithoutanyspacesthatmustwrapsomewhereinsteadofoverflowing" + "字".repeat(30), at: s.clock } });
+  for (let i = 0; i < 25; i++) s.seed("douban:www:" + (5000 + i), { t0: "music", h: i, a: 2 * i });
+  const hand = R.handoffUrl({ url: "https://www.bilibili.com/video/BV1Ab411c7Zz", text: longExt, s: 7, sc: "full", m: BUILD.m, x: BUILD.x });
+  const backgrounds = {};
+  for (const dark of [false, true]) for (const width of [320, 390, 1440]) {
+    for (const [name, open] of [
+      ["board", (p) => go(p, "/allowlist/").then(() => until(p, () => document.querySelectorAll(".claims li").length === 20))],
+      ["claim", async (p) => { await go(p, "/review/bili/video/BV1Ab411c7Zz"); await click(p, '.pick[data-pick="a"]'); await untilText(p, T.consent); await p.click("[data-report]"); }],
+      ["form", async (p) => { await go(p, "/review/new/"); await p.type("#post-url", "nonsense"); await untilText(p, R.ERRORS.url); }],
+      ["hand-off", (p) => p.goto(hand, { waitUntil: "load" }).then(() => untilText(p, T.willSend))],
+    ]) {
+      const page = await tab(s, { width, height: 800, dark });
+      await open(page);
+      const wide = await page.evaluate(() => {
+        const w = document.documentElement.clientWidth, out = [];
+        for (const el of document.querySelectorAll("body *")) {
+          const r = el.getBoundingClientRect();
+          if (r.width && r.height && (r.right > w + 0.5 || r.left < -0.5) && !el.closest(".sr")) out.push(el.tagName.toLowerCase() + "." + el.className + " " + Math.round(r.left) + "–" + Math.round(r.right));
+        }
+        return { w, scroll: document.documentElement.scrollWidth, out: out.slice(0, 6) };
+      });
+      assert.deepEqual(wide.out, [], `${name} at ${width}${dark ? " dark" : ""}`);
+      assert.ok(wide.scroll <= wide.w, `${name} at ${width}${dark ? " dark" : ""}: no horizontal scroll`);
+      backgrounds[dark] = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      // APPEALS_SHOTS=<dir> keeps a picture of each, for looking at the design.
+      if (process.env.APPEALS_SHOTS) await page.screenshot({ path: join(process.env.APPEALS_SHOTS, `${name}-${width}${dark ? "-dark" : ""}.png`), fullPage: true });
+      await clean(page);
+      await page.close();
+    }
+  }
+  assert.notEqual(backgrounds.false, backgrounds.true, "dark mode has its own paper");
+});
+
+for (const c of ctxs) await c.close().catch(() => {});
+await browser.close();
+console.log(`${n} appeals site tests passed`);
