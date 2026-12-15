@@ -216,7 +216,7 @@ const DOCS = "projects/" + R.FIREBASE_PROJECT + "/databases/(default)/documents/
 class StandIn {
   constructor() {
     this.claims = new Map(); this.gone = new Map(); this.votes = new Map(); this.subs = new Set(); this.reports = new Set(); this.passes = new Map();
-    this.paused = false; this.boardPaused = false; this.firestore = "ok"; this.answers = new Map(); this.clock = Date.UTC(2026, 11, 20, 2);
+    this.paused = false; this.boardPaused = false; this.firestore = "ok"; this.answers = new Map(); this.held = new Map(); this.clock = Date.UTC(2026, 11, 20, 2);
   }
   seed(key, f = {}) {
     const k = R.parseKey(key);
@@ -387,13 +387,18 @@ async function tab(standIn, { dir = site, width = 1280, height = 900, dark = fal
       return req.respond(standIn.firestoreAnswer(u.pathname.slice(prefix.length)));
     }
     if (u.host === "script.google.com" && u.pathname === `/macros/s/${DEPLOYMENT}/exec`) {
-      // Apps Script answers on script.googleusercontent.com, after a redirect.
-      const answer = req.method() === "POST" ? standIn.post(req.postData() || "") : standIn.get(u.searchParams);
       entry.op = req.method() === "POST" ? (() => { try { return JSON.parse(req.postData()).op; } catch { return "?"; } })() : u.searchParams.get("op");
-      entry.answer = answer;
-      const id = String(standIn.answers.size + 1);
-      standIn.answers.set(id, answer);
-      return req.respond({ status: 302, headers: { ...CORS, location: `https://script.googleusercontent.com/macros/echo?user_content_key=${id}&lib=standin` }, body: "" });
+      // Apps Script answers on script.googleusercontent.com, after a redirect. `held` (op → promise): that request
+      // is answered once the promise settles, from the state at that moment.
+      const reply = () => {
+        const answer = req.method() === "POST" ? standIn.post(req.postData() || "") : standIn.get(u.searchParams);
+        entry.answer = answer;
+        const id = String(standIn.answers.size + 1);
+        standIn.answers.set(id, answer);
+        return req.respond({ status: 302, headers: { ...CORS, location: `https://script.googleusercontent.com/macros/echo?user_content_key=${id}&lib=standin` }, body: "" });
+      };
+      const wait = req.method() === "POST" && standIn.held.get(entry.op);
+      return wait ? wait.then(reply) : reply();
     }
     if (u.host === "script.googleusercontent.com" && u.pathname === "/macros/echo") return req.respond(json(200, standIn.answers.get(u.searchParams.get("user_content_key")) || { ok: false, error: "busy" }));
     if (u.href === "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit") return req.respond({ status: 200, contentType: "text/javascript", headers: CORS, body: TURNSTILE_JS });
@@ -715,6 +720,72 @@ await test("one notice on the page at a time: the report takes it over from the 
   await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
   assert.equal((await page.$$(".consent")).length, 0, "the one yes answered both");
   assert.deepEqual(posts(page).map((e) => e.op).sort(), ["pass", "report", "vote"]);
+  await clean(page);
+});
+
+await test("focus after a request: a later request elsewhere is not pulled back; focus left where the request started moves on", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:41", { xw: { text: WEB_TEXT, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/review/zhihu/answer/41");
+  await untilText(page, T.question);
+  await page.evaluate((k, v) => localStorage.setItem(k, v), R.STORAGE.consent, R.STORAGE.consentValue);
+  const hold = (op) => { let release; s.held.set(op, new Promise((r) => { release = r; })); return () => { s.held.delete(op); release(); }; };
+  const focused = () => page.evaluate(() => { const a = document.activeElement; return a === document.body ? "BODY" : a.dataset.pick ? "pick " + a.dataset.pick : a.getAttribute("role") === "status" ? "status " + a.textContent : a.textContent; });
+  // The vote by keyboard, held at the endpoint; meanwhile the reader goes on to the report and sends it, held too.
+  const vote = hold("vote"), report = hold("report");
+  await page.focus('.pick[data-pick="h"]');
+  await page.keyboard.press("Enter");
+  await until(page, () => document.querySelector(".pick").disabled);
+  await click(page, "[data-report]");
+  await page.click('input[name="why"][value="spam"]');
+  await clickText(page, ".report-form button", T.reportSend);
+  await until(page, () => [...document.querySelectorAll(".report-form button")].some((b) => b.disabled));
+  assert.equal(await focused(), "BODY", "both buttons are disabled");
+  // The vote comes in first: the reader is on the report now, and the vote does not take the keyboard back.
+  vote();
+  await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
+  assert.equal(await focused(), "BODY", "the earlier request leaves focus to the later one");
+  report();
+  await untilText(page, T.reported);
+  assert.equal(await focused(), "status " + T.reported, "the later request puts it on its own line");
+  // Sent with Enter from a reason (focus stays on the radio button, which is not disabled): refused, the keyboard goes
+  // to 「发送举报」. Focus on the element the request started from is moved like focus on <body>.
+  const again = await tab(s, { profile: page.profile });
+  await go(again, "/review/zhihu/answer/41");
+  await click(again, "[data-report]");
+  await again.click('input[name="why"][value="illegal"]');
+  await again.focus('input[name="why"][value="illegal"]');
+  await again.keyboard.press("Enter");
+  await untilText(again, R.errorText("already", "report"));
+  assert.equal(await again.evaluate(() => document.activeElement.textContent), T.reportSend, "from the reason it was sent from, on to 「发送举报」");
+  assert.equal(posts(again, "report").length, 1);
+  // A request that finds focus somewhere else the reader put it leaves it there.
+  await again.click('input[name="why"][value="spam"]');
+  const third = hold("report");
+  await clickText(again, ".report-form button", T.reportSend);
+  await until(again, () => [...document.querySelectorAll(".report-form button")].some((b) => b.disabled));
+  await again.focus("[data-refresh]");
+  third();
+  await until(again, () => ![...document.querySelectorAll(".report-form button")].some((b) => b.disabled));
+  assert.equal(await again.evaluate(() => document.activeElement.hasAttribute("data-refresh")), true);
+  for (const p of [page, again]) await clean(p);
+});
+
+await test("a vote answered notfound: the page says what became of the appeal, and the keyboard is on that heading", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:42", { xw: { text: WEB_TEXT, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/review/zhihu/answer/42");
+  await untilText(page, T.question);
+  await page.evaluate((k, v) => localStorage.setItem(k, v), R.STORAGE.consent, R.STORAGE.consentValue);
+  // Hidden by reports while the page was open.
+  s.claims.get("zhihu:answer:42").status = "hidden";
+  await page.focus('.pick[data-pick="a"]');
+  await page.keyboard.press("Enter");
+  await untilText(page, T.hidden);
+  assert.deepEqual(posts(page).map((e) => [e.op, e.answer.error]), [["pass", undefined], ["vote", "notfound"]]);
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.tagName, document.activeElement.className, document.activeElement.tabIndex, document.activeElement.textContent]), ["H1", "state", -1, T.hidden]);
   await clean(page);
 });
 

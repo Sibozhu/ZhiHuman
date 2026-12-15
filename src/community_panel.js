@@ -1,5 +1,8 @@
 import { PLATFORMS, postKey, links } from "./post_record.js";
 import { SHARE, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable } from "./community.js";
+// Test builds with PULSE_SYNC=1 only: build.mjs drops every statement labelled PULSE_SYNC from any other build, and
+// this module with it.
+import { mountSyncNow } from "./sync_now.js";
 
 const el = id => document.getElementById(id);
 const make = (tag, text = "", cls = "") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
@@ -261,5 +264,6 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
   });
   el("community").hidden = false;
   el("shared").hidden = false;
+  PULSE_SYNC: mountSyncNow({ url: cloud, section: el("community") });
   refresh();
 }

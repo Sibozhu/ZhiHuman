@@ -1062,11 +1062,16 @@ function appeals() {
 
   // After a request, the keyboard goes back to where the reader started it: the button is disabled while it is sent,
   // which drops focus to <body>, and a redraw can take it away. `starts` are tried in order (functions, so that a
-  // button drawn again is found anew), then `line`, a role=status line made focusable for this. Focus the reader has
-  // moved somewhere else meanwhile stays there.
-  function refocus(starts, line) {
-    const now = document.activeElement;
-    if (now && now !== document.body && now.isConnected) return;
+  // button drawn again is found anew), then `line`, a role=status line made focusable for this.
+  // Each request takes a ticket when it starts (`started()`): the element that had focus then, and its place among
+  // the page's requests. Only focus still on <body> or still on that element is moved: focus the reader has moved
+  // somewhere else meanwhile stays there. <body> counts only while no later request has started: that one's button
+  // dropped focus there too, and the reader went on from this one to it, so this one does not pull them back.
+  let requests = 0;
+  function started() { return { at: document.activeElement, n: ++requests }; }
+  function refocus(ticket, starts, line) {
+    const now = document.activeElement, idle = !now || now === document.body;
+    if (!(idle ? ticket.n === requests : now === ticket.at)) return;
     for (const find of starts) {
       const e = typeof find === "function" ? find() : find;
       if (e && e.isConnected && !e.disabled && e.getClientRects().length) return e.focus();
@@ -1217,7 +1222,7 @@ function appeals() {
     const key = R.keyFromPath(location.pathname);
     if (!key) return show(h("h1", { class: "state" }, T.badAddress));
     const first = mergedNotice();
-    let claim = null, lastRead = 0, reading = false, voting = false;
+    let claim = null, lastRead = 0, reading = null, voting = false;
 
     read(true);
     // Fresh numbers without a timer: when the tab comes back to the front (at most every 15 s) and on the button.
@@ -1254,12 +1259,13 @@ function appeals() {
       }
       return a.state === "hidden" || a.state === "gone" || a.state === "none" ? { state: a.state } : { state: "error", error: "network" };
     }
+    // A read already under way is not started again; whoever asks waits for it (a vote answered notfound does).
     async function read(whole) {
-      if (reading) return;
-      reading = true;
+      if (reading) return reading;
       lastRead = Date.now();
-      const r = await fetchClaim();
-      reading = false;
+      reading = fetchClaim();
+      const r = await reading;
+      reading = null;
       if (r.state === "open" && !whole && claim) {
         claim = r.claim;
         return drawVotes();
@@ -1383,15 +1389,23 @@ function appeals() {
       const before = mine(), was = before ? before.pick : null;
       if (pick === was) return;
       say(voteStatus, "");
+      const at = document.activeElement;
       if (!(await consent(voteSpot)) || voting) return;
+      const ticket = started();
+      ticket.at = at;
       voting = true;
       drawVotes();
       const error = await sendVote(pick, before);
       voting = false;
       drawVotes();
       if (error) say(voteStatus, error === "turnstile" ? T.turnstileError : R.errorText(error, "vote"));
-      if (error === "notfound") return read(true);
-      refocus([from, () => $('.pick[data-pick="' + (was || pick) + '"]')], voteStatus);
+      // The appeal is no longer open: the page is drawn again with its state, and the keyboard goes to that heading.
+      if (error === "notfound") {
+        await read(true);
+        const heading = root.querySelector("h1.state");
+        if (heading) return refocus(ticket, [], heading);
+      }
+      refocus(ticket, [from, () => $('.pick[data-pick="' + (was || pick) + '"]')], voteStatus);
     }
     async function sendVote(pick, before) {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -1450,7 +1464,10 @@ function appeals() {
         const w = form.querySelector('input[name="why"]:checked'), p = form.querySelector('input[name="part"]:checked');
         if (!w) return say(status, "请选择举报原因。");
         if (w.value === "mismatch" && !p) return say(status, "请选择是哪一段摘录。");
+        const at = document.activeElement;
         if (!(await consent(spot)) || sending) return;
+        const ticket = started();
+        ticket.at = at;
         sending = true;
         send.disabled = true;
         say(status, "");
@@ -1462,7 +1479,7 @@ function appeals() {
         send.disabled = false;
         if (!r.ok) {
           say(status, r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "report"));
-          return refocus([send], status);
+          return refocus(ticket, [send], status);
         }
         // Sent: the form goes away, and the keyboard goes to the line that says what became of the report.
         const done = (text) => h("p", { class: "notice", role: "status" }, text);
@@ -1470,7 +1487,7 @@ function appeals() {
         if (r.hidden === true) {
           claim = null;
           drawState({ state: "hidden" }, said = done(T.reportedHidden));
-          return refocus([], said);
+          return refocus(ticket, [], said);
         }
         form.hidden = true;
         open.hidden = true;
@@ -1479,7 +1496,7 @@ function appeals() {
           drawExcerpts(root.querySelector(".excerpts"));
           wrap.append(said = done(T.reportedExcerpt));
         } else wrap.append(said = done(T.reported));
-        refocus([], said);
+        refocus(ticket, [], said);
       });
       wrap.append(open, form);
       return wrap;
@@ -1576,7 +1593,10 @@ function appeals() {
     // Notice, Turnstile, send; on success the appeal page, with #merged=… when it joined an earlier appeal.
     async function submit(fields, spot, error, ts) {
       if (sending) return;
+      const at = document.activeElement;
       if (!(await consent(spot)) || sending) return;
+      const ticket = started();
+      ticket.at = at;
       sending = true;
       for (const b of spot.querySelectorAll("button")) b.disabled = true;
       const t = await token(R.ACTIONS.submit, ts);
@@ -1590,7 +1610,7 @@ function appeals() {
       }
       // Only the fixed reason; what was sent is not repeated. The keyboard goes back to 「确认提交」 or 「提交申诉」.
       say(error, r.ok ? R.errorText("network") : r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "submit"));
-      refocus([() => spot.querySelector("button")], error);
+      refocus(ticket, [() => spot.querySelector("button")], error);
     }
   }
 

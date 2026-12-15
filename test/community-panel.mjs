@@ -86,7 +86,7 @@ try {
   // 2. The store build.
   const info = dir => JSON.parse(readFileSync(join(dir, "build-info.json"), "utf8"));
   const release = build("store", {});
-  assert.deepEqual(info(release), { channel: "release", statistics: true, countsDefault: "on", quickFirstBatch: false });
+  assert.deepEqual(info(release), { channel: "release", statistics: true, countsDefault: "on", quickFirstBatch: false, syncNow: false });
   // What the build tells Chrome the hidden page is for is true of counts that are on until switched off.
   const background = readFileSync(join(release, "background.js"), "utf8");
   assert.ok(background.includes("Unless the user has turned anonymous usage statistics off, it also reads the locally stored statistics queue to send the daily batch.") && !/opted in/i.test(background));
@@ -95,7 +95,7 @@ try {
   assert.ok(manifest.permissions.includes("alarms") && !manifest.version_name && manifest.name === "__MSG_extensionName__");
   // The switch of the retired experiment builds nothing any more; the quick first batch is still a test build.
   const quick = build("quick", { PULSE_QUICK: "1", PULSE_DETAIL: "1" });
-  assert.deepEqual(info(quick), { channel: "test", statistics: true, countsDefault: "on", quickFirstBatch: true });
+  assert.deepEqual(info(quick), { channel: "test", statistics: true, countsDefault: "on", quickFirstBatch: true, syncNow: false });
   const qm = JSON.parse(readFileSync(join(quick, "manifest.json"), "utf8"));
   assert.deepEqual([qm.name, qm.version_name], ["人乎 · 测试版", `${version} test (quick first batch)`]);
   assert.throws(() => build("bad", { PULSE_QUICK: "1", PULSE_DEPLOYMENT: "" }), "a quick first batch needs a collector");

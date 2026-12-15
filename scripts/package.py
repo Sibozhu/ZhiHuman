@@ -15,7 +15,7 @@ package = json.loads((root / "package.json").read_text(encoding="utf-8"))
 # become a store package. RELEASE_STATS says what is intended: "on" (collector configured: the counts, and post
 # records for readers who choose them) or "off".
 info = json.loads((dist / "build-info.json").read_text(encoding="utf-8"))
-if info["channel"] != "release" or info["quickFirstBatch"] or "version_name" in manifest:
+if info["channel"] != "release" or info["quickFirstBatch"] or info.get("syncNow") or "version_name" in manifest:
     raise SystemExit("dist/ is a test build. Run a plain `npm run build` (with PULSE_DEPLOYMENT only, if statistics are intended).")
 # The same version number was built before with statistics that asked first. That code wrote no countsDefault.
 if info.get("countsDefault") != "on":
