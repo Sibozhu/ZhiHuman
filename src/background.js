@@ -1,5 +1,6 @@
 import { ext } from "./ext.js";
 import { badgeFor, getSeen, news, setSeen } from "./changelog.js";
+import { openTarget } from "./appeal_offer.js";
 
 // Chrome opens the panel through the sidePanel API; Firefox has no such API and shows the same
 // page in a sidebar instead. Chrome's call names the window, Firefox's acts on the active window,
@@ -56,6 +57,14 @@ if ((__PULSE_TEST__ || __PULSE_URL__) && ext.alarms && ext.offscreen) {
 ext.runtime.onMessage.addListener((m, sender, respond) => {
   if (m?.type === "wake") {
     ensureHost().then(() => respond(true), (e) => { console.warn("model host failed to start", e); respond(false); });
+    return true;
+  }
+  // 「有人申诉」 from a badge or the side panel, and 「认为误报？去申诉」 from the side panel: opened here, in a new tab,
+  // so no platform page can see or stop it. Only the appeals board's own pages are opened (src/appeal_offer.js).
+  if (m?.type === "open-appeal" || m?.type === "open-submit") {
+    const url = openTarget(m, !!sender.tab);
+    if (!url) { respond(false); return; }
+    ext.tabs.create({ url, ...(sender.tab ? { index: sender.tab.index + 1, windowId: sender.tab.windowId } : {}) }).then(() => respond(true), () => respond(false));
     return true;
   }
   if (m?.type === "open-panel" && sender.tab) {
