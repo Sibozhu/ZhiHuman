@@ -42,6 +42,9 @@ const zhihu = {
   // recalled: the same after the reader saved and liked it, labels of the "already done" kind.
   done: `<div class="ContentItem AnswerItem" name="309"><div class="ContentItem-actions"><button class="Button VoteButton VoteButton--up is-active" aria-label="已赞同 89">已赞同 89</button>
     <button class="Button ContentItem-action" aria-label="取消收藏"><svg class="Zi Zi--Star"></svg>371</button><button class="Button ContentItem-action" aria-label="已喜欢"><svg class="Zi Zi--Heart"></svg>7</button></div></div>`,
+  // An aria-label that names something else must not hide the count in the text.
+  other: `<div class="ContentItem AnswerItem" name="310"><div class="ContentItem-actions"><button class="Button VoteButton VoteButton--up" aria-label="点赞">赞同 88</button>
+    <button class="Button ContentItem-action" aria-label="添加到收藏夹">收藏 370</button><button class="Button ContentItem-action" aria-label="举报 12">举报</button></div></div>`,
   zero: plain(305, ["赞同 0", "添加评论"]),
   open: plain(306, ["赞同 10万+", "1,234 条评论"]),
   bare: plain(307, null),
@@ -123,6 +126,7 @@ try {
   same(await z("real", { type: "answer", id: "308" }), { ...base, id: "308", title: "标题", author: { id: "some-one", name: "写的人" }, n: { like: 88, comment: 4, save: 370 }, x: { heart: 6, question: "55" } },
     "zhihu, the buttons of 2026-12-15: the word from aria-label, one number from 赞同 88 written twice, 反对 ignored");
   same(await z("done", { type: "answer", id: "309" }), { ...base, id: "309", title: "页面上的问题标题", n: { like: 89, save: 371 }, x: { heart: 7 } }, "zhihu: 已赞同, 取消收藏 and 已喜欢 are still the counts");
+  same(await z("other", { type: "answer", id: "310" }), { ...base, id: "310", title: "页面上的问题标题", n: { like: 88, save: 370 } }, "zhihu: an unrelated aria-label leaves the text to be read");
   same(await z("zero", { type: "answer", id: "305" }), { ...base, id: "305", title: "标题", author: { id: "some-one", name: "写的人" }, n: { like: 0 }, x: { question: "55" } }, "zhihu: a zero, and 添加评论 is no count");
   same(await z("open", { type: "answer", id: "306" }), { ...base, id: "306", title: "标题", author: { id: "some-one", name: "写的人" }, n: { like: 100000, comment: 1234 }, approx: ["like"], x: { question: "55" } }, "zhihu: 10万+ and 1,234");
   same(await z("bare", { type: "answer", id: "307" }), { ...base, id: "307", title: "标题", author: { id: "some-one", name: "写的人" }, x: { question: "55" } }, "zhihu: no buttons, no counts");

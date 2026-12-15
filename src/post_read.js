@@ -116,16 +116,17 @@ export function zhihuPost(card, { type, id, where = "list", scope = "full", tota
     // The buttons under the post. On an article's own page they sit beside the article, not inside it.
     const area = where === "page" && type === "article" ? card.closest(".Post-content") ?? card : card;
     // Some buttons show only the number and keep the word in aria-label (收藏 370, 喜欢 6); others repeat the number
-    // in both (aria-label "赞同 88", text "赞同 88"). A label with a number in it is the whole label, so one number
-    // is read; otherwise the word is followed by the text.
+    // in both (aria-label "赞同 88", text "赞同 88"). Each button offers the readings that can carry one word and one
+    // number: the aria-label when it has a number, the text alone, and the aria-label followed by the text. The first
+    // reading that names the count is the one read, so an unrelated aria-label never hides the text.
     const labelOf = (b) => {
       const aria = tidy(b.getAttribute("aria-label") ?? "", 40), text = tidy(textOf(b), 40);
-      return /\d/.test(aria) ? aria : tidy(`${aria} ${text}`, 40);
+      return [/\d/.test(aria) ? aria : "", text, tidy(`${aria} ${text}`, 40)].filter(Boolean);
     };
     const labels = [...area.querySelectorAll(".ContentItem-actions button, .ContentItem-actions a, .Post-SideActions button, button.VoteButton")]
       .filter((b) => { const item = b.closest(".ContentItem, .CommentItemV2, .Comments-container"); return !item || item === card || item.contains(card); })
       .map(labelOf);
-    const button = (pattern) => { const label = labels.find((text) => pattern.test(text)); return label ? readCount(label) : null; };
+    const button = (pattern) => { for (const readings of labels) { const label = readings.find((text) => pattern.test(text)); if (label) return readCount(label); } return null; };
     const doc = card.ownerDocument, path = doc.location?.pathname ?? "";
     const title = str(f.title) ?? within(questionBox, "name") ?? (textOf(card.querySelector(".ContentItem-title, .Post-Title")).trim()
       || zop?.title || (type === "answer" ? textOf(doc.querySelector(".QuestionHeader-title")) : ""));
