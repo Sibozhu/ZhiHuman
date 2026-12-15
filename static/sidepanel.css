@@ -26,6 +26,8 @@ button, select, textarea { font: inherit; color: inherit; }
 button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); cursor: pointer; }
 button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
+/* A button that ignores clicks for a moment (it has just appeared or moved) looks like it. */
+button[aria-disabled="true"] { opacity: .5; cursor: default; }
 button:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, li.chunk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 select { padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 textarea { width: 100%; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); resize: vertical; }
@@ -108,6 +110,9 @@ button.link { padding: 0; border: 0; background: transparent; color: var(--muted
 .compose .primary { padding: 7px 14px; border-radius: 8px; font-weight: 600; }
 .sw { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; cursor: pointer; }
 .sw > span { min-width: 0; }
+/* A row whose title is a label of its own: only the title and the switch switch it, not the space between them. */
+div.sw { cursor: default; }
+div.sw > label { min-width: 0; cursor: pointer; }
 .sw small:not([hidden]) { display: block; color: var(--muted); font-size: 12px; }
 /* The off track has to be visible against the page on its own (3:1), not only next to an on switch. */
 input.tog { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 99px; background: var(--tog-off); cursor: pointer; transition: background .15s; }

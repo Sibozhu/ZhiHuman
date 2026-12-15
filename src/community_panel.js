@@ -64,9 +64,41 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
   // the next time the panel opens: the two are never shown together, and never one in the place of the other.
   let noticed = false;
   // Until this moment a click on the yes is not an answer: the card has just appeared or moved, and the click
-  // was aimed at whatever stood there before.
-  let steady = 0;
-  const moved = () => { steady = performance.now() + 700; };
+  // was aimed at whatever stood there before. The button says so while it lasts (aria-disabled, faded). Focusing
+  // the button scrolls it into view: that scroll is the reader's own doing, not a move under the pointer.
+  const yes = el("posts-yes");
+  let steady = 0, calm = 0, focusedAt = -Infinity;
+  const moved = () => {
+    steady = performance.now() + 700;
+    yes?.setAttribute("aria-disabled", "true");
+    clearTimeout(calm);
+    calm = setTimeout(() => yes?.removeAttribute("aria-disabled"), 700);
+  };
+  const scrolled = () => { if (performance.now() - focusedAt > 250) moved(); };
+  // The card that says the counts are on, answered with the pointer: it keeps its place, invisible and inert, until the
+  // pointer has left it or a second has passed, so that what lies below it does not move up under the pointer
+  // between the two clicks of a double click. For that second, the second click of a double click is taken by
+  // nothing in the panel, also where the pointer slipped off the card in between.
+  let leaving = false;
+  function leave() {
+    const card = el("stats-note"), main = el("main");
+    if (leaving || card.hidden) return;
+    const box = card.getBoundingClientRect();
+    const outside = (e) => { if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) done(); };
+    const swallow = (e) => { if (e.detail > 1) { e.preventDefault(); e.stopImmediatePropagation(); } };
+    setTimeout(() => { main.removeEventListener("click", swallow, true); done(); }, 1000);
+    function done() {
+      if (!leaving) return;
+      removeEventListener("pointermove", outside, true);
+      card.inert = false; card.style.visibility = "";
+      leaving = false;
+      refresh();
+    }
+    addEventListener("pointermove", outside, true);
+    main.addEventListener("click", swallow, true);
+    card.inert = true; card.style.visibility = "hidden";
+    leaving = true;
+  }
 
   // One record: a line that says which post, and under it everything that will be sent about it. A record this
   // version cannot draw (a damaged queue, another version's) still gets a line, and can be deleted.
@@ -163,7 +195,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     // The card that says the counts are on is for a reader who has not chosen: shown until it is answered.
     const telling = choice() === null && localStorage.getItem(NOTICE) !== "1";
     if (telling) noticed = true;
-    el("stats-note").hidden = !telling;
+    el("stats-note").hidden = !telling && !leaving;
     share.checked = on;
     progress.hidden = !on;
     // "Only on this device" is true of the footprint page while nothing of it is counted for sending.
@@ -190,15 +222,17 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     el("waiting").hidden = !sharingPosts;
     if (!sharingPosts) return;
     const items = waiting(q);
-    // After "conflict" the collector holds the batch as it first arrived: no number is known for it.
-    note.textContent = "待发 " + items.length + " 条" + (q?.receivedMore ? "，上一批已送达，其中有你在确认前从本机删掉的记录，它们可能已经送到" :
+    // After "conflict" the collector holds the batch as it first arrived, with post records that were no longer on
+    // this computer when it was confirmed: no number is known for it.
+    note.textContent = "待发 " + items.length + " 条" + (q?.receivedMore ? "，上一批已送达；其中有在确认前已不在这台设备上的帖子记录，它们可能已经送到" :
       q?.receivedPosts != null ? "，上一批送达 " + q.receivedPosts + " 条" : "") + "。在检测足迹里能逐条查看和删除。";
     el("waiting-count").textContent = items.length + " 条";
     el("waiting-clear").hidden = !items.length;
     list(items);
   }
-  el("note-ok").onclick = () => { localStorage.setItem(NOTICE, "1"); refresh(); };
-  el("note-off").onclick = () => { localStorage.setItem(NOTICE, "1"); decide(false); };
+  // A click from the keyboard (detail 0) has no pointer that something could move under.
+  el("note-ok").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); refresh(); };
+  el("note-off").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); decide(false); };
   el("shared-settings").onclick = openSettings;
   share.disabled = false;
   share.onchange = () => decide(share.checked);
@@ -206,10 +240,11 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     // Anything above the question that changes size moves it; so does scrolling, and showing it at all.
     const watch = new ResizeObserver(moved);
     for (let e = ask; e; e = e.previousElementSibling) watch.observe(e);
-    addEventListener("scroll", moved, { passive: true, capture: true });
+    addEventListener("scroll", scrolled, { passive: true, capture: true });
     addEventListener("resize", moved);
+    yes.addEventListener("focus", () => { focusedAt = performance.now(); });
     // The second click of a double click is not an answer either, wherever its first click landed.
-    el("posts-yes").onclick = (e) => { if (e.detail > 1 || performance.now() < steady) return; decidePosts(true); };
+    yes.onclick = (e) => { if (e.detail > 1 || performance.now() < steady) return; decidePosts(true); };
     el("posts-no").onclick = () => decidePosts(false);
     posts.onchange = () => decidePosts(posts.checked);
     el("waiting-clear").onclick = () => {

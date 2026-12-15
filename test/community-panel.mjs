@@ -37,7 +37,7 @@ async function open(dir, run) {
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }
-const visible = (panel, sel) => panel.$eval(sel, e => !!(e.offsetWidth || e.offsetHeight)).catch(() => false);
+const visible = (panel, sel) => panel.$eval(sel, e => !!(e.offsetWidth || e.offsetHeight) && getComputedStyle(e).visibility !== "hidden").catch(() => false);
 const text = (panel, sel) => panel.$eval(sel, e => e.textContent);
 const store = (panel, key) => panel.evaluate(k => localStorage.getItem(k), key);
 const stored = (panel) => Promise.all(["share-cloud-v4", "share-posts-v1", "stats-notice-v1", "outbox-cloud-v4"].map(k => store(panel, k)));
@@ -52,6 +52,21 @@ const reopen = async (panel) => { await panel.reload(); await panel.waitForFunct
 const yes = async (panel) => { await panel.$eval("#posts-yes", e => e.scrollIntoView({ block: "center" })); await pause(800); await panel.click("#posts-yes"); };
 // A real mouse click at a point, as the first, second … click of a multiple click.
 const press = async (panel, x, y, nth = 1) => { await panel.mouse.move(x, y); await panel.mouse.down({ clickCount: nth }); await panel.mouse.up({ clickCount: nth }); };
+// A stand-in for the model: ready at once, and a text that starts with 甲 is human, anything else AI.
+const standIn = `self.onmessage = ({ data: m }) => {
+  if (m.type === "init") postMessage({ type: "ready", modelName: "fixture", info: { backend: "wasm", threads: 1 }, aiThreshold: 0.5, tokenThreshold: 0.5, strongThreshold: 0.9 });
+  if (m.type !== "score") return;
+  if (m.notifyStart) postMessage({ type: "started", job: m.job });
+  m.chunks.forEach((text, index) => { const p = text.startsWith("甲") ? 0.01 : 0.99; postMessage({ type: "chunk", job: m.job, index, result: { bodyTokens: text.length, pAi: p, sentences: [{ s: 0, e: text.length, mean: p }] } }); });
+  postMessage({ type: "done", job: m.job });
+};`;
+const withStandIn = (from, name) => {
+  const dir = join(temp, name);
+  cpSync(from, dir, { recursive: true });
+  writeFileSync(join(dir, "models", "model_manifest.json"), '{"files":[]}');
+  writeFileSync(join(dir, "worker.js"), standIn);
+  return dir;
+};
 const middle = (panel, sel, part = 0.5) => panel.$eval(sel, (e, part) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * part]; }, part);
 try {
   // 1. No collector in the build: no card, no question, no settings section, no note on the welcome page, and
@@ -157,11 +172,27 @@ try {
     assert.deepEqual([await visible(panel, "#share-progress"), await visible(panel, "#posts-progress")], [true, false]);
     assert.match(await text(panel, "#share-progress"), /还没有发送过。待发 0 次，满 5 次后发送。/);
     // Only the switch and its title switch it. The long explanation is text to read: a click in it changes nothing.
-    assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.closest("label").textContent, document.getElementById(e.getAttribute("aria-describedby")).closest("label")])), [["分享基础统计", null], ["分享检测过的帖子信息", null]]);
+    assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [[...e.labels].map(l => l.textContent), document.getElementById(e.getAttribute("aria-describedby")).closest("label")])), [[["分享基础统计"], null], [["分享检测过的帖子信息"], null]]);
     for (const about of ["#share-counts-about", "#share-posts-about"]) {
       await panel.click(about, { offset: { x: 30, y: 30 } });
       assert.deepEqual([await stored(panel), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => e.checked))], [[null, null, null, null], [true, false]], `a click on the words of ${about} is not a choice`);
     }
+    // Nor does a click in the empty part of the row, between the title and the switch. A screen reader names each
+    // switch by its title, as before.
+    for (const [sw, name] of [["#share-counts", "分享基础统计"], ["#share-posts", "分享检测过的帖子信息"]]) {
+      const [gx, gy, width] = await panel.$eval(sw, e => { const t = (e.labels[0].querySelector("span") ?? e.labels[0]).getBoundingClientRect(), s = e.getBoundingClientRect(); return [(t.right + s.left) / 2, s.top + s.height / 2, s.left - t.right]; });
+      assert.ok(width > 40, `there is a gap to click in (${width} px)`);
+      await press(panel, gx, gy);
+      assert.deepEqual([await stored(panel), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => e.checked))], [[null, null, null, null], [true, false]], `a click between the title and ${sw} is not a choice`);
+      const node = await panel.accessibility.snapshot({ root: await panel.$(sw) });
+      assert.deepEqual([node.role, node.name], ["checkbox", name]);
+    }
+    // The title and the switch itself do switch it.
+    const flips = async (sel, sw) => { const was = await panel.$eval(sw, e => e.checked); await panel.click(sel); return [was, await panel.$eval(sw, e => e.checked)]; };
+    assert.deepEqual([await flips("label[for=share-posts]", "#share-posts"), await flips("#share-posts", "#share-posts"), await flips("label[for=share-counts]", "#share-counts"), await flips("#share-counts", "#share-counts")],
+      [[false, true], [true, false], [true, false], [false, true]]);
+    await panel.evaluate(() => { for (const k of ["share-cloud-v4", "share-posts-v1", "outbox-cloud-v4"]) localStorage.removeItem(k); dispatchEvent(new StorageEvent("storage", {})); });
+    assert.deepEqual([await stored(panel), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled]))], [[null, null, null, null], [[true, false], [false, false]]]);
     await panel.click("#btn-back");
     // By keyboard: from the link in the card, Tab reaches "知道了", and Enter presses it.
     await panel.focus("#share-what");
@@ -241,7 +272,11 @@ try {
     let [x, y] = await middle(panel, "#posts-yes");
     await press(panel, x, y);
     assert.deepEqual([await visible(panel, "#posts-ask"), await store(panel, "share-posts-v1")], [true, null], "a click within 700 ms of the question appearing is ignored");
+    // … and the button shows it: aria-disabled and faded while it waits, until a timer ends that.
+    const waits = () => panel.$eval("#posts-yes", e => [e.getAttribute("aria-disabled"), getComputedStyle(e).opacity]);
+    assert.deepEqual(await waits(), ["true", "0.5"]);
     await pause(800);
+    assert.deepEqual(await waits(), [null, "1"]);
     await press(panel, x, y);
     assert.deepEqual([await visible(panel, "#posts-ask"), await store(panel, "share-posts-v1")], [false, "1"], "the same click later is a yes");
     // Moving: something above the question grows, and the button is now where something else was.
@@ -266,8 +301,69 @@ try {
     await pause(800);
     await press(panel, x, y);
     assert.equal(await store(panel, "share-posts-v1"), "1");
+    // Focusing the button scrolls it into view. That scroll is the reader's own doing, not the button moving under
+    // the pointer: Enter right after it is a yes.
+    await fresh({ "stats-notice-v1": "1" });
+    await panel.evaluate(() => { document.body.style.minHeight = "4000px"; scrollTo(0, scrollY + document.querySelector("#posts-yes").getBoundingClientRect().bottom + 300); });
+    await pause(800);
+    const top = await panel.evaluate(() => [scrollY, document.querySelector("#posts-yes").getBoundingClientRect().bottom < 0, document.querySelector("#posts-yes").getAttribute("aria-disabled")]);
+    assert.deepEqual(top.slice(1), [true, null], "the button is above the view and its guard is over");
+    await panel.evaluate(() => new Promise(r => { addEventListener("scroll", () => requestAnimationFrame(r), { once: true }); document.querySelector("#posts-yes").focus(); }));
+    assert.ok(await panel.evaluate(() => scrollY) < top[0], "focusing it scrolled the panel");
+    assert.equal(await panel.$eval("#posts-yes", e => e.getAttribute("aria-disabled")), null, "and the guard did not start again");
+    await panel.keyboard.press("Enter");
+    assert.equal(await store(panel, "share-posts-v1"), "1", "Enter on the focused button is a yes");
   });
-  console.log("ok - store build: a double click on 知道了 is never a yes to post records (320 to 792 px); the yes ignores clicks right after appearing, moving or scrolling, and second clicks");
+  console.log("ok - store build: a double click on 知道了 is never a yes to post records (320 to 792 px); the yes ignores clicks right after appearing, moving or scrolling, and second clicks, and shows that it does");
+
+  // 2a''. With the model downloaded, as most readers see the panel. Answering the card with a double click: its second
+  // click must not land on what moves up into the card's place (the switch 切换页面时自动检测, which asks for access
+  // to every site, or the button that opens the footprint page). The card keeps its place, invisible, until the
+  // pointer leaves it or a second has passed, and second clicks in the panel are swallowed meanwhile.
+  await open(withStandIn(release, "ready"), async (panel) => {
+    const fresh = async () => {
+      await panel.evaluate(() => { for (const k of ["share-cloud-v4", "share-posts-v1", "stats-notice-v1", "outbox-cloud-v4", "follow"]) localStorage.removeItem(k); });
+      await reopen(panel);
+      // The model is on this computer: the panel offers no download (it loads the model when it first needs it).
+      await pause(300);
+      assert.equal(await panel.$eval("#model-box", e => e.hidden), true);
+      await panel.evaluate(() => { window.asked = 0; for (const api of [globalThis.chrome, globalThis.browser]) if (api?.permissions) api.permissions.request = async () => { window.asked++; return false; }; });
+    };
+    const state = () => panel.evaluate(() => [document.querySelector("#opt-follow").checked, localStorage.getItem("follow"), document.querySelector("#footprint").hidden, window.asked]);
+    for (const button of ["#note-ok", "#note-off"]) for (let width = 300; width <= 700; width += 40) {
+      await panel.setViewport({ width, height: 760 });
+      await fresh();
+      assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask"), await state()], [true, false, [false, null, true, 0]], `before, at ${width} px`);
+      const [x, y] = await middle(panel, button, 0.6);
+      await press(panel, x, y, 1); await pause(120); await press(panel, x, y, 2);
+      await pause(200);
+      assert.deepEqual([await visible(panel, "#stats-note"), await panel.$eval("#stats-note", e => e.inert), await state()], [false, true, [false, null, true, 0]], `a double click on ${button} at ${width} px: the card is gone from sight, its place is kept`);
+      await pause(1000);
+      assert.deepEqual([await panel.$eval("#stats-note", e => e.hidden), await state(), await store(panel, "share-posts-v1")], [true, [false, null, true, 0], null], `a second later at ${width} px (${button})`);
+    }
+    // The pointer leaving the card ends the wait at once. If it slipped off between the two clicks, the second
+    // click is still not taken by what moved up: here the switch below.
+    await panel.setViewport({ width: 600, height: 760 });
+    await fresh();
+    const [x, y] = await middle(panel, "#note-ok", 0.6);
+    await press(panel, x, y);
+    await pause(100);
+    assert.equal(await panel.$eval("#stats-note", e => e.hidden), false);
+    await panel.mouse.move(x, 2);
+    await pause(100);
+    assert.equal(await panel.$eval("#stats-note", e => e.hidden), true, "the pointer left the card");
+    const [fx, fy] = await middle(panel, "#opt-follow");
+    await press(panel, fx, fy, 2);
+    await pause(200);
+    assert.deepEqual(await state(), [false, null, true, 0], "a second click that slipped off the card");
+    // A second later a click is an ordinary click again.
+    await pause(1000);
+    await press(panel, fx, fy);
+    await pause(200);
+    assert.deepEqual((await state()).slice(0, 2), [false, "0"], "the switch was clicked (access was refused here)");
+    assert.equal((await state())[3], 1);
+  });
+  console.log("ok - store build, model downloaded: a double click on 知道了 or 关闭 (300 to 700 px) switches nothing below the card, opens nothing and asks for no permission");
 
   // 2b. "关闭" on the card. Later the counts are switched on in the settings and post records are agreed to; then
   // the list of what is waiting.
@@ -388,7 +484,10 @@ try {
     // The collector answered "conflict": it holds the batch as it first arrived, so no number is given, and the
     // line says that records deleted here before the confirmation may be there.
     await put(panel, { ...waiting, receivedPosts: undefined, receivedMore: true });
-    assert.equal(await text(panel, "#posts-progress"), "待发 27 条，上一批已送达，其中有你在确认前从本机删掉的记录，它们可能已经送到。在检测足迹里能逐条查看和删除。");
+    assert.equal(await text(panel, "#posts-progress"), "待发 27 条，上一批已送达；其中有在确认前已不在这台设备上的帖子记录，它们可能已经送到。在检测足迹里能逐条查看和删除。");
+    // The number the collector gave for the last batch, also when it stored none of it.
+    await put(panel, { ...waiting, receivedPosts: 0 });
+    assert.equal(await text(panel, "#posts-progress"), "待发 27 条，上一批送达 0 条。在检测足迹里能逐条查看和删除。");
     // The collector's host cannot be reached from this network: said in the status line, with the slower pace.
     await put(panel, { ...waiting, unreached: 2 });
     assert.match(await text(panel, "#share-progress"), /^上次送达 .*，12 次。统计服务暂时连不上，每天再试一次。有 6 次已发出、等待确认，/);
@@ -465,17 +564,8 @@ try {
   // 3. The whole way, in the store build: a list of reviews on a fixture page (markup recalled, not copied from the
   // site), the real content script, the real model host, a stand-in model.
   {
-    const dir = join(temp, "whole");
-    cpSync(release, dir, { recursive: true });
-    const modelName = JSON.parse(readFileSync(join(dir, "models", "model_manifest.json"), "utf8")).model;
-    writeFileSync(join(dir, "models", "model_manifest.json"), '{"files":[]}');
-    writeFileSync(join(dir, "worker.js"), `self.onmessage = ({ data: m }) => {
-      if (m.type === "init") postMessage({ type: "ready", modelName: "fixture", info: { backend: "wasm", threads: 1 }, aiThreshold: 0.5, tokenThreshold: 0.5, strongThreshold: 0.9 });
-      if (m.type !== "score") return;
-      if (m.notifyStart) postMessage({ type: "started", job: m.job });
-      m.chunks.forEach((text, index) => { const p = text.startsWith("甲") ? 0.01 : 0.99; postMessage({ type: "chunk", job: m.job, index, result: { bodyTokens: text.length, pAi: p, sentences: [{ s: 0, e: text.length, mean: p }] } }); });
-      postMessage({ type: "done", job: m.job });
-    };`);
+    const modelName = JSON.parse(readFileSync(join(release, "models", "model_manifest.json"), "utf8")).model;
+    const dir = withStandIn(release, "whole");
     const origin = "https://movie.douban.com", body = "乙".repeat(300), inPlace = "甲".repeat(260);
     const item = (id, { useful, reply, extra = "" }) => `<div class="main review-item" id="r${id}">
       <header class="main-hd"><a href="https://www.douban.com/people/viewer_${id}/" class="name">看电影的人 ${id}</a><span class="allstar40 main-title-rating" title="推荐"></span><span content="2024-05-06" class="main-meta">2024-05-06 21:30:05</span></header>
