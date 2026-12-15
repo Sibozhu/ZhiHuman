@@ -548,10 +548,9 @@ assert.equal(R.TEXT.appealButton, "认为误报？去申诉");
 assert.equal(R.TEXT.noExcerpt, "这篇的文字无法自动生成摘录，可以到网站表单提交");
 assert.deepEqual(R.TEXT.picks, { h: "像人写", a: "像 AI" });
 assert.deepEqual(R.TEXT.sorts, { few: "票数最少", new: "最新", most: "票数最多" });
-assert.equal(R.TEXT.rules.length, 8);
+assert.equal(R.TEXT.rules.length, 7);
 assert.equal(R.TEXT.rules[2], "扩展一键提交的摘录，固定从扩展检测所用正文的开头取，不超过 300 字，在句末截断；开头有无法通过自动检查的内容时，从下一句起取。这个取法与分数无关。网站表单的摘录由提交人自己粘贴。本站都无法核对摘录是否与原文一致，请点原文链接自己看。");
 assert.equal(R.TEXT.rules[4], "人乎不评价、不建议、不下结论；票数不说明作者是否用了 AI，也不改变人乎的检测结果。");
-assert.equal(R.TEXT.rules[7], "白名单已于 2026-12-15 取消。");
 // The other rules, word for word too (the board shows all eight).
 assert.equal(R.TEXT.rules[0], "什么可以申诉：知乎回答、专栏文章，B 站视频，豆瓣影评、书评、乐评、长评。不论人乎给它打了多少分。");
 assert.equal(R.TEXT.rules[1], "提交是匿名的，提交人不写任何文字。每条申诉最多显示两段摘录（人乎扩展一键提交的一段、网站表单提交的一段），每段不超过 300 字，附原文链接。");

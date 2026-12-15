@@ -1,4 +1,4 @@
-// Built by scripts/site.mjs from src/appeal_rules.js (sha256 79feda5d0b61) and site/appeals.js.
+// Built by scripts/site.mjs from src/appeal_rules.js (sha256 61ec77c835d4) and site/appeals.js.
 (function () {
 "use strict";
 const R = (function () {
@@ -133,7 +133,6 @@ const TEXT = {
     "人乎不评价、不建议、不下结论；票数不说明作者是否用了 AI，也不改变人乎的检测结果。",
     "内容提交后立即公开，不经人工审核，也不核对帖子是否存在。3 个不同的浏览器举报后自动隐藏，由维护者查看后恢复或删除；维护者恢复过的申诉，之后的举报只交给维护者查看。某一段摘录被 3 个不同的浏览器举报「摘录不是原文或与原文不符」时，只隐藏这一段。",
     "作者要求删除的：只有内容违法或侵犯权利、并经维护者确认时才删除。其他情况不删除，作者可以和其他读者一样投票。",
-    "白名单已于 2026-12-15 取消。",
   ],
   // One line in the footer of every page of the website.
   footer: "项目网站没有访问统计。浏览申诉公示和申诉页时，页面会从 Google 的服务器（美国）读取申诉和票数；提交、投票和举报还会用 Cloudflare 人机验证（美国）。",

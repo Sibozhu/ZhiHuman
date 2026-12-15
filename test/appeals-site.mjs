@@ -935,7 +935,7 @@ await test("the board when paused, and an old extension's allowlist/#<entry> lin
   await go(page, "/allowlist/#zhihu-answer-123456789");
   await untilText(page, T.paused);
   assert.equal(await page.$$eval(".claims li", (l) => l.length), 0);
-  assert.ok((await text(page)).includes(T.rules[7]));
+  assert.ok((await text(page)).includes(T.rules[0]), "an old link still lands on the board and its rules");
   await clean(page);
 });
 

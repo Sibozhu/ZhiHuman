@@ -173,7 +173,6 @@ If you think ZhiHuman wrongly flagged a post as AI-written, put it on the [appea
 - Zhihu answers and column articles, Bilibili videos, and Douban film, book, music and long reviews can be appealed. Appeals are anonymous and the submitter writes nothing: only an excerpt of at most 300 characters and the link to the original.
 - From 0.23.0, the extension shows **认为误报？去申诉** (Think it is a false positive? Appeal) beside the result for such a post while the board takes one-click appeals. It opens the submit page in a new tab with the post's link and an excerpt from the start of the checked text filled in; nothing is sent until you confirm. You can also paste a link and an excerpt on the [submit page](https://zhihuman.web.app/review/new/).
 - Appealed posts are still checked; the score only gains a **有人申诉** (Appealed) link to the post's appeal page.
-- The old allowlist was cancelled on 2026-12-15: no list stops a detection any more. Older versions still download `allowlist.json`, and the website keeps serving an empty one.
 
 ## Local inference and privacy
 

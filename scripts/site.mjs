@@ -835,7 +835,7 @@ function submitForward() {
 <noscript><meta http-equiv="refresh" content="0; url=../allowlist/#how"></noscript>
 </head>
 <body>
-<p>白名单已于 2026-12-15 取消。误报的帖子可以到<a href="../allowlist/#how">申诉公示</a>提交申诉。</p>
+<p>误报的帖子可以到<a href="../allowlist/#how">申诉公示</a>提交申诉。</p>
 </body>
 </html>
 `;
