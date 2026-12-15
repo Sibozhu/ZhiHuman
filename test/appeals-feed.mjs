@@ -155,8 +155,9 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   }
   assert.ok(!existsSync(join(ROOT, "src", "allowlist_store.js")));
   assert.doesNotMatch(readFileSync(join(ROOT, "build.mjs"), "utf8"), /allowlist\.mjs|allowlist\.js|__ALLOWLIST__|buildIndex|loadEntries/, "the build carries no allowlist");
-  // Only the website's builder still reads src/allowlist.js (it publishes the old allowlist.json for older installs).
-  for (const f of walk("src")) if (f !== "src/allowlist.js") assert.doesNotMatch(readFileSync(join(ROOT, f), "utf8"), /from "\.\/allowlist\.js"/, f);
+  // The old list's code is gone; the website writes its fixed empty allowlist.json for older installs itself.
+  for (const f of ["src/allowlist.js", "scripts/allowlist.mjs"]) assert.ok(!existsSync(join(ROOT, f)), f);
+  for (const f of walk("src")) assert.doesNotMatch(readFileSync(join(ROOT, f), "utf8"), /from "\.\/allowlist\.js"/, f);
   // The built extension: no allowlist download, and content scripts ask nothing of the website (spec 12.4).
   const dist = join(ROOT, "dist");
   for (const f of readdirSync(dist).filter((f) => f.endsWith(".js"))) assert.doesNotMatch(readFileSync(join(dist, f), "utf8"), /allowlist\.json/, f);
