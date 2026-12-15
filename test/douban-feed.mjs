@@ -3,6 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 
 const origin = "https://movie.douban.com";
 const subject = "/subject/6078003/";
@@ -70,7 +71,7 @@ for (const id of [201, 202, 203, 204, 205]) {
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-douban-feed-"));
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 try {
   cpSync(new URL(process.env.PULSE_TEST ? "../release/pulse-chrome/" : "../dist/", import.meta.url), scratch, { recursive: true });
   writeFileSync(join(scratch, "models", "model_manifest.json"), '{"files":[]}');

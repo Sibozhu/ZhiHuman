@@ -1,17 +1,25 @@
 // Use the real side panel and content scripts, with a deterministic worker in place of the model.
+// Run twice: with the appeals list's switch off, and on, when every finished 知乎 card also carries
+// 「认为误报？去申诉」 inside its badge. Clicking the score must still highlight, and never open the appeal.
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
 import { answerHtml, answerParagraphs, answers, questionHtml, questionUrl } from "./question-fixture.mjs";
+import { appealsBoard, OFFLINE, useSite } from "./offline.mjs";
 
 const articleUrl = "https://article.example/chinese";
 const article = `<!doctype html><meta charset="utf-8"><title>读者小记</title><article>${answerParagraphs(answers[0].text)}</article>`;
+
+for (const submit of [false, true]) {
+console.log(`-- the appeals list's switch ${submit ? "on" : "off"}`);
+const board = await appealsBoard({ submit });
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-highlights-"));
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 try {
   cpSync(new URL("../dist/", import.meta.url), scratch, { recursive: true });
+  useSite(scratch, board.site);
   writeFileSync(join(scratch, "models", "model_manifest.json"), '{"files":[]}');
   writeFileSync(join(scratch, "worker.js"), String.raw`
     self.onmessage = ({ data: m }) => {
@@ -34,6 +42,9 @@ try {
   const extension = (await browser.extensions()).get(id);
   const welcome = await browser.waitForTarget((t) => t.url() === `chrome-extension://${id}/welcome.html`);
   await (await welcome.asPage()).close();
+  // Nothing in this test opens the website: a click on a score that landed on the appeal entry would.
+  const opened = [];
+  browser.on("targetcreated", (t) => { if (/^https?:\/\/(zhihuman\.web\.app|127\.0\.0\.1)/.test(t.url())) opened.push(t.url()); });
 
   async function openPage(url, html) {
     const page = await browser.newPage();
@@ -55,9 +66,13 @@ try {
     button.remove();
   }));
   const badge = '[name="201"] .zhai-badge';
+  // The reader clicks the score (the bar and the number), not the middle of the whole badge, which with the switch
+  // on is the appeal entry beside it.
+  const hit = `${badge} > .zhai-num`;
   await zhihu.waitForSelector(`${badge}[data-state="done"]`);
-  const score = await zhihu.$eval(badge, (el) => el.textContent);
-  await zhihu.click(badge);
+  if (submit) await zhihu.waitForSelector(`${badge} > .zhai-offer`, { timeout: 10000 });
+  const score = await zhihu.$eval(badge, (el) => el.querySelector(".zhai-num").textContent);
+  await zhihu.click(hit);
   await zhihu.waitForSelector(`${badge}[data-hint*="在网页中高亮"]`);
   assert.equal(await zhihu.evaluate(hasMarks, cardMark), false);
 
@@ -93,16 +108,16 @@ try {
   assert.equal(await panel.evaluate(() => window.__zhAiDetect.job.id), job);
   await zhihu.bringToFront();
   await zhihu.waitForFunction((selector) => document.querySelector(selector).title.includes("展开全文"), {}, badge);
-  await zhihu.click(badge);
+  await zhihu.click(hit);
   await zhihu.waitForFunction(hasMarks, { timeout: 5000 }, cardMark);
   await panel.click("#opt-hl");
   assert.equal(await panel.$eval("#opt-hl", (el) => el.checked), false);
   await page.waitForFunction(() => !CSS.highlights.get("zh-ai-strong")?.size, { timeout: 5000 });
   assert.equal(await panel.$eval("#sum-hl", (el) => getComputedStyle(el).display), "none");
   await zhihu.waitForFunction(() => !CSS.highlights.get("zhai-card-strong")?.size, { timeout: 5000 });
-  assert.equal(await zhihu.$eval(badge, (el) => el.textContent), score);
+  assert.equal(await zhihu.$eval(badge, (el) => el.querySelector(".zhai-num").textContent), score);
   assert.equal(await zhihu.$eval(badge, (el) => el.getAttribute("aria-pressed")), "false");
-  await zhihu.click(badge);
+  await zhihu.click(hit);
   await zhihu.waitForSelector(`${badge}[data-hint*="在网页中高亮"]`);
   await zhihu.waitForSelector('[name="202"] .zhai-badge[data-state="done"][data-scope="excerpt"]');
   await zhihu.click(more);
@@ -116,7 +131,7 @@ try {
   await panel.click("#opt-hl");
   await zhihu.waitForFunction(hasMarks, { timeout: 5000 }, cardMark);
   await page.waitForFunction(hasMarks, { timeout: 5000 }, articleMark);
-  await zhihu.click(badge);
+  await zhihu.click(hit);
   assert.equal(await zhihu.evaluate(hasMarks, cardMark), false);
   await panel.click("#opt-hl");
   await zhihu.waitForFunction((selector) => document.querySelector(selector).title.includes("请在侧栏打开"), {}, badge);
@@ -126,7 +141,13 @@ try {
   await panel.reload();
   assert.equal(await panel.$eval("#opt-hl", (el) => el.checked), true);
   console.log("Reopening the panel keeps the preference, and re-enabling respects manual card dismissal.");
+  assert.equal(await zhihu.$$eval(".zhai-offer", (all) => all.length), submit ? 2 : 0, "the appeal entry follows the list's switch");
+  assert.deepEqual(opened, [], "no click on a score opened the website");
+  assert.deepEqual([...new Set(board.log.map((x) => x.url.replace(/\?.*/, "")))].sort(), ["/appeals/index.json", "/appeals/m/2026-12.json", "/appeals/removed.json"]);
+  if (submit) console.log("With 「认为误报？去申诉」 on the cards, a click on the score still highlights and dismisses, and opens nothing.");
 } finally {
   await browser.close();
   rmSync(scratch, { recursive: true, force: true });
+  await board.close();
+}
 }

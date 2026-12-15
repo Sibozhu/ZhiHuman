@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pageInput, pageLines, pdfParagraphs, pdfTitle } from "../src/pdf_text.js";
 import { directPdfUrl, looksLikePdf, viewerPdfUrl } from "../src/pdf_url.js";
@@ -137,7 +138,7 @@ ${paras.map((p) => `<p>${p}</p>`).join("\n")}
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-pdf-"));
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 let server;
 try {
   const printPdf = async (markup, file) => {

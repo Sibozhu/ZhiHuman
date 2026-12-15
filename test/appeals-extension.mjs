@@ -4,44 +4,28 @@
 // on, 「认为误报？去申诉」, which the background opens as /review/new/#d=… without any request. A deterministic worker
 // stands in for the model. Run after `npm run build`.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
 import { answers, questionHtml } from "./question-fixture.mjs";
-import { checkHandoff, decodeHandoff, excerptFromStart, listHash, TEXT } from "../src/appeal_rules.js";
+import { checkHandoff, decodeHandoff, excerptFromStart, TEXT } from "../src/appeal_rules.js";
+import { appealsBoard, boardFiles, OFFLINE, useSite } from "./offline.mjs";
 
-const sha12 = (t) => createHash("sha256").update(t).digest("hex").slice(0, 12);
-function board({ keys, submit }) {
-  const m = JSON.stringify({ format: 1, month: "2026-12", h: keys.map(listHash).sort() }), removed = JSON.stringify({ format: 1, h: [] });
-  return { "/appeals/index.json": JSON.stringify({ format: 1, updated: "2026-12-20T08:00:00Z", submit, months: { "2026-12": sha12(m) }, removed: sha12(removed) }),
-    [`/appeals/m/2026-12.json?h=${sha12(m)}`]: m, [`/appeals/removed.json?h=${sha12(removed)}`]: removed };
-}
-let files = board({ keys: ["zhihu:answer:201"], submit: true }), slowIndex = 1500;
-const log = [];
-const server = createServer((req, res) => {
-  log.push({ url: req.url, headers: req.headers });
-  const body = files[req.url];
-  const send = () => { res.writeHead(body ? 200 : 404, { "content-type": "application/json", "access-control-allow-origin": "*", "cache-control": "public, max-age=300" }); res.end(body ?? ""); };
-  // The first index answers late, so that the answer's score is shown before the list is there.
-  if (req.url === "/appeals/index.json" && slowIndex) { const wait = slowIndex; slowIndex = 0; setTimeout(send, wait); } else send();
-});
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const SITE = `http://127.0.0.1:${server.address().port}/`;
+// The first index answers late, so that the answer's score is shown before the list is there.
+let slowIndex = 1500;
+const stand = await appealsBoard({ keys: ["zhihu:answer:201"], submit: true,
+  delay: (url) => { const wait = url === "/appeals/index.json" ? slowIndex : 0; if (wait) slowIndex = 0; return wait; } });
+const log = stand.log;
 
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-appeals-"));
-// zhihuman.web.app itself is never reached: the pages it would open are only looked at as addresses.
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", "--host-resolver-rules=MAP zhihuman.web.app ~NOTFOUND"] });
+// zhihuman.web.app itself is never reached (nor any other website): the pages it would open are only looked at as
+// addresses.
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 try {
   cpSync(new URL("../dist/", import.meta.url), scratch, { recursive: true });
   // The extension's own pages fetch the list from the website the build names: here, the stand-in.
-  for (const f of ["offscreen.js", "sidepanel.js"]) {
-    const t = readFileSync(join(scratch, f), "utf8"), n = t.split('"https://zhihuman.web.app/"').length - 1;
-    assert.ok(n >= 1, f);
-    writeFileSync(join(scratch, f), t.replaceAll('"https://zhihuman.web.app/"', JSON.stringify(SITE)));
-  }
+  useSite(scratch, stand.site);
   writeFileSync(join(scratch, "models", "model_manifest.json"), '{"files":[]}');
   writeFileSync(join(scratch, "worker.js"), String.raw`
     self.onmessage = ({ data: m }) => {
@@ -132,7 +116,7 @@ try {
   console.log("ok   the list is downloaded once for the host and the panel together, without cookies or referrer");
 
   // The switch off (publish-index --submit off): no button, the link stays.
-  files = board({ keys: ["zhihu:answer:201", "zhihu:answer:9"], submit: false });
+  stand.files = boardFiles({ keys: ["zhihu:answer:201", "zhihu:answer:9"], submit: false });
   await panel.evaluate(() => new Promise((resolve) => { const r = indexedDB.deleteDatabase("zh-appeals"); r.onsuccess = r.onerror = r.onblocked = () => resolve(); }));
   await panel.reload();
   await panel.waitForSelector("#model-box[hidden]");
@@ -149,6 +133,6 @@ try {
   console.log("ok   with the list's switch off there is no 「认为误报」 button; the 「有人申诉」 link stays");
 } finally {
   await browser.close();
-  server.close();
+  await stand.close();
   rmSync(scratch, { recursive: true, force: true });
 }

@@ -3,6 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 
 const opening = "影片用了持久而安静的铺垫，把人物的犹豫写得具体可信。";
 const body = opening + "结尾有足够的余地去想象。".repeat(20);
@@ -41,7 +42,7 @@ const pages = new Map([
 ]);
 
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-douban-"));
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 try {
   cpSync(new URL("../dist/", import.meta.url), scratch, { recursive: true });
   writeFileSync(join(scratch, "models", "model_manifest.json"), '{"files":[]}');

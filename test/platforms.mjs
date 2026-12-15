@@ -5,10 +5,11 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 import { BILI_SITES } from "../src/bilibili_sites.js";
 
 const temp = mkdtempSync(join(tmpdir(), "zh-platforms-"));
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 try {
   cpSync(new URL("../dist/", import.meta.url), temp, { recursive: true });
   const path = join(temp, "manifest.json"), manifest = JSON.parse(readFileSync(path));

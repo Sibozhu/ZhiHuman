@@ -9,6 +9,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, stat
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 import { acceptablePosts } from "../src/post_record.js";
 
 const mem = new Map(), session = new Map();
@@ -263,7 +264,7 @@ try {
 
   // 7. In Chrome: the button in the statistics settings of the sync build, none in the store build. The collector is
   // the stand-in above, answering the panel's requests; the queue is written the way the model host writes it.
-  const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+  const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
   try {
     const panelOf = async (dir) => {
       const id = await browser.installExtension(dir);

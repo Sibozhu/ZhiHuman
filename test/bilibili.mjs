@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { registerCovers, grantedSites, BILI_SITES } from "../src/bilibili_sites.js";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 import { md5 } from "../src/md5.js";
 import { bilibiliVideo, pickTrack, readBilibiliSubtitles, spokenLanguage, subtitleProblem, wbiQuery } from "../src/bilibili.js";
 import { clock, paragraphsFromCues, timeAt } from "../src/subtitles.js";
@@ -231,7 +232,7 @@ const page = (title) => `<!doctype html><html><head><meta charset="utf-8"><title
 <h1 class="video-title">${title}</h1><video width="320" height="180"></video><div class="desc"><p id="desc">${DESC}</p></div>
 <script>window.player = { seek(s) { window.__sought = s; } };</script></body></html>`;
 
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 try {
   const id = await browser.installExtension(new URL("../dist", import.meta.url).pathname);
   const extension = (await browser.extensions()).get(id);

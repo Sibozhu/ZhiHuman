@@ -11,6 +11,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 
 const temp = mkdtempSync(join(tmpdir(), "zh-stats-"));
 const build = (name, env) => {
@@ -21,7 +22,7 @@ const build = (name, env) => {
 const shots = process.env.SHOTS;
 const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 async function open(dir, run) {
-  const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+  const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
   try {
     const id = await browser.installExtension(dir);
     const welcome = await (await browser.waitForTarget(t => t.url() === `chrome-extension://${id}/welcome.html`)).asPage();
@@ -602,7 +603,7 @@ try {
     const agree = async (panel) => { await panel.click("#note-ok"); await reopen(panel); await yes(panel); };
     // A profile of its own each time: the panel, and a way to open the list. `asked` is what the page requested besides itself.
     async function session(run) {
-      const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+      const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
       try {
         const id = await browser.installExtension(dir);
         await (await (await browser.waitForTarget(t => t.url() === `chrome-extension://${id}/welcome.html`)).asPage()).close();
