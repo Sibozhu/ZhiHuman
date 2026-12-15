@@ -15,14 +15,14 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../assets/site.css?v=dade569b">
+<link rel="stylesheet" href="../assets/site.css?v=af79f0c4">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="../"><img src="../assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航"><a href="../#other-installs">安装</a><a href="../#platforms">效果</a><a href="../#progress">参与开发</a><a href="../roadmap/">路线图</a><a href="../allowlist/" aria-current="page">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
+    <nav aria-label="网站导航"><a href="../install/">安装</a><a href="../#platforms">效果</a><a href="../#progress">参与开发</a><a href="../roadmap/">路线图</a><a href="../allowlist/" aria-current="page">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
   </div>
 </header>
 <script>{const h=document.querySelector("header.top"),s=()=>document.documentElement.style.setProperty("--header-h",h.offsetHeight+"px");s();if(window.ResizeObserver)new ResizeObserver(s).observe(h)}</script>
@@ -53,10 +53,10 @@
   <h2>审核怎么做</h2>
   <p class="muted">申请和审核都在 GitHub 上公开进行，任何人都可以查看。</p>
   <dl>
-    <div><dt>只认能核对的证据</dt><dd>2022 年 11 月 30 日以前的存档快照、草稿的版本历史、手稿照片这类陌生人自己能核对的材料才算数。只说“是我写的”、读者觉得像人写，或者检测分数低，都不能作为依据。</dd></div>
+    <div><dt>只认能核对的证据</dt><dd>2022 年 11 月 30 日以前的存档快照、草稿的版本历史、手稿照片这类陌生人自己能核对的材料，或者作者本人按申请页的方法证明身份。只说“是我写的”、读者觉得像人写，或者检测分数低，都不能作为依据。</dd></div>
     <div><dt>通常一周内回复</dt><dd>维护者通常在一周内回复申请：收录、请你补充材料，或者说明为什么不收录。</dd></div>
-    <div><dt>随时可以撤回</dt><dd>申请还没处理时，关闭自己提交的 Issue 就算撤回。已经收录的记录，作者本人提一个 Issue 说明即可撤下；任何人发现记录有问题，也可以提 Pull Request 撤销。撤销的记录留在名单里，标明“已撤销”和原因。</dd></div>
-    <div><dt>可以请第二个人复核</dt><dd>不同意审核结果时，在原来的 Issue 里写明理由，请另一个人重新核对证据。复核的人不是第一次审核的人。</dd></div>
+    <div><dt>随时可以撤回</dt><dd>申请还没处理时，关闭自己提交的 Issue 就算撤回。已经收录的记录，作者本人可以填<a href="https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist-review.yml" target="_blank" rel="noopener">撤回或复核表</a>提一个 Issue 撤下。任何人发现记录有问题，都可以提 PR，给它加上 <code>revoked</code>。撤销的记录不会删除，标明“已撤销”和原因，历史保留在网站和 Git 里。</dd></div>
+    <div><dt>可以申请第二人复核</dt><dd>不同意审核结果时，任何人都可以填<a href="https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist-review.yml" target="_blank" rel="noopener">撤回或复核表</a>，写明理由。有其他项目成员时，由没有参加第一次审核的成员复核；暂时没有时，会在 Issue 里说明。</dd></div>
   </dl>
 </section>
 </main>

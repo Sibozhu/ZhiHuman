@@ -67,8 +67,9 @@ code { font: .86em/1.4 var(--mono); padding: .12em .4em; border-radius: 4px; bac
 h1, h2, h3 { font-family: var(--sans); font-weight: 900; letter-spacing: -.01em; color: var(--ink); }
 h1 { font-family: var(--serif); font-weight: 700; }
 h1 { font-size: clamp(34px, 6.4vw, 66px); line-height: 1.12; margin: 0 0 22px; }
-h2 { font-size: clamp(26px, 3.6vw, 38px); line-height: 1.2; margin: 0 0 14px; }
-h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
+/* One h2 for every page: the home page's section heading. Cards take the h3 size, whatever their level. */
+h2 { font-size: clamp(23px, 2.8vw, 34px); line-height: 1.2; margin: 0 0 14px; }
+h3, .card-title { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 .muted { color: var(--ink-2); font-size: 14px; }
 .lead { font-size: clamp(17px, 2vw, 19.5px); line-height: 1.8; color: var(--ink-2); max-width: 36em; margin: 0 0 28px; }
 .fine { color: var(--ink-3); font-size: 13.5px; }
@@ -80,7 +81,8 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 .btn.primary { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
 .btn.primary:hover { background: var(--blue-2); border-color: var(--blue-2); color: var(--on-blue); }
 /* The first screen keeps the hover of its design. */
-.scene .btn:not(.primary):hover { color: var(--ink); transform: translateY(-1px); box-shadow: 3px 3px 0 var(--ink); }
+.scene .btn:hover { transform: translateY(-1px); }
+.scene .btn:not(.primary):hover { color: var(--ink); box-shadow: 3px 3px 0 var(--ink); }
 .btn .arrow { font-family: var(--mono); transition: transform .18s ease; }
 .btn:hover .arrow { transform: translateX(3px); }
 .cta { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
@@ -88,7 +90,6 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 /* ---------- platform overview and roadmap ---------- */
 .home-hero { padding-top: clamp(26px, 4.1vw, 60px); padding-bottom: 12px; }
 .home-hero h1 { font-size: clamp(28px, 4.6vw, 53px); margin-bottom: 9px; }
-.home-hero .lead, .roadmap-head .lead { font-size: clamp(15px, 1.7vw, 18px); margin-bottom: 15px; }
 .home-actions, .install-actions, .roadmap-links {
   display: flex; flex-wrap: wrap; align-items: center; gap: 7px 13px;
 }
@@ -118,7 +119,6 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 }
 .progress-heading h2, .progress-heading p { margin: 0; }
 .progress-heading a { font-size: 14px; }
-.progress-section h2 { font-size: clamp(23px, 2.8vw, 34px); }
 .platform-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .platform-card {
   min-width: 0; background: var(--paper-2); border: 1px solid var(--rule); border-radius: 13px; overflow: hidden;
@@ -187,8 +187,6 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 @media (prefers-color-scheme: dark) {
   .progress-status[data-status="task"] { color: #ecc789; background: #3c3023; }
 }
-.roadmap-head { padding-top: clamp(28px, 4.2vw, 56px); }
-.roadmap-head h1 { font-size: clamp(32px, 4.4vw, 50px); margin-bottom: 9px; }
 .roadmap-board { padding-top: 20px; }
 .candidate-list { margin: 0; }
 .candidate-list div { display: grid; grid-template-columns: minmax(110px, 235px) 1fr; gap: 15px; padding: 9px 0; }
@@ -212,11 +210,15 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
   .progress-link { grid-area: 1 / 2; }
 }
 @media (max-width: 600px) {
-  /* Larger tap areas on phones without moving anything: the area is a transparent layer around the item. */
+  /* Larger tap areas on phones without moving anything: the area is a transparent layer around the item, 44px high.
+     GitHub's reaches down only: below 340px it sits alone on a second row and must not cover the row above. */
   .top nav a::before, .bottom .links a::before { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; transform: translateY(-50%); }
+  .top nav a:last-child::before { top: 0; transform: none; }
   .bottom .links a { position: relative; }
-  .bottom .links a::before { left: -11px; right: -11px; height: 27px; }
+  .bottom .links a::before { left: -11px; right: -11px; }
 }
+/* Narrower than this the footer links take two rows 27px apart: a taller layer would cover the other row. */
+@media (max-width: 374px) { .bottom .links a::before { height: 27px; } }
 @media (max-width: 540px) {
   .top nav { gap: 2px clamp(6px, 2vw, 10px); font-size: 14px; }
   .candidate-list div { grid-template-columns: 1fr; gap: 2px; }
@@ -238,19 +240,21 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 .stamp.void { border-color: var(--void); color: var(--void); }
 
 /* ---------- inner pages ---------- */
-.page-head { padding-top: clamp(44px, 7vw, 84px); padding-bottom: 12px; }
-.page-head h1 { font-size: clamp(34px, 5.4vw, 56px); letter-spacing: -.02em; }
-.page-head .eyebrow { display: block; margin: 0 0 14px; color: var(--blue); }
+/* One head for every inner page: the same space above, a line for the eyebrow or the way back (kept empty when a
+   page has neither), then the title at the same height everywhere. */
+.page-head { padding-top: clamp(32px, 5vw, 64px); padding-bottom: 12px; }
+.page-head .eyebrow, .guide-back { display: block; width: fit-content; height: 24px; margin: 0 0 14px; line-height: 24px; }
+.page-head .eyebrow { color: var(--blue); }
+.guide-back { font-size: 14px; }
+.page-head > h1:first-child { margin-top: 38px; }
+.page-head h1 { font-size: clamp(34px, 5.4vw, 56px); letter-spacing: -.02em; margin-bottom: 16px; }
+.page-head .lead { margin-bottom: 20px; }
 /* The allowlist's figures, as under the home page's number. */
 .page-head .aux { margin: 4px 0 24px; padding: 14px 0 12px; border-top: 3px double var(--rule); border-bottom: 1px solid var(--rule); color: var(--ink-2); }
 .page-head .aux b { color: var(--ink); }
 
 /* installation guides */
-.guide-head { padding-top: clamp(28px, 5.4vw, 60px); }
-.guide-head h1 { margin-bottom: 12px; }
-.guide-head .lead { margin-bottom: 16px; }
-.guide-back { display: inline-block; margin-bottom: 14px; font-size: 14px; }
-.guide-body h2 { margin-top: 34px; font-size: clamp(23px, 3vw, 32px); }
+.guide-body h2 { margin-top: 34px; }
 .guide-body h3 { margin-top: 24px; }
 .guide-body ol { padding-left: 1.4em; }
 .guide-body h2 small { margin-left: 6px; font: 500 13px/1 var(--mono); letter-spacing: 0; color: var(--ink-3); }
@@ -392,3 +396,27 @@ th { font: 600 12px/1.4 var(--mono); color: var(--ink-3); letter-spacing: .06em;
 @media(prefers-reduced-motion:reduce){.demo-tag.live::before{animation:none}}
 /* As wide as the design's label whatever it says, so the headline does not shift when the state changes. */
 .scene .demo-tag{min-width:58px;text-align:center}
+
+/* On a phone: 人乎 runs on a computer (site.mjs phoneHint). Nowhere else, so it takes no room on a computer. */
+.phone-hint { display: none; }
+@media (pointer: coarse) and (max-width: 700px) {
+  .phone-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 16px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+  .scene .phone-hint { justify-content: center; }
+  /* Looks like a link, taps like a button: a transparent layer makes it 44px high without moving the line. */
+  .phone-hint button { position: relative; padding: 0; border: 0; background: none; color: var(--blue); font: 600 13px/1.5 var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .phone-hint button::before { content: ""; position: absolute; left: -8px; right: -8px; top: 50%; height: 44px; transform: translateY(-50%); }
+  .phone-hint button[hidden], .phone-hint input[hidden] { display: none; }
+  .phone-hint input { flex: 1 1 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 9px; background: var(--paper); color: var(--ink); font: 13px var(--mono); }
+  .phone-hint .copy-status { flex-basis: 100%; font-size: 13px; }
+  .phone-hint .copy-status:empty { display: none; }
+}
+
+/* The ways to install, and where an install guide leads next. */
+.install-cards { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.install-cards .path p { margin-bottom: 18px; }
+.install-cards .path > a { font-weight: 600; text-decoration: none; }
+.install-cards .path > a:hover { text-decoration: underline; }
+.next-steps { margin-top: 64px; }
+.next-steps .channel-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 960px; }
+.next-steps .channel-strip a { padding: 14px 16px; }
+@media (max-width: 720px) { .next-steps .channel-strip { grid-template-columns: 1fr; } }

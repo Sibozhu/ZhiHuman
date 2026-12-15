@@ -15,28 +15,29 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../../assets/site.css?v=dade569b">
+<link rel="stylesheet" href="../../assets/site.css?v=af79f0c4">
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="../../"><img src="../../assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航"><a href="../../#other-installs" aria-current="true">安装</a><a href="../../#platforms">效果</a><a href="../../#progress">参与开发</a><a href="../../roadmap/">路线图</a><a href="../../allowlist/">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
+    <nav aria-label="网站导航"><a href="../../install/" aria-current="true">安装</a><a href="../../#platforms">效果</a><a href="../../#progress">参与开发</a><a href="../../roadmap/">路线图</a><a href="../../allowlist/">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
   </div>
 </header>
 <script>{const h=document.querySelector("header.top"),s=()=>document.documentElement.style.setProperty("--header-h",h.offsetHeight+"px");s();if(window.ResizeObserver)new ResizeObserver(s).observe(h)}</script>
 <main id="main">
 
 <section class="wrap page-head guide-head">
-  <a class="guide-back" href="../../#other-installs">← 所有安装方式</a>
+  <a class="guide-back" href="../">← 所有安装方式</a>
   <h1>安装 Chrome 扩展</h1>
   <p class="lead">需要 Chrome 121 或更新版本。</p>
+  <p class="phone-hint"><span>人乎运行在电脑上的 Chrome / Firefox 里</span><button type="button" data-copy-link hidden>复制链接</button><input class="copy-link" readonly aria-label="这个页面的链接" hidden><span class="copy-status" role="status"></span></p>
   <div class="install-actions"><a class="btn primary" href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio" target="_blank" rel="noopener">从 Chrome 商店安装 <span class="arrow" aria-hidden="true">→</span></a><a href="#manual-install">手动安装 ZIP</a></div>
 </section>
 <section class="wrap prose guide-body">
 
-  <h2>从 Chrome 商店安装</h2>
+  <h2 id="store">从 Chrome 商店安装</h2>
   <ol>
     <li>打开上方的商店页面，点<strong>添加至 Chrome</strong>。</li>
     <li>在确认对话框里点<strong>添加扩展程序</strong>。</li>
@@ -50,24 +51,24 @@
   </ol>
 
   <p><strong>英文检测暂时关闭。</strong>当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。英文的讨论页和论文会提示这一点，中文的照常检测。</p>
-  <h2>讨论页</h2>
+  <h2 id="openreview">讨论页</h2>
   <p>在 OpenReview 的论文页点<strong>检测当前页面</strong>，投稿正文、每份 review、每条回复会分开检测并各自汇总。不足 200 字的发言不检测。</p>
 
-  <h2>PDF 和论文</h2>
+  <h2 id="pdf">PDF 和论文</h2>
   <p>在 Chrome 里打开 PDF（比如 arXiv 论文），点工具栏的人乎图标，再点<strong>检测当前页面</strong>。侧边栏读取整个 PDF（最多前 80 页），略过页眉页脚、公式、表格和参考文献后检测，结果只显示在侧边栏。网页里嵌入的 PDF 预览也能检测。电脑上的 PDF 可以点<strong>打开 PDF</strong>或拖进侧边栏。arXiv 的 HTML 全文按网页检测，可以在网页里高亮。</p>
 
-  <h2>管理自动标记</h2>
+  <h2 id="auto-mark">管理自动标记</h2>
   <p>点侧边栏底部的<strong>自动标记</strong>，分别管理知乎、B 站（开关名为<strong>哔哩哔哩</strong>）和豆瓣。后台检测也可以在这里关闭。</p>
   <p>新版自动标记中，「…」表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。</p>
-  <h2>在 B 站浏览</h2>
+  <h2 id="bilibili">在 B 站浏览</h2>
   <p>登录 B 站，开启<strong>哔哩哔哩</strong>（B 站）并授权访问主站、个人空间和搜索页。已开启的用户可点<strong>补齐个人空间和搜索页授权</strong>。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
-  <h2>在知乎浏览</h2>
+  <h2 id="zhihu">在知乎浏览</h2>
   <p>在知乎下点<strong>授权专栏文章页</strong>，即可在专栏标题旁查看标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>关闭侧边栏后继续检测</strong>。</p>
   <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
   <p>「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
 
-  <h2>在豆瓣浏览作品与社区</h2>
+  <h2 id="douban">在豆瓣浏览作品与社区</h2>
   <p>作品页、短评页和长评列表会优先检测屏幕里的评论。打开单篇影评、书评、乐评、游戏评测、攻略或剧评后，标题旁会显示检测标记。超过 6000 字符的长评先显示初步分数，全文完成后自动更新。</p>
   <p>还可以查看读书笔记、日记、广播、首页动态、活动详情和豆列长文。小组列表按需读取公开主帖，详情页仅在能确认访客可读时分别检测主帖与长回复。小组单帖明确要求登录时会跳过该帖。遇到限流时，悬停「暂缓读取」查看预计恢复时间。搜索页会标记可识别的长文和摘要，跳过普通作品条目。「摘要」表示只检测了页面显示的片段。通过侧边栏的<strong>自动标记 → 豆瓣</strong>可以关闭这项功能。</p>
 
@@ -78,9 +79,17 @@
     <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹，然后按<a href="#first-use">首次使用</a>准备模型。</li>
   </ol>
 
-  <h2>更新扩展</h2>
+  <h2 id="update">更新扩展</h2>
   <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。升级到 v0.20.0 时，Chrome 可能提示允许访问 <code>book.douban.com</code>、<code>music.douban.com</code> 和 <code>www.douban.com</code>，用于标记作品评论和社区长文。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的页面。</p>
+</section>
+<section class="wrap next-steps" aria-labelledby="next-steps">
+  <h2 id="next-steps">下一步</h2>
+  <nav class="channel-strip" aria-label="下一步">
+    <a href="../../#read"><strong>怎么读检测结果 <span class="arrow" aria-hidden="true">→</span></strong><span>百分比、初步结果和「仅开头」各是什么意思</span></a>
+    <a href="../../allowlist/#review"><strong>被误报了 <span class="arrow" aria-hidden="true">→</span></strong><span>带上能核对的证据，申请核验</span></a>
+    <a href="https://github.com/Sibozhu/ZhiHuman/issues" target="_blank" rel="noopener"><strong>反馈问题 ↗</strong><span>到 GitHub 提一个 Issue</span></a>
+  </nav>
 </section>
 </main>
 <footer class="bottom">
@@ -90,6 +99,6 @@
     <p class="fine">项目网站没有访问统计。</p>
   </div>
 </footer>
-
+<script src="../../assets/install.js?v=be8cecab" defer></script>
 </body>
 </html>
