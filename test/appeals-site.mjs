@@ -30,7 +30,7 @@ const buildAt = (out, env) => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r;
 };
-const PAGES = ["", "roadmap/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "changelog/"];
+const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "changelog/"];
 const APPEAL_PAGES = ["allowlist/index.html", "review/claim.html", "review/new/index.html"];
 const read = (out, f) => readFileSync(join(out, f), "utf8");
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -69,7 +69,9 @@ await test("the website builds its pages, the board's three pages and the files 
   }
   const home = read(site, "index.html");
   assert.ok(home.includes('<a href="./privacy/">隐私政策</a>'));
-  assert.ok(home.includes('<a href="review/new/">提交申诉</a>') && home.includes('<a href="allowlist/">查看申诉公示</a>'));
+  assert.ok(home.includes('<a href="review/new/">放上申诉公示</a>') && home.includes('<a href="allowlist/">查看申诉公示</a>'));
+  // An install guide's next steps lead to the board.
+  assert.ok(read(site, "install/chrome/index.html").includes('<a href="../../allowlist/"><strong>被误报了'));
   assert.match(home, /src="assets\/progress\.js\?v=[0-9a-f]{8}"/);
   assert.match(read(site, "404.html"), /href="\/assets\/site\.css\?v=[0-9a-f]{8}"[\s\S]*<a href="\/allowlist\/">申诉公示<\/a>/);
   const roadmap = JSON.parse(readFileSync(join(ROOT, "site", "roadmap.json"), "utf8"));
@@ -94,7 +96,7 @@ await test("the appeals pages are written for their CSP: no inline script, style
     assert.ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html), `${f}: inline script`);
     assert.ok(!/\sstyle=/.test(html) && !/<style\b/.test(html), `${f}: inline style`);
     assert.ok(!/\son[a-z]+=/.test(html), `${f}: inline handler`);
-    for (const [, src] of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)) assert.match(src, /^(\/|\.\.\/)+assets\/(appeals|submit)\.js(\?v=[0-9a-f]{8})?$/, `${f}: ${src}`);
+    for (const [, src] of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)) assert.match(src, /^(\/|\.\.\/)+assets\/(appeals|submit|header)\.js(\?v=[0-9a-f]{8})?$/, `${f}: ${src}`);
     assert.ok(!html.includes("challenges.cloudflare.com"), `${f}: Turnstile is loaded only after consent, by the script`);
   }
   assert.ok(!/url\(\s*["']?data:/.test(read(site, "assets/site.css")), "the stylesheet asks for nothing img-src 'self' refuses");
@@ -118,7 +120,7 @@ await test("fixed text: titles, the board's rules word for word, red line 1 on a
   const boardHtml = read(site, "allowlist/index.html");
   assert.ok(boardHtml.includes(`<h1>${T.boardTitle}</h1>`) && boardHtml.includes(escHtml(T.lede)));
   for (const r of T.rules) assert.ok(boardHtml.includes(`<li>${escHtml(r)}</li>`), r);
-  for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<b data-stat="${k}">—</b><span>${T.stats[k]}</span>`), k);
+  for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<span><b data-stat="${k}">—</b>${T.stats[k]}</span>`), k);
   assert.ok(boardHtml.includes('id="how"') && boardHtml.includes('href="../review/new/"'));
   // What the form says it will publish, and nothing to type but a link and an excerpt.
   const form = read(site, "review/new/index.html");
