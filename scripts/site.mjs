@@ -13,9 +13,10 @@ import {googleEndpoint} from "./pulse-endpoint.mjs";
 // src/appeal_rules.js. Their script, assets/appeals.js, is that file and site/appeals.js in one function, built here
 // in plain Node the way the endpoint's build inlines the same file. Two settings come from the environment:
 // APPEALS_DEPLOYMENT (the Apps Script deployment id of the endpoint; without it the pages only read Firestore) and
-// TURNSTILE_SITEKEY (public; the real key is the default). The website's hosting rules for these pages (the rewrite
-// of /review/**, the CSP, X-Robots-Tag) are in the private hosting configuration; test/appeals-site.mjs serves the
-// pages under exactly those rules.
+// TURNSTILE_SITEKEY (public; the real key is the default). These pages need hosting rules that must be added to the
+// private hosting configuration before they go live: the rewrite of /review/** to review/claim.html, the 301 of
+// /review and /review/ to /allowlist/, the CSP and X-Robots-Tag. test/appeals-site.mjs serves the pages under exactly
+// those rules (its hosting()).
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
@@ -52,7 +53,7 @@ const CSS_V = stamp("site.css"), JS_V = stamp("progress.js"), INSTALL_V = stamp(
 
 // ---- appeals (申诉公示) settings ----
 // Whether search engines may index the board and the appeal pages (owner's answer to question 1: no). It writes the
-// robots <meta>; the private hosting configuration sends the same as X-Robots-Tag.
+// robots <meta>; the private hosting configuration must send the same as X-Robots-Tag.
 export const APPEALS_INDEXABLE = false;
 const APPEALS_ENDPOINT = googleEndpoint(process.env.APPEALS_DEPLOYMENT);
 // Public by design (it is in every page that shows the widget). Cloudflare's test keys are used by the tests.
@@ -818,10 +819,10 @@ function newAppealPage() {
   });
 }
 
-// /submit/ was the allowlist's GitHub form. The address stays because the extension opens /submit/#d=… for a
-// one-click appeal and the shared rules' form links are /submit/#u=…: those go on to /review/new/ with the part
-// after # as it is (it never reaches a server, and a hosting redirect to the board would drop it). Anything else
-// goes to how to appeal on the board.
+// /submit/ was the allowlist's GitHub form. The form now lives at /review/new/ (decisions, 实施中定下的); /submit/ only
+// forwards, for old links and older extensions: a one-click appeal (#d=…) or a form link (#u=…) goes on to
+// /review/new/ with the part after # as it is (it never reaches a server, and a hosting redirect would drop it).
+// Anything else goes to how to appeal on the board.
 function submitForward() {
   return `<!doctype html>
 <html lang="zh-CN">
