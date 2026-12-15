@@ -301,6 +301,8 @@ th { font: 600 12px/1.4 var(--mono); color: var(--ink-3); letter-spacing: .06em;
 .field-note { min-height: 1.6em; margin: 6px 0 0; color: var(--ink-2); font-size: 14px; }
 .field-note.bad, .field-error { color: var(--void); }
 .field-error { min-height: 1.6em; margin: 8px 0 0; font-size: 14px; }
+/* What a request is doing while the reader waits: plain, not an error. */
+.field-error[data-progress] { color: var(--ink-2); }
 .sorts { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; }
 .sorts button { min-height: 40px; padding: 7px 16px; border: none; border-radius: 30px; background: transparent; color: var(--ink); font: 600 15px/1.4 var(--sans); cursor: pointer; }
 .sorts button:hover { background: var(--paper-3); }
@@ -353,6 +355,8 @@ p.appeal-kind { margin: 0 0 4px; color: var(--ink); font-weight: 700; font-size:
 .pick[aria-pressed="true"] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); background: var(--blue-soft); }
 .pick[disabled] { cursor: progress; opacity: .7; }
 .tally { margin: 12px 0 6px; font-variant-numeric: tabular-nums; }
+/* A vote on its way: shown as made, a little quieter until the endpoint answers. */
+.tally[data-pending] [data-tally] { opacity: .7; }
 .bar { display: flex; max-width: 440px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--paper-3); border: 1px solid var(--rule); }
 .bar-h { background: var(--blue); }
 .bar-a { background: color-mix(in srgb, var(--blue) 38%, var(--paper-3)); }

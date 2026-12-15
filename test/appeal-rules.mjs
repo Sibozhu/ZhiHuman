@@ -476,6 +476,17 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   fails(req({ ...vote, pick: "a", prev: { ...prev, rc: "A".repeat(64) } }), "invalid");
   fails(req({ ...vote, pick: "a", prev: { ...prev, ut: "yesterday" } }), "invalid");
   fails(req({ ...vote, pick: "a", prev: { ...prev, extra: 1 } }), "invalid");
+  // A first vote without a pass brings a Turnstile token in its place (ACTIONS.vote): one or the other, never both.
+  const { pass: _, ...noPass } = vote;
+  assert.deepEqual(req({ ...noPass, token }), { ok: true, op: "vote", key: "zhihu:answer:456", vid, token, pick: "h" });
+  assert.deepEqual(req({ ...noPass, token, pick: "a", prev }).prev, prev, "a vote changed from a receipt kept from an earlier pass");
+  fails(req({ ...vote, token }), "invalid", "a pass and a token");
+  fails(req(noPass), "invalid", "neither");
+  fails(req({ ...noPass, token: "" }), "invalid");
+  fails(req({ ...noPass, token: "a b" }), "invalid");
+  fails(req({ ...noPass, token: 7 }), "invalid");
+  assert.equal(R.ACTIONS.vote, "appeals_vote");
+  assert.equal(new Set(Object.values(R.ACTIONS)).size, Object.keys(R.ACTIONS).length, "an action for each kind of token");
   const report = { op: "report", key: "bili:video:BV1xx411c7mD", vid, token, why: "spam", xb: "v1" };
   assert.deepEqual(req(report), { ok: true, op: "report", key: report.key, vid, token, why: "spam" });
   assert.deepEqual(req({ ...report, why: "mismatch", part: "ext" }).part, "ext");

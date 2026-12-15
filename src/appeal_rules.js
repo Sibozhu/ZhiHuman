@@ -75,9 +75,11 @@ export const LIMITS = {
 export const HOURLY = { claim: 20, list: 12, pass: 30, vote: 40, votePerClaim: 20, submit: 8, submitFetch: 24, report: 12, reportFetch: 24, external: 150, maintain: 10, total: 160 };
 export const LIST = { sorts: ["few", "new", "most"], sort: "few" };
 export const PICKS = ["h", "a"];
-// Turnstile actions, one for each kind of request that carries a token.
-export const ACTIONS = { pass: "appeals_pass", submit: "appeals_submit", report: "appeals_report" };
-// Keys in the reader's own browser storage. The pass is in sessionStorage, the others in localStorage.
+// Turnstile actions, one for each kind of request that carries a token. `vote` is a first vote that brings a token in
+// place of a pass: the endpoint makes the pass in the same request and answers it with the vote.
+export const ACTIONS = { pass: "appeals_pass", vote: "appeals_vote", submit: "appeals_submit", report: "appeals_report" };
+// Keys in the reader's own browser storage, all in localStorage. The pass is kept there too, for its two hours,
+// across the tabs the extension opens (it is bound to the browser's vid, which is kept there already).
 export const STORAGE = { sort: "zh-appeals-sort", consent: "zh-appeals-consent", consentValue: "v1", vid: "zh-appeals-vid", mine: "zh-appeals-mine", pass: "zh-appeals-pass" };
 // The consent version every write carries as `xb`.
 export const XB = "v1";
@@ -139,6 +141,12 @@ export const TEXT = {
   consentAgree: "同意并继续",
   consentDecline: "不同意",
   turnstileError: "人机验证暂时不可用，请稍后再试。",
+  // What a request is doing while the reader waits (the endpoint takes a second or more for each).
+  verifying: "正在验证…",
+  submitting: "正在提交…",
+  opening: "已提交，正在打开申诉页…",
+  voteSending: "正在记下你的选择…",
+  voteUndone: "这一票没有记下，票数已恢复。",
   disclaimer: "这是读者凭感觉的投票，不是鉴定。人乎不评价、不建议、不下结论；票数不说明作者是否用了 AI，也不改变人乎的检测结果。",
   // The appeal page.
   firstAt: "首次申诉 {date}",
@@ -797,10 +805,15 @@ export function checkSubmit(b) {
   return out;
 }
 // vote: { op, key, vid, pass, pick: "h"|"a"|null, xb } and, when the browser holds a receipt, prev: { pick, ut, rc }.
+// A browser that holds no pass sends `token` (Turnstile, ACTIONS.vote) in place of `pass`, never both: the endpoint
+// then makes the pass and answers it ({ pass, exp, left }) with the vote, also when the vote itself is refused.
 export function checkVote(b) {
-  if (!exactly(b, ["op", "key", "vid", "pass", "pick", "xb"], ["prev"]) || b.op !== "vote" || b.xb !== XB) return { ok: false, code: "invalid" };
-  if (!parseKey(b.key) || typeof b.vid !== "string" || !VID_RE.test(b.vid) || typeof b.pass !== "string" || !PASS_RE.test(b.pass) || !pickOk(b.pick)) return { ok: false, code: "invalid" };
-  const out = { ok: true, op: "vote", key: b.key, vid: b.vid, pass: b.pass, pick: b.pick };
+  const withToken = plain(b) && own(b, "token");
+  if (!exactly(b, ["op", "key", "vid", withToken ? "token" : "pass", "pick", "xb"], ["prev"]) || b.op !== "vote" || b.xb !== XB) return { ok: false, code: "invalid" };
+  if (!parseKey(b.key) || typeof b.vid !== "string" || !VID_RE.test(b.vid) || !pickOk(b.pick)) return { ok: false, code: "invalid" };
+  if (withToken ? typeof b.token !== "string" || !TOKEN_RE.test(b.token) : typeof b.pass !== "string" || !PASS_RE.test(b.pass)) return { ok: false, code: "invalid" };
+  const out = { ok: true, op: "vote", key: b.key, vid: b.vid, pick: b.pick };
+  if (withToken) out.token = b.token; else out.pass = b.pass;
   if (own(b, "prev")) {
     const p = b.prev;
     if (!exactly(p, ["pick", "ut", "rc"]) || !pickOk(p.pick) || p.pick === b.pick || typeof p.ut !== "string" || !UT_RE.test(p.ut) || typeof p.rc !== "string" || !RC_RE.test(p.rc)) return { ok: false, code: "invalid" };

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import puppeteer from "puppeteer";
 import * as R from "../src/appeal_rules.js";
+import { OFFLINE } from "./offline.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const T = R.TEXT;
@@ -217,6 +218,10 @@ class StandIn {
   constructor() {
     this.claims = new Map(); this.gone = new Map(); this.votes = new Map(); this.subs = new Set(); this.reports = new Set(); this.passes = new Map();
     this.paused = false; this.boardPaused = false; this.firestore = "ok"; this.answers = new Map(); this.held = new Map(); this.clock = Date.UTC(2026, 11, 20, 2);
+    // legacyVote: the endpoint as deployed before a vote could bring a token (it answers such a vote invalid, as the
+    // shape it knew does not have it). voteError: every vote refused with this code. submitClaim: the submit's answer
+    // carries the public claim, for the page to draw at once.
+    this.legacyVote = false; this.voteError = null; this.submitClaim = false;
   }
   seed(key, f = {}) {
     const k = R.parseKey(key);
@@ -277,13 +282,21 @@ class StandIn {
     if (!r.ok) return { ok: false, error: r.code };
     if (this.paused) return { ok: false, error: "paused" };
     if (r.token !== undefined && r.token !== DUMMY_TOKEN) return { ok: false, error: "verify" };
-    if (r.op === "pass") {
+    const newPass = (vid) => {
       const exp = Math.floor(Date.now() / 1000) + 7200, nonce = R.base64url([...randomBytes(16)]), sig = R.base64url([...randomBytes(32)]);
       const pass = exp + "." + nonce + "." + sig;
-      this.passes.set(pass, { vid: r.vid, left: R.LIMITS.passVotes });
-      return { ok: true, pass, exp, left: R.LIMITS.passVotes };
+      this.passes.set(pass, { vid, left: R.LIMITS.passVotes });
+      return { pass, exp, left: R.LIMITS.passVotes };
+    };
+    if (r.op === "pass") return { ok: true, ...newPass(r.vid) };
+    // A vote with a token (no pass held): the pass is made here and answered with the vote, whatever the vote's fate.
+    if (r.op === "vote" && r.token !== undefined) {
+      if (this.legacyVote) return { ok: false, error: "invalid" };
+      const made = newPass(r.vid), answer = this.post(JSON.stringify({ op: "vote", key: r.key, vid: r.vid, pass: made.pass, pick: r.pick, xb: R.XB, ...(r.prev ? { prev: r.prev } : {}) }));
+      return { ...answer, pass: made.pass, exp: made.exp, left: this.passes.get(made.pass).left };
     }
     if (r.op === "vote") {
+      if (this.voteError) return { ok: false, error: this.voteError };
       const p = this.passes.get(r.pass);
       if (!p || p.vid !== r.vid || p.left <= 0) return { ok: false, error: "verify" };
       const c = this.claims.get(r.key);
@@ -308,7 +321,7 @@ class StandIn {
       if (!c) c = this.seed(r.key, r.appeal.t0 ? { t0: r.appeal.t0, nsub: 0 } : { nsub: 0 });
       c.nsub++;
       if (!c[slot] && !c.xh.includes(r.src) && !(c[other] && R.sameExcerpt(c[other].text, r.text))) { c[slot] = excerpt; stored = true; }
-      return { ok: true, key: r.key, merged, nsub: c.nsub, stored };
+      return { ok: true, key: r.key, merged, nsub: c.nsub, stored, ...(this.submitClaim ? { claim: this.view(c) } : {}) };
     }
     if (r.op === "report") {
       const c = this.claims.get(r.key);
@@ -349,7 +362,8 @@ function hosting(dir, path) {
   return { status, headers, contentType: TYPES[extname(file)] || "application/octet-stream", body: readFileSync(join(dir, file)) };
 }
 
-const browser = await puppeteer.launch({ args: ["--no-sandbox"] });
+// OFFLINE: nothing but the loopback resolves, so that what interception does not see (a preconnect) reaches nothing.
+const browser = await puppeteer.launch({ args: ["--no-sandbox", OFFLINE] });
 process.on("exit", () => browser.process()?.kill());
 const ctxs = [];
 async function browserProfile() { const c = await browser.createBrowserContext(); ctxs.push(c); return c; }
@@ -427,6 +441,8 @@ const clickText = async (page, selector, label) => {
   await handle.asElement().click();
 };
 const agree = (page) => click(page, "[data-agree]");
+// A vote shows at once; this waits for its answer (the buttons are back).
+const voted = (page) => until(page, () => { const b = document.querySelector(".pick"); return b && !b.disabled && !document.querySelector(".tally[data-pending]"); });
 // Whether the reader sees it: a `hidden` attribute is not enough when a class gives the element a display.
 const shownOn = (page, sel) => page.$eval(sel, (e) => e.offsetParent !== null && getComputedStyle(e).display !== "none");
 const posted = (e) => JSON.parse(e.body);
@@ -471,7 +487,7 @@ await test("an appeal page: the post, both excerpts with their labels, the score
   await clean(page);
 });
 
-await test("voting: the one-time notice first, then a pass and the vote; change, withdraw and vote again", async () => {
+await test("voting: the one-time notice first, then the first vote with its token (the pass comes back with it); change, withdraw and vote again", async () => {
   const s = new StandIn();
   s.seed("bili:video:BV1xx411c7mD", { h: 2, a: 5, xw: { text: WEB_TEXT, at: s.clock } });
   const page = await tab(s);
@@ -500,12 +516,18 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   await page.keyboard.press("Enter");
   await untilText(page, R.fill(T.total, { h: 3, a: 5, n: 8 }));
   await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
+  await voted(page);
   assert.equal(await focused(), "pick h", "agreed and voted: the keyboard is on 「像人写」 again");
   assert.equal(cloudflare(page).length, 1);
-  assert.deepEqual(await renders(page, (r) => [r.sitekey, r.action, r.appearance, r.size]), [[PASS_KEY, R.ACTIONS.pass, "interaction-only", "normal"]]);
-  assert.deepEqual(posts(page).map((e) => e.op), ["pass", "vote"]);
+  assert.ok(await page.$('link[rel="preconnect"][href="https://challenges.cloudflare.com"]'), "agreed: the connections are opened ahead");
+  // One request: the vote brings the token (action appeals_vote) in place of a pass, and the pass comes back with it.
+  assert.deepEqual(await renders(page, (r) => [r.sitekey, r.action, r.appearance, r.size]), [[PASS_KEY, R.ACTIONS.vote, "interaction-only", "normal"]]);
+  assert.deepEqual(posts(page).map((e) => e.op), ["vote"]);
   const first = posted(posts(page, "vote")[0]);
-  assert.deepEqual(Object.keys(first).sort(), ["key", "op", "pass", "pick", "vid", "xb"]);
+  assert.deepEqual(Object.keys(first).sort(), ["key", "op", "pick", "token", "vid", "xb"]);
+  const kept = JSON.parse(await page.evaluate((k) => localStorage.getItem(k), R.STORAGE.pass));
+  assert.equal(kept.pass, posts(page, "vote")[0].answer.pass, "the pass is kept in this browser (localStorage)");
+  assert.equal(await page.evaluate((k) => sessionStorage.getItem(k), R.STORAGE.pass), null);
   assert.equal(first.pick, "h");
   assert.equal(first.key, "bili:video:BV1xx411c7mD");
   assert.equal(first.vid, await page.evaluate((k) => localStorage.getItem(k), R.STORAGE.vid));
@@ -515,8 +537,10 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   await click(page, "[data-change]");
   await untilText(page, R.fill(T.total, { h: 2, a: 6, n: 8 }));
   await untilText(page, R.fill(T.mine, { pick: T.picks.a }));
+  await voted(page);
   assert.equal(await focused(), "change", "on 改选, drawn again");
   const change = posted(posts(page, "vote")[1]);
+  assert.equal(change.pass, kept.pass, "then the pass");
   assert.equal(change.pick, "a");
   assert.equal(change.prev.pick, "h");
   assert.match(change.prev.ut, R.UT_RE);
@@ -524,32 +548,37 @@ await test("voting: the one-time notice first, then a pass and the vote; change,
   // 撤回, then a vote again: from a withdrawn vote the receipt says null.
   await click(page, "[data-withdraw]");
   await untilText(page, R.fill(T.total, { h: 2, a: 5, n: 7 }));
+  await voted(page);
   assert.equal(await page.$("[data-withdraw]"), null);
   assert.equal(await focused(), "pick a", "撤回 is gone: on the pick that was withdrawn");
   assert.deepEqual(await page.$$eval(".pick", (bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "false"]);
   assert.equal(posted(posts(page, "vote")[2]).pick, null);
   await click(page, '.pick[data-pick="a"]');
   await untilText(page, R.fill(T.total, { h: 2, a: 6, n: 8 }));
+  await voted(page);
   assert.equal(posted(posts(page, "vote")[3]).prev.pick, null);
-  assert.equal(posts(page, "pass").length, 1, "one pass for all four");
+  assert.deepEqual([posts(page, "pass").length, posts(page, "vote").filter((e) => posted(e).token).length], [0, 1], "one token for all four");
   assert.equal(cloudflare(page).length, 1);
   // Clicking the pick already held sends nothing.
   await page.click('.pick[data-pick="a"]');
   assert.equal(posts(page, "vote").length, 4);
-  // Another visit: no notice again, and the reader's pick is shown from this browser's own record.
+  // Another visit (a new tab, as the extension opens them): no notice again, the reader's pick is shown from this
+  // browser's own record, and the pass of the first tab is used: no Turnstile, one request.
   const tab2 = await tab(s, { profile: page.profile });
   await go(tab2, "/review/bili/video/BV1xx411c7mD");
   await untilText(tab2, R.fill(T.mine, { pick: T.picks.a }));
   await click(tab2, "[data-change]");
   await untilText(tab2, R.fill(T.total, { h: 3, a: 5, n: 8 }));
+  await voted(tab2);
   assert.equal(await tab2.$(".consent"), null, "agreed once, not asked again");
-  assert.equal(posts(tab2, "pass").length, 1, "a new tab gets its own pass (sessionStorage)");
+  assert.deepEqual([posts(tab2).map((e) => e.op), posted(posts(tab2, "vote")[0]).pass, cloudflare(tab2).length], [["vote"], kept.pass, 0], "a new tab uses the pass this browser holds");
   // A second browser has its own vote.
   const other = await tab(s);
   await go(other, "/review/bili/video/BV1xx411c7mD");
   await click(other, '.pick[data-pick="a"]');
   await agree(other);
   await untilText(other, R.fill(T.total, { h: 3, a: 6, n: 9 }));
+  await voted(other);
   assert.notEqual(posted(posts(other, "vote")[0]).vid, first.vid);
   for (const p of [page, tab2, other]) await clean(p);
 });
@@ -563,6 +592,7 @@ await test("a 320 px phone: the widget is the compact one where the normal one w
     await click(page, '.pick[data-pick="h"]');
     await agree(page);
     await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
+    await voted(page);
     const [r] = await renders(page, (x) => x);
     assert.equal(r.size, size, `${width}: ${r.width} px for the widget`);
     assert.equal(r.width < 300, size === "compact");
@@ -571,7 +601,7 @@ await test("a 320 px phone: the widget is the compact one where the normal one w
   }
 });
 
-await test("a used-up pass is renewed once and the vote goes through; a blocked Turnstile sends nothing", async () => {
+await test("a used-up pass is renewed once (by a vote with a token) and the vote goes through; a blocked Turnstile sends nothing", async () => {
   const s = new StandIn();
   s.seed("zhihu:article:77", { xe: { text: EXT_TEXT, s: 15, sc: "full", m: BUILD.m, v: BUILD.x, at: s.clock } });
   const page = await tab(s);
@@ -579,10 +609,13 @@ await test("a used-up pass is renewed once and the vote goes through; a blocked 
   await click(page, '.pick[data-pick="h"]');
   await agree(page);
   await untilText(page, R.fill(T.total, { h: 1, a: 0, n: 1 }));
+  await voted(page);
   for (const p of s.passes.values()) p.left = 0;
   await click(page, "[data-change]");
   await untilText(page, R.fill(T.total, { h: 0, a: 1, n: 1 }));
-  assert.deepEqual(posts(page).map((e) => e.op), ["pass", "vote", "vote", "pass", "vote"]);
+  await voted(page);
+  assert.deepEqual(posts(page).map((e) => [e.op, posted(e).token ? "token" : "pass", e.answer.error ?? "ok"]), [["vote", "token", "ok"], ["vote", "pass", "verify"], ["vote", "token", "ok"]]);
+  assert.equal(await page.$eval(".tally [data-tally]", (t) => t.textContent), R.fill(T.total, { h: 0, a: 1, n: 1 }));
   assert.ok(!(await text(page)).includes(R.ERRORS.verify));
   await clean(page);
 
@@ -591,10 +624,100 @@ await test("a used-up pass is renewed once and the vote goes through; a blocked 
   await click(no, '.pick[data-pick="a"]');
   await agree(no);
   await untilText(no, T.turnstileError);
+  assert.ok((await text(no)).includes(T.voteUndone), "shown at once, then put back");
+  assert.equal(await no.$eval(".tally [data-tally]", (t) => t.textContent), R.fill(T.total, { h: 0, a: 1, n: 1 }));
+  assert.deepEqual(await no.$$eval(".pick", (bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "false"]);
   assert.equal(await no.evaluate(() => document.activeElement?.dataset.pick), "a", "failed: the keyboard is back on the button");
   assert.equal(posts(no).length, 0, "no token, no request");
   assert.equal(s.claims.get("zhihu:article:77").n, 1);
   await clean(no);
+});
+
+await test("a vote shows at once while it is sent, with words for the wait; refused, it is put back and the reason said", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:51", { h: 4, a: 2, xw: { text: WEB_TEXT, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/review/zhihu/answer/51");
+  await untilText(page, R.fill(T.total, { h: 4, a: 2, n: 6 }));
+  await page.evaluate((k, v) => localStorage.setItem(k, v), R.STORAGE.consent, R.STORAGE.consentValue);
+  let release;
+  s.held.set("vote", new Promise((r) => { release = r; }));
+  await click(page, '.pick[data-pick="a"]');
+  // Before the endpoint has answered: the new counts, the pick pressed, a line saying it is on its way.
+  await untilText(page, R.fill(T.total, { h: 4, a: 3, n: 7 }));
+  assert.deepEqual(await page.$$eval(".pick", (bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "true"]);
+  await until(page, (t) => { const e = document.querySelector(".vote [role=status]"); return e.textContent === t && e.hasAttribute("data-progress"); }, T.voteSending);
+  assert.equal(await page.$eval(".tally", (t) => t.hasAttribute("data-pending")), true);
+  for (let i = 0; i < 100 && !posts(page, "vote").length; i++) await new Promise((r) => setTimeout(r, 30));
+  assert.equal(posts(page, "vote").length, 1, "sent, and held");
+  assert.equal(await page.$eval(".tally [data-tally]", (t) => t.textContent), R.fill(T.total, { h: 4, a: 3, n: 7 }), "still shown as made");
+  s.held.delete("vote"); release();
+  await voted(page);
+  assert.equal(await page.$eval(".vote [role=status]", (e) => e.textContent), "");
+  assert.equal(await page.$eval(".tally [data-tally]", (t) => t.textContent), R.fill(T.total, { h: 4, a: 3, n: 7 }));
+  // Refused (too many votes on it this hour): back to what it was, and why.
+  s.voteError = "hot";
+  await click(page, "[data-change]");
+  await untilText(page, T.voteUndone + R.ERRORS.hot);
+  assert.equal(await page.$eval(".tally [data-tally]", (t) => t.textContent), R.fill(T.total, { h: 4, a: 3, n: 7 }));
+  assert.deepEqual(await page.$$eval(".pick", (bs) => bs.map((b) => b.getAttribute("aria-pressed"))), ["false", "true"], "the pick held before");
+  assert.equal(await page.$eval(".vote [role=status]", (e) => e.hasAttribute("data-progress")), false, "said as an error");
+  assert.equal(s.claims.get("zhihu:answer:51").a, 3);
+  await clean(page);
+});
+
+await test("agreed before: the appeal page asks Turnstile for the first vote's token as it opens, and the vote uses it; with a pass held, nothing is asked", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:52", { xw: { text: WEB_TEXT, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/allowlist/");
+  await page.evaluate((k, v) => localStorage.setItem(k, v), R.STORAGE.consent, R.STORAGE.consentValue);
+  await go(page, "/review/zhihu/answer/52");
+  await untilText(page, T.question);
+  // Before any click: Turnstile is there, its token waiting; nothing is sent.
+  await until(page, () => JSON.parse(sessionStorage.getItem("__renders") || "[]").length === 1);
+  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.vote]);
+  assert.equal(posts(page).length, 0, "nothing sent before the button");
+  assert.ok(await page.$('link[rel="preconnect"][href="https://script.google.com"][crossorigin="anonymous"]'), "the endpoint's connection opened ahead");
+  await click(page, '.pick[data-pick="h"]');
+  await voted(page);
+  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.vote], "the token asked for ahead, not a second one");
+  assert.deepEqual(posts(page).map((e) => [e.op, posted(e).token]), [["vote", DUMMY_TOKEN]]);
+  assert.equal(await page.$eval(".consent", () => true).catch(() => false), false, "no notice: agreed before");
+  // A tab opened later in the same browser: the pass is held, so Turnstile is not loaded at all.
+  const tab2 = await tab(s, { profile: page.profile });
+  await go(tab2, "/review/zhihu/answer/52");
+  await untilText(tab2, R.fill(T.mine, { pick: T.picks.h }));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(cloudflare(tab2).length, 0);
+  // A browser that has not agreed: nothing from Cloudflare, no connection opened, until the reader agrees.
+  const fresh = await tab(s);
+  await go(fresh, "/review/zhihu/answer/52");
+  await untilText(fresh, T.question);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual([cloudflare(fresh).length, await fresh.$$eval('link[rel="preconnect"]', (l) => l.length)], [0, 0]);
+  for (const p of [page, tab2, fresh]) await clean(p);
+});
+
+await test("an endpoint from before votes took a token answers such a vote invalid: then a pass and the vote, as before", async () => {
+  const s = new StandIn();
+  s.legacyVote = true;
+  s.seed("zhihu:answer:53", { xw: { text: WEB_TEXT, at: s.clock } });
+  const page = await tab(s);
+  await go(page, "/review/zhihu/answer/53");
+  await click(page, '.pick[data-pick="a"]');
+  await agree(page);
+  await untilText(page, R.fill(T.mine, { pick: T.picks.a }));
+  await voted(page);
+  assert.equal(await page.$eval(".tally [data-tally]", (t) => t.textContent), R.fill(T.total, { h: 0, a: 1, n: 1 }));
+  assert.deepEqual(posts(page).map((e) => [e.op, e.answer.error ?? "ok"]), [["vote", "invalid"], ["pass", "ok"], ["vote", "ok"]]);
+  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.vote, R.ACTIONS.pass]);
+  // The rest of this page's votes go the old way at once.
+  await click(page, "[data-change]");
+  await voted(page);
+  assert.deepEqual(posts(page).map((e) => e.op), ["vote", "pass", "vote", "vote"]);
+  assert.ok(!(await text(page)).includes(R.ERRORS.invalid));
+  assert.deepEqual(page.errors, []);
 });
 
 await test("no polling: one read on opening, one when the tab comes back after 15 s, the button at most every 10 s", async () => {
@@ -719,7 +842,8 @@ await test("one notice on the page at a time: the report takes it over from the 
   await untilText(page, T.reported);
   await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
   assert.equal((await page.$$(".consent")).length, 0, "the one yes answered both");
-  assert.deepEqual(posts(page).map((e) => e.op).sort(), ["pass", "report", "vote"]);
+  await voted(page);
+  assert.deepEqual(posts(page).map((e) => e.op).sort(), ["report", "vote"]);
   await clean(page);
 });
 
@@ -747,6 +871,7 @@ await test("focus after a request: a later request elsewhere is not pulled back;
   // The vote comes in first: the reader is on the report now, and the vote does not take the keyboard back.
   vote();
   await untilText(page, R.fill(T.mine, { pick: T.picks.h }));
+  await voted(page);
   assert.equal(await focused(), "BODY", "the earlier request leaves focus to the later one");
   report();
   await untilText(page, T.reported);
@@ -786,7 +911,7 @@ await test("a vote answered notfound: the page says what became of the appeal, a
   await page.focus('.pick[data-pick="a"]');
   await page.keyboard.press("Enter");
   await untilText(page, T.hidden);
-  assert.deepEqual(posts(page).map((e) => [e.op, e.answer.error]), [["pass", undefined], ["vote", "notfound"]]);
+  assert.deepEqual(posts(page).map((e) => [e.op, e.answer.error]), [["vote", "notfound"]]);
   assert.deepEqual(await page.evaluate(() => [document.activeElement.tagName, document.activeElement.className, document.activeElement.tabIndex, document.activeElement.textContent]), ["H1", "state", -1, T.hidden]);
   await clean(page);
 });
@@ -942,7 +1067,7 @@ await test("the board when paused, and an old extension's allowlist/#<entry> lin
 // ---------------------------------------------------------------------------------------------------------------
 // The form: /review/new/ and /submit/.
 
-await test("the website form: live checks from the shared rules, 「去掉这些字符」, the notice, Turnstile, then the appeal page", async () => {
+await test("the website form: live checks from the shared rules, 「去掉这些字符」, the notice, Turnstile, then the appeal page drawn in place", async () => {
   const s = new StandIn();
   const page = await tab(s);
   await go(page, "/review/new/");
@@ -971,22 +1096,35 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   await page.click("[data-send]");
   await untilText(page, T.consent);
   await agree(page);
-  await page.waitForNavigation({ waitUntil: "load" });
-  assert.equal(new URL(page.url()).pathname, "/review/zhihu/answer/4567");
+  // The appeal page is drawn here from the answer: the address changes, the page is not loaded again.
+  await until(page, () => location.pathname === "/review/zhihu/answer/4567");
   await untilText(page, R.stripRejected(typed));
   assert.ok((await text(page)).includes(T.sourceWeb));
+  assert.equal(page.log.filter((e) => e.host === "zhihuman.web.app" && e.path.startsWith("/review/zhihu/")).length, 0, "no second page load");
+  assert.equal(await page.title(), T.claimPageTitle);
+  assert.deepEqual(await page.$$eval("h1", (hs) => hs.map((x) => x.textContent)), ["知乎 · 回答"], "the form's heading is gone, the post's kind is the one heading");
+  assert.equal(await page.$eval("footer a[href$='privacy/']", (a) => a.href), "https://zhihuman.web.app/privacy/", "the page's links still lead where they did");
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), "H1", "the keyboard is on what the page now says");
+  // Back: the form again.
+  await page.goBack({ waitUntil: "load" });
+  await until(page, () => location.pathname === "/review/new/" && !!document.querySelector("[data-form]"));
   const sent = posted(posts(page, "submit")[0]);
   assert.deepEqual(Object.keys(sent).sort(), ["op", "src", "text", "token", "url", "vid", "xb"], "no score from the form");
   assert.equal(sent.src, "web");
   assert.equal(sent.url, R.postLink(R.appealOf(R.postFromUrl("https://www.zhihu.com/question/123/answer/4567?utm_source=x"))), "the post's own address, not the pasted one");
   assert.ok(!sent.url.includes("utm_source"));
-  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.submit]);
-  // The same browser again: already. Another browser: merged into the same appeal, its excerpt not kept.
+  // The submit's token; then, agreed now, the appeal page drawn in place asked ahead for its first vote's, and the
+  // form, loaded again by Back, for its next submit's.
+  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.submit, R.ACTIONS.vote, R.ACTIONS.submit]);
+  // The same browser again: already (sent with the token the form asked for as it opened). Another browser: merged
+  // into the same appeal, its excerpt not kept.
   await go(page, "/review/new/");
+  await until(page, () => JSON.parse(sessionStorage.getItem("__renders") || "[]").length === 4);
   await page.type("#post-url", "https://zhihu.com/answer/4567");
   await page.$eval("#excerpt", (t, v) => { t.value = v; t.dispatchEvent(new Event("input")); }, WEB_TEXT);
   await page.click("[data-send]");
   await untilText(page, R.errorText("already", "submit"));
+  assert.equal((await renders(page, (r) => r.action)).length, 4, "no Turnstile after the click");
   assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-send")), true, "refused: the keyboard is back on 「提交申诉」");
   assert.ok(!(await page.$eval("[data-form] [data-error]", (e) => e.textContent)).includes(WEB_TEXT), "the reason only, not what was sent");
   const other = await tab(s);
@@ -995,9 +1133,10 @@ await test("the website form: live checks from the shared rules, 「去掉这些
   await other.$eval("#excerpt", (t, v) => { t.value = v; t.dispatchEvent(new Event("input")); }, WEB_TEXT);
   await other.click("[data-send]");
   await agree(other);
-  await other.waitForNavigation({ waitUntil: "load" });
+  await until(other, () => location.pathname === "/review/zhihu/answer/4567");
   await untilText(other, R.fill(T.merged, { n: 2 }) + T.notStored);
   assert.equal(await other.evaluate(() => location.hash), "");
+  assert.equal(await other.evaluate(() => document.activeElement.className), "notice", "the keyboard is on the notice");
   for (const p of [page, other]) await clean(p);
 });
 
@@ -1055,15 +1194,45 @@ await test("the one-click appeal: /review/new/#d=… (and /submit/#d=… forward
   await click(yes, "[data-confirm]");
   await yes.$eval("[data-confirm]", (b) => b.click()); // a second click while the notice is up
   assert.equal((await yes.$$(".consent")).length, 1, "one notice for two clicks");
+  // While it is sent, the page says what it is doing, plainly.
+  let release;
+  s.held.set("submit", new Promise((r) => { release = r; }));
   await agree(yes);
-  await yes.waitForNavigation({ waitUntil: "load" });
+  await until(yes, (t) => { const e = document.querySelector("[data-handoff] [data-error]"); return e.textContent === t && e.hasAttribute("data-progress"); }, T.submitting);
+  assert.equal(await yes.$eval("[data-handoff] [data-actions]", (a) => a.getAttribute("aria-busy")), "true");
+  assert.notEqual(await yes.$eval("[data-handoff] [data-error]", (e) => getComputedStyle(e).color), await yes.$eval(".field-error:not([data-progress])", (e) => getComputedStyle(e).color).catch(() => ""), "not in an error's colour");
+  s.held.delete("submit"); release();
+  await until(yes, () => location.pathname === "/review/zhihu/answer/8080");
   assert.equal(posts(yes, "submit").length, 1, "one submit for two clicks");
-  assert.equal(new URL(yes.url()).pathname, "/review/zhihu/answer/8080");
   await untilText(yes, hand.text);
   const sent = posted(posts(yes, "submit")[0]);
   assert.deepEqual({ src: sent.src, url: sent.url, text: sent.text, s: sent.s, sc: sent.sc, m: sent.m, x: sent.x }, { src: "ext", ...hand });
   assert.ok((await text(yes)).includes("；只测了开头"));
   await clean(yes);
+});
+
+await test("agreed before: the one-click page starts Turnstile as it opens and 「确认提交」 uses that token; the answer's claim is drawn at once", async () => {
+  const s = new StandIn();
+  s.submitClaim = true;
+  const hand = { url: "https://www.bilibili.com/video/BV1xx411c7mD", text: EXT_TEXT, s: 30, sc: "full", m: BUILD.m, x: BUILD.x };
+  const page = await tab(s);
+  await go(page, "/allowlist/");
+  await page.evaluate((k, v) => localStorage.setItem(k, v), R.STORAGE.consent, R.STORAGE.consentValue);
+  await page.goto(R.handoffUrl(hand), { waitUntil: "load" });
+  await untilText(page, T.willSend);
+  await until(page, () => JSON.parse(sessionStorage.getItem("__renders") || "[]").length === 1);
+  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.submit]);
+  assert.equal(posts(page).length, 0, "nothing sent before 「确认提交」");
+  // Firestore is held: the page is drawn from the answer, before any read comes back.
+  s.firestore = "429";
+  await click(page, "[data-confirm]");
+  await until(page, () => location.pathname === "/review/bili/video/BV1xx411c7mD");
+  await untilText(page, EXT_TEXT);
+  await untilText(page, R.fill(T.total, { h: 0, a: 0, n: 0 }));
+  assert.equal(await page.$(".consent"), null);
+  assert.deepEqual(await renders(page, (r) => r.action), [R.ACTIONS.submit, R.ACTIONS.vote], "the submit's token asked for ahead; then the appeal page's for a first vote");
+  assert.deepEqual(posts(page).map((e) => [e.op, posted(e).token]), [["submit", DUMMY_TOKEN]]);
+  await clean(page);
 });
 
 await test("a hand-off from an unregistered build, a broken one, a form link, and /submit/ on its own", async () => {

@@ -4,7 +4,9 @@
 //
 // Everything that comes from the endpoint or from Firestore goes into the page with textContent, never as HTML.
 // Nothing loads from Cloudflare before the reader agrees to the one-time notice, nothing is sent before a button is
-// pressed, and nothing is read on a timer.
+// pressed, and nothing is read on a timer. Once this browser has agreed, the appeal page and the form start
+// Turnstile as soon as they open, so that the token is ready when the button is pressed (the owner's decision of
+// 12-15); the token is still sent only with that request.
 
 function appeals() {
   // The website is zhihuman.web.app: Turnstile only answers for that host. Any other address of the same site
@@ -39,7 +41,9 @@ function appeals() {
     return e;
   }
   const $ = (sel, from) => (from || root).querySelector(sel);
-  const say = (node, text) => { if (node) node.textContent = text || ""; };
+  const say = (node, text) => { if (node) { node.textContent = text || ""; delete node.dataset.progress; } };
+  // What a request is doing while the reader waits, in the line where its error would be said: plainly, not as one.
+  const progress = (node, text) => { if (node) { node.textContent = text; node.dataset.progress = ""; } };
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const outLink = (href, kids) => h("a", { href: href, target: "_blank", rel: "noopener noreferrer nofollow ugc" }, kids);
   const number = (n) => (Number.isSafeInteger(n) && n >= 0 ? n.toLocaleString("zh-CN") : "—");
@@ -180,9 +184,27 @@ function appeals() {
     }
     return turnstileReady;
   }
+  // The connections a request will need, opened while the reader is still choosing (they close after a few idle
+  // seconds, so this is done again when it may be needed). Only after the notice was agreed to: before that the
+  // form contacts neither Google nor Cloudflare.
+  const warmedAt = {};
+  function warm() {
+    if (!agreed()) return;
+    const hosts = [["https://challenges.cloudflare.com", null]];
+    if (ENDPOINT) hosts.push(["https://script.google.com", "anonymous"], ["https://script.googleusercontent.com", "anonymous"]);
+    for (const [href, cors] of hosts) {
+      if (Date.now() - (warmedAt[href] || 0) < 8000) continue;
+      warmedAt[href] = Date.now();
+      const old = document.head.querySelector('link[rel="preconnect"][href="' + href + '"]');
+      if (old) old.remove();
+      document.head.append(h("link", { rel: "preconnect", href: href, crossorigin: cors }));
+    }
+  }
+
   // One token for one request, from a widget that shows itself only when Cloudflare wants the reader to act. null
-  // when there is none (the caller says TEXT.turnstileError); there is no way around it.
-  async function token(action, holder) {
+  // when there is none (the caller says TEXT.turnstileError); there is no way around it. `started(stop)` is given a
+  // function that gives the request up (its widget goes).
+  async function token(action, holder, started) {
     let api;
     try { api = await turnstile(); } catch (e) { return null; }
     return new Promise((resolve) => {
@@ -196,6 +218,8 @@ function appeals() {
         box.remove();
         resolve(value);
       };
+      if (started) started(() => end(null));
+      if (settled) return;
       try {
         // Below 300 px (a 320 px phone) the normal widget would not fit: the compact one is 150 px wide.
         id = api.render(box, {
@@ -207,6 +231,30 @@ function appeals() {
         });
       } catch (e) { end(null); }
     });
+  }
+  // A token asked for ahead, when the page that will need it opens (only in a browser that has agreed): { action,
+  // holder, promise, at, done, stop }. The first request of that kind in that place takes it; Cloudflare's tokens
+  // last 300 s, so one older than 270 s is not used. Any other request gives it up and asks for its own.
+  let early = null;
+  function prefetch(action, holder) {
+    if (!agreed() || !SITEKEY || early) return;
+    warm();
+    const e = { action: action, holder: holder, at: 0, done: false, stop: null };
+    e.promise = token(action, holder, (stop) => { e.stop = stop; if (e.dropped) stop(); }).then((t) => { e.done = true; e.at = Date.now(); return t; });
+    early = e;
+  }
+  async function takeToken(action, holder) {
+    const e = early;
+    early = null;
+    warm();
+    if (e && e.action === action && e.holder === holder) {
+      const t = await e.promise;
+      if (t && Date.now() - e.at < 270000) return t;
+    } else if (e && !e.done) {
+      e.dropped = true;
+      if (e.stop) e.stop();
+    }
+    return token(action, holder);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -301,14 +349,31 @@ function appeals() {
   // ---------------------------------------------------------------------------------------------------------------
   // One appeal: /review/<p>/<t>/<id>.
 
-  function claimPage() {
+  // `after` (a submit just made on this page, drawn here without loading the page again): { merged, stored, claim }
+  // with the endpoint's answer; its claim, when it brings one, is drawn at once and read again behind it.
+  function claimPage(after) {
     if (/^\/review\/?$/.test(location.pathname)) { location.replace("/allowlist/"); return; }
     const key = R.keyFromPath(location.pathname);
     if (!key) return show(h("h1", { class: "state" }, T.badAddress));
-    const first = mergedNotice();
-    let claim = null, lastRead = 0, reading = null, voting = false;
+    const first = after ? mergedLine(after.merged, after.stored) : mergedNotice();
+    let claim = null, lastRead = 0, reading = null, voting = false, sent = null;
+    // An endpoint deployed before votes could bring a token answers such a vote `invalid`: then the old way, a pass.
+    let tokenVotes = true;
 
-    read(true);
+    // Started once everything below is defined.
+    const given = after && after.claim ? R.publicClaim(after.claim) : null;
+    Promise.resolve().then(() => {
+      if (!given || given.key !== key) return read(true);
+      claim = given;
+      lastRead = Date.now();
+      drawClaim(first);
+      read(false, true);
+    }).then(() => {
+      // Drawn in place of the form: the keyboard goes to what the page now says first.
+      if (!after) return;
+      const to = root.querySelector(".notice") || root.querySelector("h1");
+      if (to) { to.tabIndex = -1; to.focus(); }
+    });
     // Fresh numbers without a timer: when the tab comes back to the front (at most every 15 s) and on the button.
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && Date.now() - lastRead >= R.LIMITS.refocusMs) read(false);
@@ -322,8 +387,11 @@ function appeals() {
     function mergedNotice() {
       const m = /^#merged=(\d{1,9})(&stored=0)?$/.exec(location.hash);
       if (location.hash) history.replaceState(null, "", location.pathname + location.search);
-      if (!m) return null;
-      return h("p", { class: "notice", role: "status" }, R.fill(T.merged, { n: Number(m[1]) }) + (m[2] ? T.notStored : ""));
+      return m ? mergedLine(Number(m[1]), !m[2]) : null;
+    }
+    function mergedLine(n, stored) {
+      if (!Number.isSafeInteger(n)) return null;
+      return h("p", { class: "notice", role: "status" }, R.fill(T.merged, { n: n }) + (stored === false ? T.notStored : ""));
     }
     // Firestore first (claims/<key> is readable while it is open, and pub/board says whether the board is paused);
     // anything but a readable open claim asks the endpoint, which also tells hidden, deleted and missing apart.
@@ -344,12 +412,14 @@ function appeals() {
       return a.state === "hidden" || a.state === "gone" || a.state === "none" ? { state: a.state } : { state: "error", error: "network" };
     }
     // A read already under way is not started again; whoever asks waits for it (a vote answered notfound does).
-    async function read(whole) {
+    // `quiet`: the read behind a page drawn from the submit's answer, which a failed read leaves as it is.
+    async function read(whole, quiet) {
       if (reading) return reading;
       lastRead = Date.now();
       reading = fetchClaim();
       const r = await reading;
       reading = null;
+      if (quiet && r.state === "error") return;
       if (r.state === "open" && !whole && claim) {
         claim = r.claim;
         return drawVotes();
@@ -403,6 +473,9 @@ function appeals() {
       const foot = h("section", { class: "disclaimer" }, h("p", null, T.disclaimer), reportBox());
       show(notice, h("article", { class: "appeal-card" }, head, excerpts, votes, foot));
       drawVotes();
+      // Agreed before, and no pass held: the first vote's token is asked for now, while the reader reads.
+      if (!heldPass() && tokenVotes) prefetch(R.ACTIONS.vote, tsVote);
+      for (const b of pickButtons) for (const ev of ["pointerenter", "focus"]) b.addEventListener(ev, warm);
     }
     function drawExcerpts(box) {
       box.textContent = "";
@@ -436,12 +509,16 @@ function appeals() {
       while (keys.length > R.LIMITS.mine) delete all[keys.shift()];
       save(R.STORAGE.mine, JSON.stringify(all));
     }
+    // While a vote is on its way (`sent`), the page shows it as made: the counts with it, the pick pressed. The
+    // answer then puts the endpoint's numbers in their place, or a refusal puts back what was there.
     function drawVotes() {
       if (!tallyNode) return;
-      say(tallyNode, R.fill(T.total, { h: claim.h, a: claim.a, n: claim.n }));
-      barH.style.width = claim.n ? (100 * claim.h / claim.n) + "%" : "0";
-      barA.style.width = claim.n ? (100 * claim.a / claim.n) + "%" : "0";
-      const m = mine(), pick = m ? m.pick : null;
+      const c = sent || claim;
+      say(tallyNode, R.fill(T.total, { h: c.h, a: c.a, n: c.n }));
+      tallyNode.parentElement.toggleAttribute("data-pending", !!sent);
+      barH.style.width = c.n ? (100 * c.h / c.n) + "%" : "0";
+      barA.style.width = c.n ? (100 * c.a / c.n) + "%" : "0";
+      const m = mine(), pick = sent ? sent.pick : m ? m.pick : null;
       for (const b of pickButtons) { b.setAttribute("aria-pressed", String(b.dataset.pick === pick)); b.disabled = voting; }
       mineNode.textContent = "";
       if (pick) {
@@ -452,18 +529,23 @@ function appeals() {
       }
     }
 
-    // A pass (one Turnstile for 30 votes in 2 hours), kept for this tab: { pass, exp, vid }.
+    // A pass (one Turnstile for 30 votes in 2 hours), kept in this browser for its two hours, so that the tabs the
+    // extension opens use it too: { pass, exp, vid }.
     function heldPass() {
-      const p = loadJson(R.STORAGE.pass, true);
+      const p = loadJson(R.STORAGE.pass);
       return p && typeof p.pass === "string" && R.PASS_RE.test(p.pass) && Number.isSafeInteger(p.exp) && p.exp * 1000 > Date.now() + 30000 && p.vid === vid() ? p.pass : null;
     }
+    function keepPass(r) {
+      if (typeof r.pass !== "string" || !R.PASS_RE.test(r.pass) || !Number.isSafeInteger(r.exp)) return false;
+      save(R.STORAGE.pass, JSON.stringify({ pass: r.pass, exp: r.exp, vid: vid() }));
+      return true;
+    }
     async function newPass() {
-      const t = await token(R.ACTIONS.pass, tsVote);
+      const t = await takeToken(R.ACTIONS.pass, tsVote);
       if (!t) return { error: "turnstile" };
       const r = await post({ op: "pass", vid: vid(), token: t, xb: R.XB });
       if (!r.ok) return { error: r.error };
-      if (typeof r.pass !== "string" || !R.PASS_RE.test(r.pass) || !Number.isSafeInteger(r.exp)) return { error: "network" };
-      save(R.STORAGE.pass, JSON.stringify({ pass: r.pass, exp: r.exp, vid: vid() }), true);
+      if (!keepPass(r)) return { error: "network" };
       return { pass: r.pass };
     }
     // `from` finds the button that started the vote once it is over (改选 and 撤回 are drawn again). A withdrawn vote
@@ -474,15 +556,20 @@ function appeals() {
       if (pick === was) return;
       say(voteStatus, "");
       const at = document.activeElement;
-      if (!(await consent(voteSpot)) || voting) return;
+      if (!(await consent(voteSpot)) || voting || !claim) return;
       const ticket = started();
       ticket.at = at;
       voting = true;
+      // Shown at once as made; the request goes on behind it.
+      const d = (p) => (pick === p) - (was === p);
+      sent = { pick: pick, h: claim.h + d("h"), a: claim.a + d("a"), n: claim.n + (pick !== null) - (was !== null) };
       drawVotes();
+      progress(voteStatus, T.voteSending);
       const error = await sendVote(pick, before);
       voting = false;
-      drawVotes();
-      if (error) say(voteStatus, error === "turnstile" ? T.turnstileError : R.errorText(error, "vote"));
+      sent = null;
+      if (claim) drawVotes();
+      say(voteStatus, error ? T.voteUndone + (error === "turnstile" ? T.turnstileError : R.errorText(error, "vote")) : "");
       // The appeal is no longer open: the page is drawn again with its state, and the keyboard goes to that heading.
       if (error === "notfound") {
         await read(true);
@@ -491,17 +578,30 @@ function appeals() {
       }
       refocus(ticket, [from, () => $('.pick[data-pick="' + (was || pick) + '"]')], voteStatus);
     }
+    // With a pass held, the vote. Without one, the first vote brings a Turnstile token in its place and the endpoint
+    // answers the pass with it (one request, not a pass and then the vote); an endpoint that does not take that yet
+    // gets a pass first, as before.
     async function sendVote(pick, before) {
       for (let attempt = 0; attempt < 2; attempt++) {
-        let pass = heldPass();
-        if (!pass) {
+        const body = { op: "vote", key: key, vid: vid(), pick: pick, xb: R.XB };
+        if (before) body.prev = { pick: before.pick, ut: before.ut, rc: before.rc };
+        const held = heldPass();
+        if (held) body.pass = held;
+        else if (tokenVotes) {
+          const t = await takeToken(R.ACTIONS.vote, tsVote);
+          if (!t) return "turnstile";
+          body.token = t;
+        } else {
           const p = await newPass();
           if (p.error) return p.error;
-          pass = p.pass;
+          body.pass = p.pass;
         }
-        const body = { op: "vote", key: key, vid: vid(), pass: pass, pick: pick, xb: R.XB };
-        if (before) body.prev = { pick: before.pick, ut: before.ut, rc: before.rc };
         const r = await post(body);
+        if (body.token) {
+          // The pass comes back with the vote, also when the vote itself was refused.
+          keepPass(r);
+          if (r.error === "invalid") { tokenVotes = false; continue; }
+        }
         if (r.ok) {
           const ok = ["h", "a", "n"].every((k) => Number.isSafeInteger(r[k]) && r[k] >= 0) && r.h + r.a === r.n &&
             (r.mine === "h" || r.mine === "a" || r.mine === null) && R.UT_RE.test(r.ut) && R.RC_RE.test(r.rc);
@@ -510,8 +610,8 @@ function appeals() {
           keepMine({ pick: r.mine, ut: r.ut, rc: r.rc });
           return null;
         }
-        // An expired or used-up pass: one new pass, one more try.
-        if (r.error === "verify" && attempt === 0) { drop(R.STORAGE.pass, true); continue; }
+        // An expired or used-up pass (or a refused token): one new pass, one more try.
+        if (r.error === "verify" && attempt === 0) { if (body.pass) drop(R.STORAGE.pass); continue; }
         return r.error;
       }
       return "verify";
@@ -554,11 +654,13 @@ function appeals() {
         ticket.at = at;
         sending = true;
         send.disabled = true;
-        say(status, "");
+        progress(status, T.verifying);
         const t = await token(R.ACTIONS.report, ts);
         const body = { op: "report", key: key, vid: vid(), token: t || "", why: w.value, xb: R.XB };
         if (w.value === "mismatch") body.part = p.value;
+        if (t) progress(status, T.submitting);
         const r = t ? await post(body) : { ok: false, error: "turnstile" };
+        say(status, "");
         sending = false;
         send.disabled = false;
         if (!r.ok) {
@@ -637,6 +739,9 @@ function appeals() {
         const body = { op: "submit", src: "ext", url: link, text: c.text, s: c.s, sc: c.sc, m: c.m, x: c.x };
         await submit(body, actions, error, ts);
       });
+      // The reader came here to send this: in a browser that has agreed before, Turnstile starts now.
+      prefetch(R.ACTIONS.submit, ts);
+      for (const ev of ["pointerenter", "focusin"]) actions.addEventListener(ev, warm);
     }
 
     // (b) The website form: a link and a pasted excerpt, checked as they are typed with the endpoint's own checks.
@@ -673,8 +778,13 @@ function appeals() {
       await submit({ op: "submit", src: "web", url: ok.url, text: ok.text }, $("[data-actions]", form), $("[data-error]", form), $("[data-ts]", form));
     });
     check();
+    if (handoff.hidden) {
+      prefetch(R.ACTIONS.submit, $("[data-ts]", form));
+      for (const ev of ["pointerenter", "focusin"]) $("[data-actions]", form).addEventListener(ev, warm);
+    }
 
-    // Notice, Turnstile, send; on success the appeal page, with #merged=… when it joined an earlier appeal.
+    // Notice, Turnstile, send; on success the appeal page, drawn here from the answer (or loaded, with #merged=…
+    // when it joined an earlier appeal, where the page cannot be drawn in place). Each step says what it is doing.
     async function submit(fields, spot, error, ts) {
       if (sending) return;
       const at = document.activeElement;
@@ -683,19 +793,47 @@ function appeals() {
       ticket.at = at;
       sending = true;
       for (const b of spot.querySelectorAll("button")) b.disabled = true;
-      const t = await token(R.ACTIONS.submit, ts);
+      spot.setAttribute("aria-busy", "true");
+      progress(error, T.verifying);
+      const t = await takeToken(R.ACTIONS.submit, ts);
+      if (t) progress(error, T.submitting);
       const r = t ? await post(Object.assign({}, fields, { vid: vid(), token: t, xb: R.XB })) : { ok: false, error: "turnstile" };
       sending = false;
+      spot.removeAttribute("aria-busy");
       for (const b of spot.querySelectorAll("button")) b.disabled = false;
       if (fields.src === "web") check();
       if (r.ok && R.parseKey(r.key) && Number.isSafeInteger(r.nsub) && r.nsub >= 1) {
-        location.assign(R.reviewPath(r.key) + (r.merged === true ? "#merged=" + r.nsub + (r.stored === false ? "&stored=0" : "") : ""));
+        progress(error, T.opening);
+        const merged = r.merged === true ? r.nsub : null, stored = r.stored !== false;
+        if (!openInPlace(r.key, { merged: merged, stored: stored, claim: r.claim })) {
+          location.assign(R.reviewPath(r.key) + (merged ? "#merged=" + r.nsub + (stored ? "" : "&stored=0") : ""));
+        }
         return;
       }
       // Only the fixed reason; what was sent is not repeated. The keyboard goes back to 「确认提交」 or 「提交申诉」.
       say(error, r.ok ? R.errorText("network") : r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "submit"));
       refocus(ticket, [() => spot.querySelector("button")], error);
     }
+  }
+
+  // The appeal page, drawn in place of the form after a submit: the address becomes the appeal's (links are made
+  // absolute first, since the page's own are relative to the form's address), and Back loads the form again. false
+  // where the browser cannot change the address.
+  function openInPlace(key, after) {
+    try {
+      for (const a of document.querySelectorAll("a[href]")) a.setAttribute("href", a.href);
+      history.pushState(null, "", R.reviewPath(key));
+    } catch (e) { return false; }
+    window.addEventListener("popstate", () => location.reload());
+    const head = root.previousElementSibling;
+    if (head && head.classList.contains("page-head")) head.remove();
+    root.className = "wrap appeal";
+    root.dataset.page = "claim";
+    root.textContent = "";
+    document.title = T.claimPageTitle;
+    window.scrollTo(0, 0);
+    claimPage(after);
+    return true;
   }
 
   // Last, once everything above is defined.
