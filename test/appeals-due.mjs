@@ -1,6 +1,6 @@
 // When the extension checks the appeals list again (retest 1.7, 12-16), in Chrome with the built extension: the owner
 // appealed 豆瓣 review 17929271 (it had been deleted once and appealed again), the website's list had it, and the
-// review page refreshed well after the next check was due showed neither 「有人申诉」 nor 「我也申诉」. The model host
+// review page refreshed well after the next check was due showed neither 「有人申诉」 nor the hover chip. The model host
 // checked the list when it started and then on an hourly tick, so the test build's five minutes were an hour; only a
 // side panel just opened checked when due. Here the list changes while the browser runs and no side panel is opened:
 // the pages already showing a score are told once the next check is due, and pages refreshed after it show it too.

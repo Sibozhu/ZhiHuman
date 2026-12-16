@@ -645,7 +645,7 @@ async function analysePage(tabId, { auto = false } = {}) {
       const scope = result.listKind === "question"
         ? `已加载 ${result.list} 条回答，结果标在各回答的作者信息旁`
         : `本页 ${result.list} 篇的结果标在各自标题右侧`;
-      finish(scope + (feedOn ? (s ? "" : "，没看到请刷新页面") : "（平台自动标记里的知乎已关闭）") + "。");
+      finish(scope + (feedOn ? (s ? "" : "，没看到请刷新页面") : "（「平台自动标记」中的知乎已关闭）") + "。");
       if (result.listKind === "question") { answersTab = tabId; renderAnswers(); }
       return;
     }
