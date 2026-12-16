@@ -228,6 +228,23 @@ h3, .card-title { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 
 
 .policy h2 { margin-top: 44px; }
+/* The privacy page: 「一眼看懂」, then each section in a sentence or two with the rest behind 「细节」 (closed). */
+.policy .glance { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 13px; background: var(--paper-2); }
+.policy .glance li { margin: 0; padding: 12px 16px; line-height: 1.7; }
+.policy .glance li + li { border-top: 1px solid var(--rule); }
+.policy .glance strong { color: var(--ink); }
+.policy .glance a[href^="#"] { margin-left: 6px; font-size: 14px; white-space: nowrap; }
+.policy details { margin: 14px 0 0; padding: 0 16px; border: 1px solid var(--rule); border-radius: 11px; background: var(--paper-2); }
+.policy details[open] { padding-bottom: 6px; }
+.policy summary { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 -16px; padding: 0 16px; border-radius: 11px; color: var(--blue); font-weight: 650; cursor: pointer; list-style: none; }
+.policy summary::-webkit-details-marker { display: none; }
+.policy summary::before { content: ""; flex: none; width: 7px; height: 7px; margin-top: -3px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .15s; }
+.policy details[open] > summary::before { margin-top: 3px; transform: rotate(-135deg); }
+.policy summary:hover { color: var(--blue-2); }
+.policy details[open] > summary { border-bottom: 1px solid var(--rule); border-radius: 11px 11px 0 0; margin-bottom: 4px; }
+.policy details h3 { margin-top: 18px; font-size: 17px; }
+.policy details p, .policy details li { font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .policy summary::before { transition: none; } }
 
 .split { display: grid; gap: 40px; }
 @media (min-width: 900px) { .split { grid-template-columns: 1fr 1fr; gap: 64px; } }
@@ -469,3 +486,11 @@ p.appeal-kind { margin: 0 0 4px; color: var(--ink); font-weight: 700; font-size:
 .next-steps .channel-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 960px; }
 .next-steps .channel-strip a { padding: 14px 16px; }
 @media (max-width: 720px) { .next-steps .channel-strip { grid-template-columns: 1fr; } }
+/* Not for screening papers and coursework: the line under the home page's install links (a pill; on phones a
+   rounded box, the icon at the first line) and the long notice in the Chrome guide (#academic). */
+.academic-note { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin: 14px auto 0; padding: 5px 14px 5px 11px; border: 1px solid var(--rule); border-radius: 999px; background: color-mix(in srgb, var(--paper) 72%, transparent); color: var(--ink-2); font-size: 13px; line-height: 1.5; text-align: left; }
+.academic-note .cap { flex: none; color: var(--blue); }
+.scene .academic-note a { color: var(--blue); white-space: nowrap; }
+@media (max-width: 600px) { .academic-note { border-radius: 12px; padding: 7px 12px 7px 10px; align-items: flex-start; } .academic-note .cap { margin-top: 2px; } }
+.notice.academic { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.7; }
+.notice.academic .cap { flex: none; margin-top: 4px; color: var(--blue); }

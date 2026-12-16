@@ -105,6 +105,14 @@ const desktopDmg = (arch) => `${GH}/releases/download/desktop-v${desktopVersion}
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
 const arrow = '<span class="arrow" aria-hidden="true">→</span>';
+// Not for screening papers and coursework (owner, 2026-12-16): the home page under the install links, every page's
+// footer, the long notice in the Chrome guide (#academic, before 讨论页 and PDF) and both READMEs under the badges.
+const CAP = '<svg class="cap" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.5 12 4.5l10 5-10 5z"/><path d="M6 11.6v4.6c1.8 1.5 3.9 2.3 6 2.3s4.2-.8 6-2.3v-4.6"/><path d="M22 9.5v5"/></svg>';
+export const ACADEMIC = {
+  short: "人乎不支持用于学术论文和作业的审查，检测结果不能作为认定学术不端的依据。",
+  footer: "检测结果只是阅读参考，请不要把它当作指控任何人的依据，也不要用来审查学术论文和作业。",
+  guide: "<strong>人乎不支持用于学术审查。</strong>论文照样能检测，但人乎是读帖子时的参考，不为审查学术论文、学位论文和作业而做；请不要用结果判断一篇论文或一份作业是不是 AI 写的，也不要据此举报或处分任何人。",
+};
 
 // One navigation for every page, the home page's. The brand links home; appealing starts on the board. 安装 leads to
 // the overview of the ways to install, except on the home page, where those ways are further down the same page. An
@@ -150,7 +158,7 @@ ${body}
 </main>
 <footer class="bottom">
   <div class="wrap">
-    <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
+    <p class="pull">${ACADEMIC.footer}</p>
     <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}<a href="${up}changelog/">更新记录</a>${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
     <p class="fine">${esc(TEXT.footer)}见<a href="${up}privacy/#appeals">${esc(TEXT.privacyLabel)}</a>。</p>
   </div>
@@ -244,7 +252,7 @@ function home() {
     scripts: progressScript() + installScript(),
     body: `
 <section class="scene">${INK}<div class="wrap"><span class="eyebrow"><span aria-hidden="true">人 乎　 /　 开 源 文 本 检 测</span><span class="sr">人乎 / 开源文本检测</span></span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div>${phoneHint()}<div class="home-actions">${chromeStoreButton()}<a href="#start" class="btn">开始使用 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">匿名计数 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" id="other-installs" aria-label="平台示例和其他安装方式">
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p><p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">匿名计数 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" id="other-installs" aria-label="平台示例和其他安装方式">
   <div class="product">
     <div>
       <strong>知乎　/　B 站　/　豆瓣</strong>
@@ -444,6 +452,7 @@ function chromeGuide() {
   </ol>
 
   <p><strong>英文检测暂时关闭。</strong>当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。英文的讨论页和论文会提示这一点，中文的照常检测。</p>
+  <p class="notice academic" id="academic">${CAP}<span>${ACADEMIC.guide}</span></p>
   <h2 id="openreview">讨论页</h2>
   <p>在 OpenReview 的论文页点<strong>检测当前页面</strong>，投稿正文、每份 review、每条回复会分开检测并各自汇总。不足 200 字的发言不检测。</p>
 

@@ -7,6 +7,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
+> <strong>人乎不支持用于学术论文和作业的审查。</strong>论文照样能检测，但结果不能作为认定学术不端的依据。
+
 <p align="center">
   <strong>本机推理</strong>　·　200 字起　·　首次下载约 653 MB
 </p>

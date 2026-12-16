@@ -7,6 +7,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
+> **ZhiHuman is not meant for screening academic papers or coursework.** It can still check a paper, but its results are only a reading aid and cannot be used to establish academic misconduct.
+
 <p align="center">
   <strong>On-device</strong> · 200+ characters · ~653 MB
 </p>
