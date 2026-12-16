@@ -47,27 +47,35 @@ try {
     await page.setViewport({ width, height, hasTouch: width < 700, isMobile: width < 700 });
     assert.ok(await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
-      return box("[data-count]").top < innerHeight / 2 && box(".metric .aux").bottom < innerHeight &&
+      return box("#hero-title").top < innerHeight / 2 && box(".figures").bottom < innerHeight &&
+        (box(".purpose").bottom < box(".figures").top || box(".purpose").right <= box(".figures").left) &&
         box(".landscape").height >= innerHeight - box(".top").height - 1 &&
         box("#install").top >= innerHeight - 1 && box(".intro .desc").top >= innerHeight &&
         Math.abs(box("[data-active]").bottom - box("[data-chars]").bottom) < 1 &&
         document.documentElement.scrollWidth <= innerWidth;
     }), String(width));
   }
-  const before = await page.$eval("[data-count]", n => n.getBoundingClientRect().top);
-  await page.click("#method summary");
-  assert.ok(await page.$eval("#method", n => n.open));
-  assert.equal(await page.$eval("[data-count]", n => n.getBoundingClientRect().top), before);
-  await page.click("#method summary");
+  assert.deepEqual(await page.$$eval("h1", ns => ns.map(n => n.textContent)), ["ZhiHuman"]);
+  assert.equal(await page.$("#method"), null);
+  assert.match(await page.$eval(".get-extension", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-  await page.click(".to-install");
+  await page.click('nav a[href="#install"]');
   assert.ok(await page.evaluate(() => {
     const top = document.querySelector(".top").getBoundingClientRect().bottom;
-    const title = document.querySelector("#install h1").getBoundingClientRect();
+    const title = document.querySelector("#install h2").getBoundingClientRect();
     return location.hash === "#install" && title.top >= top && title.bottom < innerHeight;
-  }), "the arrow brings the introduction into view below the sticky header");
+  }), "the installation link brings the introduction into view below the sticky header");
+  for (const value of ["false", "true"]) {
+    await page.click(".sample-badge");
+    assert.equal(await page.$eval(".sample-badge", n => n.getAttribute("aria-pressed")), value);
+  }
   await page.goto(pathToFileURL(home).href);
   await page.setViewport({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {value: { writeText: async url => { window.copied = url; } }});
+  });
+  await page.click(".take button");
+  assert.equal(await page.evaluate(() => window.copied), await page.$eval(".get-extension", n => n.href));
   const read = () => page.$$eval("[data-count],[data-chars],[data-active]", nodes => nodes.map(n => n.textContent));
   assert.deepEqual(await read(), ["235","315,762","6"]);
   await page.evaluate(() => {
@@ -87,6 +95,7 @@ try {
   assert.deepEqual(await read(), ["235","315,762","6"], "no partial updates");
   assert.equal(await page.evaluate(() => delay()), 10000);
   assert.equal(await page.$(".live"), null);
+  assert.equal(await page.$eval("[data-status]", n => n.textContent), "暂未更新");
   await page.evaluate(data => { advance(10000); requests.at(-1).reply(data); }, snapshot);
   assert.equal(await page.evaluate(() => delay()), 2400);
   assert.equal(await page.$eval("[data-status]", n => n.textContent), "实时");

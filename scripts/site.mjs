@@ -145,7 +145,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
+    <a class="brand${path ? "" : " home-brand"}" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>${path ? "人乎（ZhiHuman）" : "人乎"}</span></a>
     <nav aria-label="网站导航">${nav}${ext(GH, "GitHub", "gh")}</nav>
   </div>
 </header>
@@ -248,45 +248,63 @@ function homeTotals() {
   const active = snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—";
   const letters = snapshot ? chars(snapshot.chars) : "—";
   const count = snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—";
-  return `
-  <section class="landscape" aria-label="全网检测统计">
-    <div class="wrap metric" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}>
-      <div class="metric-heading">全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "更新中" : "读取中"}</span></div>
-      <span class="number" data-count style="--digits:${count.length}">${count}</span>
-      <div class="aux">
-        <span><b data-chars style="--digits:${letters.length}">${letters}</b>累计检测字数</span>
-        <span><b data-active style="--digits:${active.length}">${active}</b>累计活跃设备日</span>
+  return `<div class="usage" role="group" aria-label="累计使用数据" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}>
+      <div class="dateline"><span data-status>${snapshot ? "更新中" : "读取中"}</span></div>
+      <div class="figures">
+        <div class="tally-item volume"><b data-count style="--digits:${count.length}">${count}</b><span>累计检测次数</span></div>
+        <div class="tally-item letters"><b data-chars style="--digits:${letters.length}">${letters}</b><span>累计检测字数</span></div>
+        <div class="tally-item devices"><b data-active style="--digits:${active.length}">${active}</b><span>累计活跃设备日</span></div>
       </div>
-      <details id="method">
-        <summary>统计口径</summary>
-        <p>只计入开启使用统计的 Chrome 版。插件分批上报，网页跟随已收到的汇总更新。离线补发按收到的日期计入。长文预览和最终结果合计一次，重复使用缓存不计。</p>
-        <p>同一浏览器配置一天有检测就算一个活跃设备日，连续三天有检测就算三个。不能据此推算人数。<a href="privacy/#stats">隐私说明</a></p>
-      </details>
-    </div>
-    <a class="to-install" href="#install" aria-label="向下查看人乎介绍和安装方式">
-      <svg width="24" height="32" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M12 2v26m-8-8 8 8 8-8"/></svg>
-    </a>
-  </section>`;
+    </div>`;
 }
 
 function home() {
   return page({
-    path: "", title: "人乎（ZhiHuman） · 在本机查看 AI 写作信号",
-    description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
+    path: "", title: "ZhiHuman · 检测中文里的 AI 写作痕迹",
+    description: "人乎是一款在电脑上检测中文 AI 写作痕迹的工具。安装浏览器扩展，在知乎、B 站和豆瓣查看结果。",
     scripts: progressScript() + installScript(),
     body: `
-${homeTotals()}
+<section class="landscape" aria-labelledby="hero-title">
+  <div class="summit">
+    <div class="identity">
+      <h1 lang="en" id="hero-title">ZhiHuman</h1>
+      <p class="purpose">帮你判断一段文字<span>有没有 <em>AI 写作痕迹</em>。</span></p>
+      <div class="go">
+        <a class="btn primary get-extension" href="${CHROME_STORE}" target="_blank" rel="noopener">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="12" r="4.4"/><path d="M12 7.6h9.5M15.8 14.2 11 22.4M8.2 14.2 3.4 6"/></svg>
+          安装 Chrome 扩展
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>
+        </a>
+        <div class="take">
+          <button type="button" class="btn primary" data-copy-link hidden>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg>
+            复制扩展链接，到电脑安装
+          </button>
+          <input class="copy-link" readonly aria-label="Chrome 扩展安装链接" hidden>
+          <span class="copy-status" role="status"></span>
+        </div>
+      </div>
+    </div>
+    ${homeTotals()}
+  </div>
+</section>
 <section class="scene" id="install">
   <div class="wrap intro">
     <div>
-      <h1>字里行间，读出 AI 的痕迹。</h1>
+      <h2>字里行间，读出 AI 的痕迹。</h2>
       <p class="desc"><span>在知乎、B 站和豆瓣查看 AI 写作信号。</span>本机检测，正文留在浏览器里。</p>
-    </div>
-    <div class="get">
       ${phoneHint()}
-      <div class="home-actions">${chromeStoreButton()}<a href="#other-installs" class="btn">其他版本 ↓</a></div>
+      <div class="home-actions"><a class="btn primary" href="install/chrome/">Chrome 安装指南 ${arrow}</a><a href="#other-installs" class="btn">其他版本 ↓</a></div>
       <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p><p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>
     </div>
+    <figure class="excerpt-demo" aria-label="知乎回答效果示意。文字与分数均为示例。">
+      <div class="sample-top">
+        <span>知乎回答 · 示例节选</span>
+        <button class="sample-badge" aria-pressed="true" aria-label="切换示例句子高亮，示例分数 38% AI"><span aria-hidden="true"><i></i></span>38% AI</button>
+      </div>
+      <blockquote>我最喜欢雨后的山。<mark>远处的山峦若隐若现，宛如一幅徐徐展开的水墨画。</mark>我爸却指着山脚说：“车来了。”</blockquote>
+      <figcaption>分数为示例，点按可切换高亮</figcaption>
+    </figure>
   </div>
 </section>
 <section class="wrap home-hero" id="start" aria-label="使用示例和其他安装方式">
@@ -295,7 +313,7 @@ ${homeTotals()}
       <h2>分数就在内容旁边。</h2>
       <p>打开扩展侧边栏，下载约 653 MB 的模型。<br>在「自动标记」里选择平台并授权。</p>
       <p>满 200 字开始检测。把鼠标移到三个圆点上，就能看到检测进度。</p>
-      <a href="install/chrome/">Chrome 安装指南 →</a>
+      <a href="install/chrome/#auto-mark">设置自动标记 →</a>
     </div>
     ${platformGallery()}
   </div>

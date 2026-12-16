@@ -39,16 +39,16 @@ for (const gallery of document.querySelectorAll(".gallery")) {
   select(tabs[0]);
 }
 
+const sampleBadge = document.querySelector(".sample-badge");
+sampleBadge?.addEventListener("click", () => {
+  sampleBadge.setAttribute("aria-pressed", String(sampleBadge.getAttribute("aria-pressed") !== "true"));
+});
+
 // The first figures come with the HTML. Refresh only while someone can see the counters.
 // Poll start to start, never overlap slow responses and leave a gap even on a slow connection.
 const pulse = document.querySelector("[data-pulse]");
 if (pulse) {
   const status = pulse.querySelector("[data-status]");
-  const method = document.getElementById("method");
-  function openMethod() { if (method && location.hash === "#method") method.open = true; }
-  openMethod();
-  window.addEventListener("hashchange", openMethod);
-
   const plain = (n) => n.toLocaleString("zh-CN");
   const fields = [
     ["detections", pulse.querySelector("[data-count]"), plain],
@@ -71,13 +71,13 @@ if (pulse) {
   }
   let lastRead = 0;
   function say(ok) {
-    const date = built ? Number(built.at.slice(5, 7)) + " 月 " + Number(built.at.slice(8, 10)) + " 日" : "";
-    const text = ok ? "实时" : lastRead ? "上次读取 " + new Date(lastRead).toLocaleTimeString("zh-CN", { hour12: false })
-      : date ? date + " 快照" : "稍后重试";
+    const text = ok ? "实时" : "暂未更新";
     if (status.textContent === text) return;
     status.classList.toggle("live", ok);
     status.textContent = text;
-    status.title = ok ? "跟随已收到的统计更新，插件分批上报" : "暂时连不上统计服务，稍后自动重试";
+    const when = lastRead ? new Date(lastRead).toLocaleTimeString("zh-CN", { hour12: false }) : built?.at;
+    status.title = ok ? "跟随已收到的统计更新，插件分批上报"
+      : (when ? "上次读取 " + when + "，" : "") + "暂时连不上统计服务，稍后自动重试";
   }
 
   const opened = Date.now();

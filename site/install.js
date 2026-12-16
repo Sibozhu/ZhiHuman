@@ -22,7 +22,8 @@ for (const button of document.querySelectorAll("[data-copy]")) {
 for (const button of document.querySelectorAll("[data-copy-link]")) {
   const field = button.parentElement.querySelector(".copy-link");
   const status = button.parentElement.querySelector(".copy-status");
-  const address = location.href.split("#")[0];
+  const store = button.closest(".go")?.querySelector(".get-extension");
+  const address = store?.href || location.href.split("#")[0];
   button.hidden = false;
   button.addEventListener("click", async () => {
     try {
@@ -34,7 +35,7 @@ for (const button of document.querySelectorAll("[data-copy-link]")) {
       field.focus();
       field.select();
       field.setSelectionRange(0, address.length);
-      status.textContent = "请复制选中的链接";
+      status.textContent = store ? "" : "请复制选中的链接";
     }
   });
 }
