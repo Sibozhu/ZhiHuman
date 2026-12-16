@@ -32,9 +32,8 @@ export function record(source, chars, date = new Date(), manual = false) {
       data.total++;
       data.chars += chars;
       data.sources[source] = (data.sources[source] ?? 0) + 1;
+      // Every day is kept (the owner, 2026-12-16); the panel shows the last 13 weeks of them.
       data.days[today] = (data.days[today] ?? 0) + 1;
-      const first = day(date, -90);
-      for (const key of Object.keys(data.days)) if (key < first) delete data.days[key];
     }
     localStorage.setItem(ACTIVITY, JSON.stringify(data));
   } catch { /* Storage unavailable. Keep the model running. */ }

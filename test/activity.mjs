@@ -13,11 +13,18 @@ assert.equal(data.reuse, 1);
 assert.deepEqual([data.manual,data.automatic],[1,100]);
 assert.equal(data.chars, 30500);
 assert.deepEqual(data.sources, { zhihu: 100, bili: 1 });
-assert.equal(Object.keys(data.days).length, 91);
+// Every day is kept (the owner, 2026-12-16): all hundred of them, the first one too.
+assert.equal(Object.keys(data.days).length, 100);
+assert.equal(data.days["2026-01-01"], 1);
 assert.equal(data.days[day(now)], 2);
+// Day 200 after a first day still has the first one beside it.
+for (let i = 100; i < 200; i++) record("douban", 100, new Date(2026, 0, i + 1));
+const later = activity();
+assert.equal(Object.keys(later.days).length, 200);
+assert.deepEqual([later.days["2026-01-01"], later.days[day(new Date(2026, 0, 200))]], [1, 1]);
 assert.equal(day(new Date(2026, 0, 1), -1), "2025-12-31");
 assert.equal(sourceOf("pdf-file"), "input");
 record("clear");
 assert.equal(db.size, 0);
 assert.equal(activity().total, 0);
-console.log("ok - local daily totals, retention, cache, clear");
+console.log("ok - local daily totals, every day kept, cache, clear");
