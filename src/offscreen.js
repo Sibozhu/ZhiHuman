@@ -331,8 +331,10 @@ setInterval(() => {
 }, Math.min(30e3, CLOSE_MS));
 if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feeds.some((site) => site.ports)) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
 
-// Checked when the host starts and then every hour; the website is asked at most once a day (appeals_store.js).
+// Checked when the host starts; then the store checks again by itself whenever the next check is due (once a day,
+// every five minutes in the test build), and a card looked up after that starts it too (appeals_store.js). An hourly
+// tick here used to be the only other trigger: the test build's five minutes were an hour on every page but a side
+// panel just opened (retest 1.7, 12-16).
 appeals.load();
-setInterval(() => appeals.load(), 3600e3);
 refreshModel();
 if (__TEST__) window.__zhHost = { get phase() { return phase; }, get panels() { return panels.size; }, get ports() { return feed.ports; }, get modelOk() { return modelOk; } };

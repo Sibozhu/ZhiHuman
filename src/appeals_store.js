@@ -1,17 +1,22 @@
 // The public list of appealed posts (申诉公示, spec 11 and 12.2), as the extension's own pages keep it: the model
 // host (offscreen page, or the background page on Firefox) and the side panel. Content scripts never ask for it.
 //
-// Once a day at most, /appeals/index.json is asked for, and of the month files only those whose checksum changed
-// (the address carries the checksum, nothing else). What comes back is a list of truncated hashes of appeal keys,
-// never a key, a text or a count. A post is looked up here by hashing its own key on this device: nothing about the
-// post being read leaves the browser. The list is kept in IndexedDB (localStorage's few megabytes could be filled by
-// someone flooding the board, after which even the time of the last check could not be written), shared by every
-// page of the extension. Without IndexedDB it is kept in memory and the next check still waits a day.
+// Once a day at most (EVERY_MS), /appeals/index.json is asked for, and of the month files only those whose checksum
+// changed (the address carries the checksum, nothing else). The store keeps that schedule itself: once a page has
+// loaded it, the next check runs when it is due, and a lookup made after it was due (the timer late, the computer
+// asleep) starts it too, at most once a minute (NUDGE_MS); a check another page made counts for all of them. What
+// comes back is a list of truncated hashes of appeal keys, never a key, a text or a count. A post is looked up here
+// by hashing its own key on this device: nothing about the post being read leaves the browser. The list is kept in
+// IndexedDB (localStorage's few megabytes could be filled by someone flooding the board, after which even the time of
+// the last check could not be written), shared by every page of the extension. Without IndexedDB it is kept in
+// memory and the next check still waits a day.
 import { appealKey, listHash, listHashInput, reviewUrl } from "./appeal_rules.js";
 
 // The test build (PULSE_SYNC, with 立即同步) checks every five minutes, so that a test run sees its own appeal the same
 // day; every other build once a day.
 export const EVERY_MS = (typeof __PULSE_SYNC__ !== "undefined" && __PULSE_SYNC__) ? 5 * 60e3 : 24 * 3600e3;
+// A lookup starts an overdue check at most this often (also the shortest wait of the store's own timer).
+export const NUDGE_MS = 60e3;
 export const MAX_BYTES = 512 * 1024; // a month at the board's hourly ceiling is about 89 KB
 export const DB_NAME = "zh-appeals";
 const STORE = "kv", META = "meta", REMOVED = "removed";
@@ -99,13 +104,17 @@ async function write(db, entries, drop) {
   } catch { return false; }
 }
 
-// `site`: the project website the files are under. `fetchFn`, `idb`, `now`, `subtle` and `channel` (null: no
-// channel between pages) are for tests.
+// `site`: the project website the files are under. `fetchFn`, `idb`, `now`, `subtle`, `channel` (null: no channel
+// between pages), `nudgeMs` and `timers` ({ set(fn, ms), clear(handle) }; null: no timer of its own) are for tests.
+const unrefTimers = { set: (fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; }, clear: (t) => clearTimeout(t) };
 export function createAppealsStore({ site, fetchFn = (...a) => globalThis.fetch(...a), idb = globalThis.indexedDB, now = () => Date.now(),
-  everyMs = EVERY_MS, maxBytes = MAX_BYTES, subtle = globalThis.crypto?.subtle, channel = "zh-appeals" } = {}) {
+  everyMs = EVERY_MS, nudgeMs = Math.min(NUDGE_MS, everyMs), maxBytes = MAX_BYTES, subtle = globalThis.crypto?.subtle, channel = "zh-appeals",
+  timers = unrefTimers } = {}) {
   // What is shown: the hashes of the months, minus removed.json, and the index's switch for the one-click button.
   let hashes = new Set(), removed = new Set(), submit = false, files = new Map();
   let dbPromise = null, memory = null, loading = null;
+  // The time of the last check, by any page (null: not known yet); whether load() was called; the next check's timer.
+  let checkedAt = null, started = false, timer = null, nudgedAt = -Infinity;
   const listeners = new Set();
   let bc = null;
   try { bc = channel && typeof BroadcastChannel === "function" ? new BroadcastChannel(channel) : null; } catch { bc = null; }
@@ -113,14 +122,27 @@ export function createAppealsStore({ site, fetchFn = (...a) => globalThis.fetch(
   const changed = () => { for (const fn of listeners) { try { fn(); } catch { /* a listener's problem */ } } };
   const db = () => (dbPromise ??= idb ? openDb(idb, () => { dbPromise = null; }) : Promise.resolve(null));
 
-  // Puts the saved state on show. `all` maps storage keys to values: META, REMOVED and "m:<month>".
+  // Puts the saved state on show and says whether what is shown changed. `all` maps storage keys to values: META,
+  // REMOVED and "m:<month>".
   function show(all) {
-    const meta = all.get(META), index = validIndex(meta?.index);
+    const meta = all.get(META), index = validIndex(meta?.index), before = shown();
     files = all;
-    if (!index) { hashes = new Set(); removed = new Set(); submit = false; return; }
+    if (Number.isFinite(meta?.checkedAt)) checkedAt = meta.checkedAt;
+    if (!index) { hashes = new Set(); removed = new Set(); submit = false; return shown() !== before; }
     const h = new Set();
     for (const month of Object.keys(index.months)) for (const x of all.get("m:" + month)?.h ?? []) h.add(x);
     hashes = h; removed = new Set(all.get(REMOVED)?.h ?? []); submit = index.submit;
+    return shown() !== before;
+  }
+  const shown = () => `${submit}|${[...hashes].join()}|${[...removed].join()}`;
+  const due = () => !Number.isFinite(checkedAt) || Math.abs(now() - checkedAt) >= everyMs;
+  // The next check, when it is due (never sooner than nudgeMs from now: a check that could not be claimed or written
+  // does not turn into a loop).
+  function schedule() {
+    if (!timers) return;
+    if (timer != null) timers.clear(timer);
+    const wait = Number.isFinite(checkedAt) ? checkedAt + everyMs - now() : everyMs;
+    timer = timers.set(() => { timer = null; load(); }, Math.min(everyMs, Math.max(nudgeMs, wait)));
   }
   async function reread() {
     const d = await db();
@@ -182,16 +204,19 @@ export function createAppealsStore({ site, fetchFn = (...a) => globalThis.fetch(
   async function run() {
     const d = await db();
     const all = d ? await readAll(d) : null;
-    if (all) show(all); else if (memory) show(memory.all);
+    // What another page kept since (or what this page had not read yet when it was asked about a post): cards that
+    // were looked up meanwhile are told, as when this page checks itself.
+    const kept = all ? show(all) : memory ? show(memory.all) : false;
     const at = now();
     let mine = d && all ? await claim(d, at, everyMs) : null;
     if (mine === null) {
       // No storage: this page remembers the check itself, and still waits a day before the next.
-      if (memory && Math.abs(at - memory.at) < everyMs) return;
+      if (memory && Math.abs(at - memory.at) < everyMs) { if (kept) changed(); return; }
       memory = { at, all: memory?.all ?? new Map() };
       mine = true;
     }
-    if (!mine) return;
+    if (!mine) { if (kept) changed(); return; }
+    checkedAt = at;
     const got = await refresh(at);
     if (!got) return; // the index could not be had: what was kept stays, and the next check is in a day
     if (d && all) await write(d, got.next, got.drop);
@@ -199,6 +224,11 @@ export function createAppealsStore({ site, fetchFn = (...a) => globalThis.fetch(
     show(got.next);
     changed();
     try { bc?.postMessage("changed"); } catch { /* channel closed */ }
+  }
+
+  function load() {
+    started = true;
+    return (loading ??= run().catch(() => {}).finally(() => { loading = null; schedule(); }));
   }
 
   async function hash(key) {
@@ -212,10 +242,13 @@ export function createAppealsStore({ site, fetchFn = (...a) => globalThis.fetch(
   }
 
   return {
-    // Shows what is kept, then checks the website if a day has passed. Resolves when done; never rejects.
-    load() { return (loading ??= run().catch(() => {}).finally(() => { loading = null; })); },
-    // The appeal page of a post ({ p, t, id } in the vocabulary's terms) when it is on the list, else null.
+    // Shows what is kept, then checks the website if a day has passed. Resolves when done; never rejects. From the
+    // first call on, the store checks again by itself whenever the next check is due.
+    load,
+    // The appeal page of a post ({ p, t, id } in the vocabulary's terms) when it is on the list, else null. Asked
+    // after the next check was due, it starts that check (at most every nudgeMs); its listeners hear of the answer.
     async lookup(post) {
+      if (started && !loading && due() && Math.abs(now() - nudgedAt) >= nudgeMs) { nudgedAt = now(); load(); }
       const key = appealKey(post);
       if (!key || !hashes.size) return null;
       const h = await hash(key);

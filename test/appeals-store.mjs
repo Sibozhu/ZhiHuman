@@ -204,6 +204,77 @@ try {
     }
     ok("without IndexedDB (throws, fails or missing): no error, the list in memory, no second download within the day");
   }
+  // ---- When the list is checked again (retest 1.7, 12-16): the owner appealed a 豆瓣 review, the list on the website
+  // had it, and a page refreshed after the next check was due still did not show 「有人申诉」. The model host checked
+  // when it started and then on an hourly tick, so the test build's five minutes were an hour; only a side panel
+  // just opened checked when due. Timers here are the test's own (window.timers), fired by hand.
+  await page.evaluate(() => {
+    window.timers = { pending: [], set(fn, ms) { const t = { fn, ms }; this.pending.push(t); return t; }, clear(t) { this.pending = this.pending.filter((x) => x !== t); } };
+    window.fire = async () => { const all = window.timers.pending; window.timers.pending = []; for (const t of all) t.fn(); await new Promise((r) => setTimeout(r, 300)); };
+  });
+  { // Once loaded, the store checks again by itself when the next check is due, and its listeners are told.
+    await set(site({ months: { "2026-12": ["zhihu:answer:1"] } }));
+    await page.evaluate(async (DAY) => { window.clock += DAY + 1; await window.make({ timers: null }).load(); }, DAY);
+    await clear();
+    const r = await page.evaluate(async ({ DAY, next }) => {
+      window.timers.pending = [];
+      const s = window.make({ timers: window.timers, channel: null });
+      await s.load();
+      let told = 0; s.onChange(() => told++);
+      const first = { waits: window.timers.pending.map((t) => t.ms), requests: window.log.length, a2: await s.lookup(window.posts.a2) };
+      // The list changes on the website; a day goes by; the store's timer fires.
+      window.files = next;
+      window.clock += DAY;
+      await window.fire();
+      return { first, requests: window.log.map((x) => new URL(x.url).pathname), told, a2: await s.lookup(window.posts.a2), waits: window.timers.pending.map((t) => t.ms) };
+    }, { DAY, next: site({ months: { "2026-12": ["zhihu:answer:1", "zhihu:answer:2"] } }) });
+    assert.deepEqual(r.first, { waits: [DAY], requests: 0, a2: null }, "checked a moment ago: nothing asked, the next check waits for its day");
+    assert.deepEqual(r.requests.slice(0, 1), ["/appeals/index.json"], "due: the store asks again by itself");
+    assert.equal(r.told, 1, "and tells its listeners");
+    assert.equal(r.a2, "https://zhihuman.web.app/review/zhihu/answer/2");
+    assert.deepEqual(r.waits, [DAY], "then waits a day again");
+    ok("once loaded, the store checks again by itself when the next check is due and tells its listeners (retest 1.7)");
+  }
+  { // Asked about a post after the next check was due (its timer late: a computer asleep, a throttled page), the
+    // store starts the check, once for any number of posts and at most once a minute; the answer reaches listeners.
+    await clear();
+    const r = await page.evaluate(async ({ DAY, after }) => {
+      window.timers.pending = [];
+      const s = window.make({ timers: window.timers, channel: null });
+      await s.load();
+      let told = 0; s.onChange(() => told++);
+      const before = window.log.length;
+      window.files = after;
+      window.clock += DAY + 1; // the timer has not fired
+      const firstAnswers = await Promise.all(Array.from({ length: 50 }, () => s.lookup(window.posts.a3)));
+      await new Promise((r) => setTimeout(r, 300));
+      const index = window.log.slice(before).filter((x) => x.url.endsWith("index.json")).length;
+      // Within the day: no more checks, however many lookups.
+      for (let i = 0; i < 50; i++) await s.lookup(window.posts.a3);
+      await new Promise((r) => setTimeout(r, 100));
+      return { first: [...new Set(firstAnswers)], index, told, a3: await s.lookup(window.posts.a3), later: window.log.slice(before).filter((x) => x.url.endsWith("index.json")).length };
+    }, { DAY, after: site({ months: { "2026-12": ["zhihu:answer:3"] } }) });
+    assert.deepEqual(r, { first: [null], index: 1, told: 1, a3: "https://zhihuman.web.app/review/zhihu/answer/3", later: 1 });
+    // Not loaded yet (a page that never asked for the list): a lookup starts nothing.
+    await clear();
+    assert.equal(await page.evaluate(async (DAY) => { window.clock += DAY + 1; const s = window.make({ timers: window.timers }); await s.lookup(window.posts.a1); await new Promise((r) => setTimeout(r, 100)); return window.log.length; }, DAY), 0);
+    ok("a lookup made after the check was due starts it, once for 50 posts and not again within the day; the answer reaches the listeners; a store never loaded asks nothing");
+  }
+  { // What another page kept meanwhile reaches this page's listeners too: a post looked up before this page had read
+    // the stored list (a page starting, a 豆瓣 review or a remembered B 站 cover asked about at once) is told.
+    await set(site({ months: { "2026-12": ["zhihu:answer:2"] } }));
+    const r = await page.evaluate(async (DAY) => {
+      window.clock += DAY + 1;
+      const s = window.make({ timers: null, channel: null });
+      let told = 0; s.onChange(() => told++);
+      const early = await s.lookup(window.posts.a2);
+      await window.make({ timers: null, channel: null }).load(); // another page checks first
+      await s.load(); // this page's check: claimed already, so nothing is downloaded
+      return { early, told, now: await s.lookup(window.posts.a2) };
+    }, DAY);
+    assert.deepEqual(r, { early: null, told: 1, now: "https://zhihuman.web.app/review/zhihu/answer/2" });
+    ok("a page whose stored list changed under it (read at its start, or kept by another page) tells its listeners, without downloading");
+  }
   { // The hash on this device is the shared module's: SHA-256("zh-appeal|" + key), first 12 hex.
     const keys = ["zhihu:answer:123", "bili:video:BV1xx411c7mD", "douban:www:42"];
     const pages = await page.evaluate(async (keys) => Promise.all(keys.map(async (k) => {
