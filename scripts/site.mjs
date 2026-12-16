@@ -111,6 +111,18 @@ export const ACADEMIC = {
   guide: "<strong>人乎不支持用于学术审查。</strong>论文照样能检测，但人乎是读帖子时的参考，不为审查学术论文、学位论文和作业而做；请不要用结果判断一篇论文或一份作业是不是 AI 写的，也不要据此举报或处分任何人。",
 };
 
+// These two Google Fonts text subsets only cover the home page title and tagline.
+// Rebuild the relevant subset with text= when the copy changes. Inline them on the
+// home page only. The other pages deliberately allow no fonts in their CSP.
+const wordmarkFonts = [
+  ["Noto Serif SC Wordmark", "notoserifsc", 700],
+  ["Allura", "allura", 400],
+];
+const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
+  const data = readFileSync(join(ROOT, "site", "fonts", file + ".woff2")).toString("base64");
+  return `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("data:font/woff2;base64,${data}") format("woff2"); }`;
+}).join("\n");
+
 // One navigation for every page, the home page's. The brand links home; appealing starts on the board. 安装 leads to
 // the overview of the ways to install, except on the home page, where those ways are further down the same page. An
 // item is marked on its own page ("page") and on the pages that belong to it ("true"): the install guides under 安装,
@@ -139,7 +151,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">
+<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<style>${wordmarkStyle}</style>`}
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -267,8 +279,8 @@ function home() {
 <section class="landscape" aria-labelledby="hero-title">
   <div class="summit">
     <div class="identity">
-      <h1 lang="en" id="hero-title">ZhiHuman</h1>
-      <p class="purpose">帮你判断一段文字<span>有没有 <em>AI 写作痕迹</em>。</span></p>
+      <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
+      <p class="purpose" lang="en">No Time for AI Slop ...</p>
       <div class="go">
         <a class="btn primary get-extension" href="${CHROME_STORE}" target="_blank" rel="noopener">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="12" r="4.4"/><path d="M12 7.6h9.5M15.8 14.2 11 22.4M8.2 14.2 3.4 6"/></svg>
@@ -975,6 +987,10 @@ export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "changelog", "roadmap", "install", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
+  for (const [, file] of wordmarkFonts) {
+    const notice = file + "-OFL.txt";
+    copyFileSync(join(ROOT, "site", "fonts", notice), join(out, "assets", notice));
+  }
   // The landscape is a CSS mask. The home page can render all its figures without downloading it.
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
   const pages = [["", home], ["roadmap/", roadmapPage], ["install/", installIndex], ["install/chrome/", chromeGuide], ["install/firefox/", firefoxGuide],
