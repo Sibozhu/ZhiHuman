@@ -1,5 +1,5 @@
-import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
-import { observations, doubanId } from "./sample.js";
+import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { cleanPart, doubanKey, doubanPost, mergeParts, postLog } from "./post_read.js";
 import { extraCards, communityCards } from "./douban_cards.js";
 import { restricted, guestView, publicText, publicUrl, route, doubanReviewLinks, doubanReviewText, doubanTarget, doubanTextFilter, doubanVisible, isDoubanWork } from "./douban.js";
 import { linesFromBlocks } from "./page_text.js";
@@ -8,6 +8,8 @@ import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } fr
 const REVIEWS = ".review-item, .reviews-bd .review";
 const CARDS = `.comment-item, ${REVIEWS}`;
 const BADGE = "zh-douban-badge";
+const APPEAL = "zh-douban-appeal";
+const OFFER = "zh-douban-offer";
 const MAX_READS = 30;
 const MAX_HTML = 2_000_000;
 const REFUSED = new Set([401, 403, 418, 429]);
@@ -23,7 +25,9 @@ function parseReviewHtml(doc, html, url, fragment = false) {
   if (fragment && ACCESS_LIMIT.test(title)) return { refused: true };
   if (route(url) === "topic" && title === "没有访问权限") return { unavailable: true };
   const text = fragment ? doubanReviewText(template.content, { readFolded: true, fragment }) : publicText(template.content, url);
-  if (text) return { input: formatInput(text, "full") };
+  // The whole page of a review was fetched for its text: what it says about the review comes along (src/post_read.js).
+  const about = text && !fragment ? doubanPost(template.content, { url, where: "page" }) : null;
+  if (text) return { input: formatInput(text, "full"), ...(about ? { post: about } : {}) };
   return ACCESS_LIMIT.test(title) ? { refused: true } : {};
 }
 
@@ -76,7 +80,7 @@ function formatInput(text, scope) {
   return { text, scope, chars: countTextChars(text) };
 }
 
-export function startDoubanFeed(connect, { wake, doc = document } = {}) {
+export function startDoubanFeed(connect, { wake, openAppeal = null, openSubmit = null, doc = document } = {}) {
   const win = doc.defaultView, rows = new Map(), reviews = new Map(), nonce = crypto.randomUUID();
   const finishing = new Map();
   // What the last scan read: `region` is the part of the page it searched, `looked` the cards it found there
@@ -85,11 +89,35 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   let region = doc.body, looked = new Set(), around = null;
   let port = null, connecting = false, stopped = false, serial = 0, frame = 0, retry = 0, pauseTimer = 0, needsScan = false;
   let reason = "starting", enabled = false, pausedUntil = 0, reads = 0, readErrors = 0, reading = null, scoring = null;
-  const research = observations(m => port?.postMessage(m));
+  // Post records (src/post_read.js), only while the reader shares them.
+  const log = postLog(m => port?.postMessage(m));
+  // "The reader clicked it" is the reader's own click on a link that leads to another review's page: not a link
+  // to the review this page is (its comment pages), and not a click the page cancelled, which is known once every
+  // handler has run.
   function clickReview(e) {
-    if (!research.active || !e.isTrusted) return;
+    if (!log.active || !e.isTrusted) return;
     const a=e.target.closest?.('a[href*="/review/"]');
-    if (a && !a.closest(".unfold,.expand,.short-content")) research.event(doubanId(a.href),a.closest(".review-item") ?? a,"clicked");
+    const key = a && !a.closest(".unfold,.expand,.short-content") ? doubanKey(a.href) : null;
+    if (!key || key === doubanKey(doc.URL)) return;
+    setTimeout(() => { if (!e.defaultPrevented) log.event(key, "clicked"); }, 0);
+  }
+  // "The reader expanded it" is said only of the reader's own hand, as on 知乎: a real click or key press inside the
+  // review's card in the five seconds before the card turned from collapsed to full, on the page as it was then. A
+  // script that opens every review is not the reader.
+  const touched = new WeakMap(); // card -> { at, url } of the last real click or key press inside it
+  // Not a click on 「有人申诉」 or 「认为误报？去申诉」: that is the extension's, not the reader's hand on the review.
+  function touch(e) {
+    const card = log.active && e.isTrusted && !e.target.closest?.(`.${APPEAL}, .${OFFER}`) ? e.target.closest?.(".review-item") : null;
+    if (card) touched.set(card, { at: Date.now(), url: doc.URL });
+  }
+  const byReader = (card) => { const t = touched.get(card); return !!t && Date.now() - t.at < 5000 && t.url === doc.URL; };
+  // The page part of a review's record: what its card or its own page shows. For a card whose whole page was
+  // fetched for the text, what that page said is added. `where` is the page the reader was on, so it stays "list".
+  function pageOf(row) {
+    const url = row.detail ? publicUrl(doc.URL) : row.url, scope = row.input.scope === "excerpt" ? "excerpt" : "full";
+    const here = doubanPost(row.detail ? doc : row.card, { url, where: row.detail ? "page" : "list", scope, listUrl: doc.URL });
+    const fetched = row.detail ? null : cleanPart(reviews.get(url)?.post);
+    return fetched ? mergeParts({ ...fetched, scope, where: "list" }, here) : here;
   }
   const pageKind = route(doc.URL);
   const community = ["group", "stream", "doulist", "event", "topic", "diary"].includes(pageKind);
@@ -157,6 +185,12 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (state === "error" || state === "incomplete") { badge.tabIndex = 0; badge.setAttribute("role", "button"); }
     else { badge.removeAttribute("tabindex"); if (row.detail) badge.setAttribute("role", "status"); else badge.removeAttribute("role"); }
     paintLabel(badge, label);
+    // The appeal entry, one chip on hover or focus: 「有人申诉」 for a post on the list, else the one-click appeal
+    // beside a finished score (decision 21; the host's, kept here, not in the page). Opened by the extension, not by
+    // the page, and drawn as on every platform (src/badges.js attachOffer). A 豆瓣 badge follows its title, so the
+    // chip opens to the right.
+    attachOffer(badge, { prefix: "zh-douban", appeal: row.appeal && outcome?.result && openAppeal ? row.appeal : null,
+      offer: !!(row.offer && state === "done" && openSubmit), side: "end" });
     badge.title = tip;
     badge.setAttribute("aria-label", label === PROCESSING ? tip : label);
     badge.dataset.state = state;
@@ -170,7 +204,12 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       const badge = doc.createElement("span"); badge.className = BADGE;
       row = { card, badge, key: null, input: null, outcome: null };
       rows.set(card, row); mine.set(badge, row);
-      const again = (e) => { if ((e.type === "click" || e.key === "Enter" || e.key === " ") && tryAgain(row)) { e.preventDefault(); e.stopPropagation(); } };
+      const again = (e) => {
+        const link = e.target.closest?.(`.${APPEAL}`), go = e.target.closest?.(`.${OFFER}`);
+        if (link && (e.type === "click" || e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); openAppeal?.(link.dataset.link); return; }
+        if (go && (e.type === "click" || e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); if (typeof row.offer === "string") openSubmit?.(row.offer); return; }
+        if ((e.type === "click" || e.key === "Enter" || e.key === " ") && tryAgain(row)) { e.preventDefault(); e.stopPropagation(); }
+      };
       badge.addEventListener("click", again); badge.addEventListener("keydown", again);
     }
     row.anchor = anchor;
@@ -181,7 +220,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (row.url !== url || row.input?.text !== input?.text || row.input?.scope !== input?.scope) {
       if (row.input || row.url !== url) row.queuedAt = null;
       row.key = input ? `${nonce}:${++serial}` : null;
-      row.outcome = null;
+      row.outcome = null; row.appeal = null; row.offer = null;
     }
     row.url = url; row.input = input;
   }
@@ -230,10 +269,10 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     row.request = pending && !row.deferred ? (fetched?.fallback ? url : expandUrl ?? url) : null;
     const input = local ? formatInput(local, "full") : fetched?.input ?? (row.request ? null : formatInput(preview, scope));
     setInput(row, url, input);
-    if (research.active && url && card.matches(".review-item")) {
+    if (log.active && url && card.matches(".review-item")) {
       const full = card.querySelector(".full-content");
       const expanded = !!full && doubanVisible(full) && !full.hidden;
-      if (expanded && row.collapsedUrl === url) research.event(doubanId(url),card,"expanded");
+      if (expanded && row.collapsedUrl === url && byReader(card)) log.event(doubanKey(url), "expanded");
       row.collapsedUrl = expanded ? null : url;
     }
     else row.collapsedUrl = null;
@@ -380,8 +419,8 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     if (score?.key !== scoring?.key) withdrawScore();
     if (port && !scoring && score) {
       scoring = { key: score.key, row: score, running: false };
-      post({ type: "score", key: score.key, paragraphs: score.input.text.split("\n"), timing: readTiming(score),
-        meta: { url: score.input.scope === "full" ? score.url : null, scope: score.input.scope,
+      post({ type: "score", key: score.key, paragraphs: score.input.text.split("\n"), timing: readTiming(score), sc: score.input.scope === "excerpt" ? "excerpt" : "full",
+        meta: { url: score.url ?? null, scope: score.input.scope,
           competing: visible.some(other => other !== score && waitingForScore(other)) } });
     }
     const row = nextRead(view);
@@ -463,6 +502,17 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     return true;
   }
 
+  // The host found this review on the appeals list, after its score.
+  function appealed({ key, link }) {
+    if (typeof key !== "string" || typeof link !== "string") return;
+    for (const row of rows.values()) if (row.key === key) { row.appeal = link; paint(row); }
+  }
+  // The host's one-click appeal for this review's finished score, or null to take it away.
+  function offered({ key, url }) {
+    if (typeof key !== "string" || (typeof url !== "string" && url !== null)) return;
+    for (const row of rows.values()) if (row.key === key && row.offer !== url) { row.offer = url; paint(row); }
+  }
+
   function scoreResult(message) {
     const { key } = message;
     const first = scoring?.key === key;
@@ -472,18 +522,14 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
       if (first) { scoring.running = true; if (rows.get(row.card) === row) paint(row); }
       return;
     }
-    if (message.type === "allow" && message.mode !== "verified") return;
     if (first) scoring = null;
     finishing.delete(key);
     if (rows.get(row.card) === row && row.key === key) {
       if (message.type === "result") {
-        if (research.active && !message.partial && !message.cached)
-          research.result(doubanId(row.url), row.card, message.result.pct,
-            row.detail ? "detail" : row.collapsedUrl ? "collapsed" : "unknown");
+        if (log.active && !message.partial && !message.cached) log.result(key, () => pageOf(row), !row.detail && row.collapsedUrl ? "folded" : null);
         row.outcome = { result: message.result, partial: message.partial === true };
         if (message.partial && enabled && inView()) finishing.set(key, row);
       } else if (message.type === "partial-final" && row.outcome?.partial) row.outcome.incomplete = true;
-      else if (message.type === "allow") row.outcome = { state: "verified", label: "已核验", tip: message.text };
       else if (message.type === "skip") row.outcome = { state: "short", label: message.label, tip: message.tip };
       else if (message.type === "error") row.outcome = { state: "error", label: "检测失败", tip: `${message.message}\n点击这个标记可重新检测。` };
       paint(row);
@@ -495,7 +541,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   function onMessage(connection, message) {
     if (message.type === "hello" || message.type === "enabled") {
       enabled = message.enabled;
-      research.set(enabled && message.research);
+      log.set(enabled && message.posts);
       owner.ready(!!enabled);
       reason = message.reason;
       if (message.type === "hello") setPause(message.pause?.until);
@@ -503,6 +549,8 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     } else if (message.type === "gate") { void gotSlot(connection, message); return; }
     else if (message.type === "read-result") { if (readResult(message)) return; }
     else if (message.type === "gate-paused") setPause(message.until);
+    else if (message.type === "appeal") { appealed(message); return; }
+    else if (message.type === "appeal-offer") { offered(message); return; }
     else if (typeof message.key === "string") { scoreResult(message); return; }
     schedule();
   }
@@ -567,6 +615,7 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
     }
   });
   doc.addEventListener("click", clickReview, true);
+  doc.addEventListener("click", touch, true); doc.addEventListener("keydown", touch, true);
   doc.addEventListener("visibilitychange", onVisibility);
   win.addEventListener("scroll", updateViewport, { passive: true });
   win.addEventListener("resize", updateViewport);
@@ -575,9 +624,11 @@ export function startDoubanFeed(connect, { wake, doc = document } = {}) {
   return { reconnect, stop() {
     stopped = true; observer.disconnect(); win.cancelAnimationFrame(frame); clearTimeout(retry); clearTimeout(pauseTimer);
     doc.removeEventListener("click", clickReview, true);
+    doc.removeEventListener("click", touch, true); doc.removeEventListener("keydown", touch, true);
     doc.removeEventListener("visibilitychange", onVisibility);
     win.removeEventListener("scroll", updateViewport); win.removeEventListener("resize", updateViewport);
     reading?.controller?.abort();
+    log.set(false);
     port?.disconnect(); port = null;
     owner.stop();
   } };

@@ -1,5 +1,6 @@
-import { observations } from "./sample.js";
-import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { biliPost, postLog } from "./post_read.js";
+import { countTextChars } from "./text_length.js";
+import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
 // home page, rankings, the recommendations next to a video) and beside the title of a video page.
 //
@@ -22,6 +23,9 @@ export const LIMITS = { SETTLE_MS: 400, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_I
 const TURNED_AWAY = new Set([-412, -352, -509, -799, -401, 412, 429]);
 const GONE = new Set([-404, -403, 62002, 62004, 62012]); // the video was deleted or is not public
 const BADGE = "zhb-badge";
+const APPEAL = "zhb-appeal";
+const OFFER = "zhb-offer";
+const SCORED = new Set(["done", "partial", "incomplete"]);
 const NO_BADGES = "[data-server-rendered], #biliMainHeader, #bili-header-container, #internationalHeader, .bili-header, .bili-header__bar";
 const NOTHING = { none: ["无字幕", "这个视频没有字幕(既没有上传的字幕,也没有 B站 AI 字幕),无法检测。"],
   translated: ["译文", "这个视频说的不是中文,中文字幕是 B站机器翻译的,不检测。"],
@@ -50,19 +54,29 @@ export function clipParagraphs(cues, max = LIMITS.MAX_CHARS) {
   let used = 0;
   for (const p of all) { if (used >= max) break; out.push(p.text); used += p.text.length; }
   const text = all.map((p) => p.text).join("");
-  return { paragraphs: out, used, total: text.length, punctuated: (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100 };
+  // `chars`: the length of all the subtitles as texts are counted elsewhere, when only their beginning is taken.
+  return { paragraphs: out, used, total: text.length, punctuated: (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100,
+    chars: text.length > used ? countTextChars(all.map((p) => p.text).join("\n")) : null, sc: text.length > used ? "head" : "full" };
 }
 
 // `connect()` returns a port to the model host (or null), `wake()` starts the host. The rest can be replaced in tests.
-export function startBilibiliFeed(connect, { wake = async () => true, read = readBilibiliSubtitles, limits = LIMITS, doc = document, now = () => Date.now() } = {}) {
+export function startBilibiliFeed(connect, { wake = async () => true, read = readBilibiliSubtitles, openAppeal = null, openSubmit = null, limits = LIMITS, doc = document, now = () => Date.now() } = {}) {
   const L = { ...LIMITS, ...limits };
   const videos = new Map();   // bvid -> { state, badges: Set, label, tip, level }
-  const research = observations(m => port?.postMessage(m));
+  // Post records (src/post_read.js), only while the reader shares them. `views` keeps, for the videos this tab
+  // read itself, what the video-details response said and how much of the subtitles went to the model.
+  const posts = postLog(m => port?.postMessage(m));
+  const views = new Map();
+  // "The reader clicked it" is the reader's own click on a link that leads to another video's page. Not a link to
+  // the video this page is about (its parts, its comments), and not a click the page cancelled (a button inside
+  // the cover; our own badge when it is paused or failed): that is known once every handler has run. A finished
+  // badge passes its click on to the cover, and that one counts.
   function clickVideo(e) {
-    if (!e.isTrusted || !research.active || e.target.closest?.(".zhb-badge")) return;
+    if (!e.isTrusted || !posts.active) return;
     const a = e.target.closest?.('a[href*="/video/"]');
     const id = a && bilibiliVideo(a.href)?.bvid;
-    if (id) research.event("bili:"+id, a.closest(".bili-video-card,.upload-video-card") ?? a,"clicked");
+    if (!id || id === bilibiliVideo(doc.URL)?.bvid) return;
+    setTimeout(() => { if (!e.defaultPrevented) posts.event(`bili:video:${id}`, "clicked"); }, 0);
   }
   const queue = [];           // bvids waiting to be read, the most recently seen last (read first)
   const shared = {};          // request-signing keys, kept between videos
@@ -78,6 +92,12 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     for (const b of v.badges) {
       b.dataset.state = v.state; b.dataset.level = v.level ?? "";
       paintLabel(b, v.label);
+      // The appeal entry, one chip on hover or focus: 「有人申诉」 for a post on the list (the host says so after the
+      // score), else the one-click appeal beside a finished score (decision 21; the host's, kept here, not in the
+      // page). Opened by the extension, not by the cover's link, and drawn as on every platform (src/badges.js
+      // attachOffer). Covers and titles both open to the right.
+      attachOffer(b, { prefix: "zhb", appeal: v.appeal && openAppeal && SCORED.has(v.state) ? v.appeal : null,
+        offer: !!(v.offer && openSubmit && v.state === "done"), side: "end" });
       b.title = v.tip ?? "";
       b.setAttribute("aria-label", v.label === PROCESSING ? b.title || "等待检测字幕" : v.label);
     }
@@ -163,7 +183,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   function onHost(m) {
     if (m?.type === "hello" || m?.type === "enabled") {
       enabled = m.enabled !== false; disabledTip = m.tip ?? null;
-      research.set(enabled && m.research);
+      posts.set(enabled && m.posts);
       owner.ready(enabled);
       if (m.type === "hello") setGate(m.pause ?? null);
       if (enabled) { halted = false; for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } pump(); }
@@ -180,25 +200,32 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (m?.type === "gate-resumed") { setGate(null); return; }
     const bvid = typeof m?.key === "string" && m.key.startsWith("bili:") ? m.key.slice(5) : null;
     if (!bvid) return;
-    if (research.active && m.type==="result" && !m.partial && !m.cached) {
-      const badge = [...(videos.get(bvid)?.badges ?? [])].find(b => b.isConnected);
-      if (badge) {
-        const detail = badge.dataset.kind !== "cover";
-        const node = detail ? doc : badge.closest(".bili-video-card,.upload-video-card,.video-page-card-small") ?? badge.parentElement;
-        research.result(m.key,node,m.result.pct,detail ? "detail" : "unknown");
-      }
+    // A whole result computed just now, for a video this tab read: the page part of its record. A result that
+    // came for a video another tab read is left to that tab, which has the numbers.
+    if (posts.active && m.type === "result" && !m.partial && !m.cached && views.has(bvid)) {
+      const live = [...(videos.get(bvid)?.badges ?? [])].filter(b => b.isConnected), had = views.get(bvid);
+      if (live.length) posts.result(m.key, () => biliPost(bvid, { view: had.view, subtitle: had.subtitle,
+        where: live.some(b => b.dataset.kind !== "cover") ? "page" : "list", scope: had.total == null && !had.parts ? "full" : "head", total: had.total }));
     }
     const finish = () => { waiting.get(bvid)?.(m); waiting.delete(bvid); };
+    if (m.type === "appeal") {
+      const v = videos.get(bvid);
+      if (v && typeof m.link === "string") { v.appeal = m.link; paint(v); }
+      return;
+    }
+    if (m.type === "appeal-offer") {
+      const v = videos.get(bvid);
+      if (v && (typeof m.url === "string" || m.url === null) && v.offer !== m.url) { v.offer = m.url; paint(v); }
+      return;
+    }
     if (m.type === "known") {
       if (m.result) showResult(bvid, m.result, m.used);
       else if (NOTHING[m.status]) set(bvid, "skip", ...NOTHING[m.status]);
       else if (m.status === "skip" && m.label) set(bvid, "skip", m.label, m.tip ?? "");
-      else if (m.status === "verified") set(bvid, "verified", "已核验", m.tip ?? "");
       else enqueue(bvid);
     } else if (m.type === "unknown") enqueue(bvid);
     else if (m.type === "hold") { hold(bvid); finish(); }
     else if (m.type === "running") { if (videos.get(bvid)?.state === "scoring") set(bvid, "running", PROCESSING, "正在检测字幕…"); }
-    else if (m.type === "allow" && m.mode === "verified") finish();
     else if (m.type === "partial-final") settlePartial(bvid);
     // Asked what is known about a video whose first stretch has been scored (its card was redrawn meanwhile).
     else if (m.type === "result" && m.partial && !waiting.has(bvid)) { if (videos.get(bvid)?.state === "asked") showPartial(bvid, m.result, null); }
@@ -265,17 +292,13 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   async function score(bvid, clip, url, timing = null) {
         const answer = await new Promise((done) => {
           waiting.set(bvid, done);
-          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url }, textType: clip.punctuated ? undefined : "zh_subtitle", ...(timing ? { timing } : {}) })
+          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url }, sc: clip.sc, textType: clip.punctuated ? undefined : "zh_subtitle", ...(timing ? { timing } : {}) })
             .then((ok) => { if (!ok && waiting.get(bvid) === done) { waiting.delete(bvid); done({ type: "error", message: "模型没有启动" }); } });
         });
         if (stopped) return;
         if (answer.type === "result" && answer.partial) showPartial(bvid, answer.result, clip.used);
         else if (answer.type === "result") showResult(bvid, answer.result, clip.used);
         else if (answer.type === "skip") { set(bvid, "skip", answer.label, answer.tip); post({ type: "note", key: `bili:${bvid}`, status: "skip", label: answer.label, tip: answer.tip }); }
-        else if (answer.type === "allow") {
-          const tip = `${answer.text}${answer.link ? `\n核验名单:${answer.link}` : ""}`;
-          set(bvid, "verified", "已核验", tip); post({ type: "note", key: `bili:${bvid}`, status: "verified", tip });
-        }
         else if (answer.type === "hold") { keep(bvid, clip, url); hold(bvid); halted = busy; } // only a pump that is running has anything to stop
         else set(bvid, "error", "失败", `检测失败:${answer.message}。点标记重试。`);
   }
@@ -324,6 +347,13 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         const nothing = gone ? "gone" : NOTHING[r.status] ? r.status : null;
         if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", key: `bili:${bvid}`, status: nothing }); continue; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
+        // Of a video in several parts only the first part's subtitles are read (the address above names no part):
+        // the record is about that part, so it is a "head" and its length is that part's, not the sum of all parts.
+        // The length of the whole text is not known then, and no total is sent.
+        const parts = !!r.part;
+        if (parts) clip.sc = "head"; // a one-click appeal says so too
+        views.delete(bvid); views.set(bvid, { view: parts && r.view ? { ...r.view, duration: r.duration } : r.view, parts, subtitle: r.ai === true ? "asr" : r.ai === false ? "uploaded" : null, total: parts ? null : clip.chars });
+        if (views.size > 40) views.delete(views.keys().next().value);
         if (!enabled) { keep(bvid, clip, url); hold(bvid); break; }
         if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt ?? t0, lineMs: Math.round(t0 - (v.queuedAt ?? t0)), slotMs: Math.round(t1 - t0), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }
       }
@@ -357,7 +387,19 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     b.className = BADGE; b.dataset.bvid = bvid; b.dataset.kind = kind; b.dataset.seen = "0";
     b.setAttribute("role", "status");
     b.addEventListener(probe, ev => { if (!stopped && mine(b)) ev.preventDefault(); });
+    // A click on 「有人申诉」 or 「认为误报？去申诉」 is cancelled for the page: never the cover's link, and so never a
+    // reader's click on the video (clickVideo looks at defaultPrevented).
+    const toAppeal = (ev) => {
+      const link = ev.target.closest?.(`.${APPEAL}, .${OFFER}`);
+      if (!link || (ev.type === "keydown" && ev.key !== "Enter" && ev.key !== " ")) return false;
+      ev.preventDefault(); ev.stopPropagation();
+      if (link.classList.contains(APPEAL)) openAppeal?.(link.dataset.link);
+      else { const url = videos.get(bvid)?.offer; if (typeof url === "string") openSubmit?.(url); }
+      return true;
+    };
+    b.addEventListener("keydown", toAppeal);
     b.addEventListener("click", (ev) => {
+      if (toAppeal(ev)) return;
       // Only a badge that offers something on a click takes it; otherwise the click is the cover's.
       const v = videos.get(bvid);
       // On a promoted card the cover's link is Bilibili's counter of clicks: a click on the badge is never passed on to it.
@@ -481,7 +523,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   return {
     reconnect: () => { open().then(() => { for (const [bvid, v] of videos) if (v.state === "hold") { idle(bvid); consider(bvid); } }); },
     stop() {
-      stopped = true; enabled = false; kept.clear();
+      stopped = true; enabled = false; kept.clear(); views.clear(); posts.set(false);
       mutations.disconnect(); observer.disconnect(); clearInterval(interval); clearTimeout(scanTimer); clearTimeout(gateTimer);
       doc.removeEventListener("click", clickVideo, true);
       doc.removeEventListener("visibilitychange", onVisibility);

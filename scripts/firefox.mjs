@@ -5,6 +5,8 @@
 // and it has no side panel API: the same page is declared as a sidebar. The remaining keys this
 // drops are Chrome-only and would only produce "unexpected property" warnings in Firefox.
 
+// The add-on id Firefox knows every install by. It is permanent: it only looks like the old website address, and a
+// new id would leave every installed copy without updates.
 export const GECKO_ID = "zhihuman@sibozhu.github.io";
 // 128 is where content_scripts gained `world: "MAIN"`, which the zhihu page helper relies on.
 export const GECKO_MIN_VERSION = "128.0";

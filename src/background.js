@@ -1,5 +1,8 @@
 import { ext } from "./ext.js";
 import { badgeFor, getSeen, news, setSeen } from "./changelog.js";
+import { openTarget } from "./appeal_offer.js";
+import { restoreColumn } from "./zhihu_column.js";
+import { restoreCovers } from "./bilibili_sites.js";
 
 // Chrome opens the panel through the sidePanel API; Firefox has no such API and shows the same
 // page in a sidebar instead. Chrome's call names the window, Firefox's acts on the active window,
@@ -24,13 +27,14 @@ async function ensureHost() {
   creating ??= ext.offscreen.createDocument({
     url: "offscreen.html", reasons: __PULSE_TEST__ || __PULSE_URL__ ? ["WORKERS", "LOCAL_STORAGE"] : ["WORKERS"],
     justification: "Runs the on-device text detection model so page badges can appear while the side panel is closed." +
-      (__PULSE_TEST__ || __PULSE_URL__ ? " When the user has opted in to anonymous usage statistics, it also reads the locally stored counters to send the daily summary." : ""),
+      (__PULSE_TEST__ || __PULSE_URL__ ? " Unless the user has turned anonymous usage statistics off, it also reads the locally stored statistics queue to send the daily batch." : ""),
   }).finally(() => { creating = null; });
   await creating;
 }
 
-// Keep one deadline, not a periodic wake-up for every idle installation. The alarm exists only while somebody
-// who opted in has a batch to send, so nothing starts the hidden page at browser start for anyone else. If the
+// Keep one deadline, not a periodic wake-up for every idle installation. The alarm exists only while an
+// installation that has not turned the statistics off has a batch to send (schedulePulse in offscreen.js), so
+// nothing starts the hidden page at browser start for anyone who turned them off or has nothing waiting. If the
 // browser drops the alarm (it may, on an update), the page sets it again the next time a detection starts it.
 if ((__PULSE_TEST__ || __PULSE_URL__) && ext.alarms && ext.offscreen) {
   const name = "pulse-due";
@@ -55,6 +59,15 @@ if ((__PULSE_TEST__ || __PULSE_URL__) && ext.alarms && ext.offscreen) {
 ext.runtime.onMessage.addListener((m, sender, respond) => {
   if (m?.type === "wake") {
     ensureHost().then(() => respond(true), (e) => { console.warn("model host failed to start", e); respond(false); });
+    return true;
+  }
+  // 「有人申诉」 and 「认为误报？去申诉」, from a card's badge or the side panel: opened here, in a new tab, so no
+  // platform page can see or stop it. Only the appeals board's own pages are opened, and a one-click appeal only
+  // after its hand-off passed every check again (src/appeal_offer.js).
+  if (m?.type === "open-appeal" || m?.type === "open-submit") {
+    const url = openTarget(m, !!sender.tab, sender.tab ? sender.url ?? sender.tab.url ?? null : null);
+    if (!url) { respond(false); return; }
+    ext.tabs.create({ url, ...(sender.tab ? { index: sender.tab.index + 1, windowId: sender.tab.windowId } : {}) }).then(() => respond(true), () => respond(false));
     return true;
   }
   if (m?.type === "open-panel" && sender.tab) {
@@ -86,6 +99,18 @@ ext.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") ext.tabs.create({ url: ext.runtime.getURL("welcome.html") });
   mark(reason === "install" ? async () => { if ((await getSeen()) === null) await setSeen(VERSION); } : undefined);
 });
+// An update drops the scripts the side panel registered: the 知乎专栏 one (src/zhihu_column.js), where the access is
+// still held, and the B 站 cover one (src/bilibili_sites.js), for the sites still held where the switch is on. Both
+// are registered again here, without waiting for the panel to be opened. The switch is read by the hidden page,
+// which is started for it only when a B 站 site is held. Chrome only: Firefox declares no optional site.
+if (!__FIREFOX__ && ext.scripting?.registerContentScripts) {
+  const biliSwitch = async () => { await ensureHost(); return ext.runtime.sendMessage({ type: "bili-switch" }); };
+  ext.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason !== "update") return;
+    restoreColumn(ext).catch((e) => console.warn("registering the 知乎专栏 script failed", e));
+    restoreCovers(ext, biliSwitch).catch((e) => console.warn("registering the B 站 cover script failed", e));
+  });
+}
 ext.runtime.onStartup.addListener(() => mark()); // the mark does not survive a restart of the browser by itself
 // The panel has recorded it; clearing here does not depend on reading that back.
 ext.runtime.onMessage.addListener((m) => { if (m?.type === "news-seen") marking = marking.then(clearMark); });

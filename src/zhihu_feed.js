@@ -1,5 +1,5 @@
-import { observations } from "./sample.js";
-import { badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
+import { postLog, zhihuPost } from "./post_read.js";
+import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs elsewhere (the extension's background page, or the hosted detector frame) and is reached
 // through a port. Clicking a scored badge highlights that card's flagged sentences; clicking an idle one
@@ -43,7 +43,8 @@ function clip(paragraphs, max) {
     const take = p.length <= max - n + 200 ? p : p.slice(0, max - n);
     out.push(take); n += take.length;
   }
-  return { paragraphs: out, used: n, total };
+  // `chars`: the length of the whole text as texts are counted elsewhere, when only its beginning is taken.
+  return { paragraphs: out, used: n, total, chars: total > n ? countTextChars(paragraphs.join("\n")) : null };
 }
 
 const isExpanded = (card) => !card.querySelector(".RichContent.is-collapsed, .ContentItem-more");
@@ -60,14 +61,30 @@ function readCard(card, max = MAX_CHARS) {
   card.addEventListener("zhai:got", on, { once: true });
   card.dispatchEvent(new CustomEvent("zhai:get", { bubbles: true }));
   card.removeEventListener("zhai:got", on);
+  // `post`: what the page's own data says about the post besides its text (counts, names), when it has any.
+  const post = found?.post && typeof found.post === "object" ? found.post : null;
   if (found?.html) {
-    return { ...clip(paragraphsOf(found.html), max), scope: found.truncated ? "preview" : "full", via: found.via };
+    return { ...clip(paragraphsOf(found.html), max), scope: found.truncated ? "preview" : "full", via: found.via, post };
   }
   const rich = card.querySelector(".RichContent-inner .RichText") ?? card.querySelector('.RichContent-inner, [itemprop="text"], .RichText.ztext');
   if (!rich?.hasChildNodes()) return null;
   const expanded = isExpanded(card);
   const text = expanded ? rich.innerText : rich.innerText.replace(/阅读全文\s*$/, "").replace(/^[^:：\n]{1,20}[:：]\s*/, "");
-  return { ...clip(text.split(/\n+/).map((t) => t.trim()).filter(Boolean), max), scope: expanded ? "full" : "excerpt", via: "dom" };
+  return { ...clip(text.split(/\n+/).map((t) => t.trim()).filter(Boolean), max), scope: expanded ? "full" : "excerpt", via: "dom", post };
+}
+
+// How much of the post a text is, as post records and one-click appeals say it: only the folded excerpt, its first
+// part (paid content shown as a preview, or a long text of which only the beginning is taken), or all of it.
+const scopeOf = (t) => (t.scope === "excerpt" ? "excerpt" : t.scope === "preview" || t.total > t.used ? "head" : "full");
+// The page part of a post record for a card that has just been scored (src/post_read.js). `st.scope` says how
+// much of the post the site gave; the record also says when only the beginning of that was scored.
+function pageOf(key, card, st) {
+  const [type, id] = key.split(":");
+  const own = card.matches(".Post-Main, .Post-content")
+    || (questionRoute(location.pathname) === "answer" && location.pathname.replace(/\/$/, "").endsWith(`/answer/${id}`));
+  const cut = st.scope === "preview", head = cut || st.total > st.used;
+  return zhihuPost(card, { type, id, where: own ? "page" : "list", scope: st.scope === "excerpt" ? "excerpt" : head ? "head" : "full",
+    total: head && !cut ? st.chars : null, truncated: cut, facts: st.post });
 }
 
 const fallbackKeys = new WeakMap();
@@ -81,6 +98,8 @@ function keyOf(card) {
 
 // ---- badge ----
 const BADGE = "zhai-badge";
+const APPEAL = "zhai-appeal";
+const OFFER = "zhai-offer";
 const ANSWER_BADGE_ROW = "zhai-answer-badge-row";
 
 function badgeHost(card) {
@@ -138,7 +157,7 @@ function paint(card, st) {
   const b = badgeOf(card);
   if (!b) return;
   const num = b.querySelector(".zhai-num"), weak = b.querySelector(".zhai-weak"), strong = b.querySelector(".zhai-strong");
-  b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? ""; b.dataset.allow = st.allow?.mode ?? "";
+  b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? "";
   const pressed = highlightsVisible && !!st.hl;
   b.dataset.hl = pressed ? "on" : ""; b.setAttribute("aria-pressed", String(pressed));
   // How many of the flagged sentences are highlighted in the page right now (fewer while the card is collapsed).
@@ -158,11 +177,9 @@ function paint(card, st) {
     label = `${st.scope === "excerpt" ? "摘要 " : ""}${r.pct}% AI`;
     tip = `${r.sents} 句中 ${r.flagged} 句有 AI 信号(强信号 ${r.strong} 句),占已检测文字的 ${r.pct}%。\n整体分类分数 ${r.pAi.toFixed(2)}(阈值 ${r.aiThr.toFixed(2)},${r.pAi >= r.aiThr ? "判为 AI" : "判为人类"})。\n`
       + `${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,只看了前 ${st.used} 字(共 ${st.total} 字)` : `,${st.used} 字`}。\n有 AI 信号不等于确定是 AI 写的。`
-      + (st.allow ? `\n${st.allow.text}` : "")
       + (shown ? `\n已在页面里高亮 ${shown.replace("/", " / ")} 句。` : "")
       + (!highlightsVisible ? `\n${HIGHLIGHTS_OFF}` : pressed ? "\n点击:取消这一条的句子高亮。" : "\n展开全文时会高亮有 AI 信号的句子,也可以点这里。");
-  } else if (st.state === "verified") { label = "已核验"; tip = `${st.allow.text}\n核验名单:${st.allow.link}`; }
-  else if (st.state === "queued") { label = PROCESSING; tip = "等待检测"; }
+  } else if (st.state === "queued") { label = PROCESSING; tip = "等待检测"; }
   else if (st.state === "running") { label = PROCESSING; tip = "正在检测"; }
   else if (st.state === "idle" && port && enabled && st.paragraphs) { label = PROCESSING; tip = "等待检测:离屏幕中间近的先检测"; b.dataset.state = "queued"; }
   else if (st.state === "idle") {
@@ -175,6 +192,15 @@ function paint(card, st) {
   b.dataset.processing = label === PROCESSING ? "true" : "false";
   weak.style.width = `${pctWeak}%`; strong.style.width = `${pctStrong}%`;
   paintLabel(num, label);
+  // The appeal entry, one chip shown on hover or focus (src/badges.js attachOffer, the one function every platform
+  // uses): 「有人申诉」 for a post on the appeals list, opened by the extension (hooks.openAppeal), never by the page;
+  // otherwise 「申诉」, the one-click appeal beside a finished score only (not a first part, not while sentences are
+  // being scored), when the host offered it (the list's switch is on, the build is one the board takes) and the
+  // extension can open it. A column title's badge follows the title, so its chip opens to the right; every other
+  // 知乎 badge is right-aligned and opens to the left.
+  attachOffer(b, { prefix: "zhai", appeal: st.appeal && hooks.openAppeal && (st.result || st.partial) ? st.appeal : null,
+    offer: !!(st.offer && hooks.openSubmit && st.state === "done" && st.result && !st.pending),
+    side: b.parentElement?.matches(".Post-Title") ? "end" : "start" });
   b.title = tip; b.setAttribute("aria-label", label === PROCESSING ? tip : `AI 检测:${label}。${tip}`);
 }
 
@@ -197,19 +223,38 @@ function report() {
   reportTimer = null;
   if (!port || !owner.active) return;
   const page = pageCards();
-  const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, verified: 0, skip: 0, wait: 0, error: 0, via: {} };
+  const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, skip: 0, wait: 0, error: 0, via: {} };
   for (const key of new Set(Array.from(page, (card) => card.dataset.zhaiKey))) {
     const st = states.get(key);
     if (!st) continue;
     n.read++; if (st.scope === "excerpt") n.excerpt++; else n.full++;
-    if (st.state === "done") n.done++; else if (st.state === "verified") n.verified++; else if (st.state === "skip") n.skip++; else if (st.state === "error" || (st.state === "incomplete" && !st.held)) n.error++; else n.wait++;
+    if (st.state === "done") n.done++; else if (st.state === "skip") n.skip++; else if (st.state === "error" || (st.state === "incomplete" && !st.held)) n.error++; else n.wait++;
     if (st.via) n.via[st.via] = (n.via[st.via] ?? 0) + 1;
   }
+  // On a question page, each answer's finished result, in page order, for the side panel's list: who wrote it (the
+  // name the page shows), its score, and its appeal entries as the badge has them. They stay in the extension.
+  if (questionRoute(location.pathname)) n.answers = answerEntries(page);
   try { port.postMessage({ type: "stats", stats: n }); } catch { /* panel gone */ }
+}
+const ANSWERS_MAX = 60;
+function answerEntries(page) {
+  const out = [], seen = new Set();
+  for (const card of page) {
+    const key = card.dataset.zhaiKey, st = states.get(key);
+    if (!key || seen.has(key) || st?.state !== "done" || !st.result) continue;
+    seen.add(key);
+    const name = (card.querySelector('[itemprop="author"] meta[itemprop="name"]')?.content
+      ?? card.querySelector(".AuthorInfo-name, .AuthorInfo .UserLink-link, .AuthorInfo strong")?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+    out.push({ key, name, pct: st.result.pct, level: st.result.level, scope: st.scope ?? null,
+      appeal: st.appeal && hooks.openAppeal ? st.appeal : null,
+      offer: typeof st.offer === "string" && hooks.openSubmit && !st.pending ? st.offer : null });
+    if (out.length >= ANSWERS_MAX) break;
+  }
+  return out;
 }
 function reportSoon() { if (reportTimer == null) reportTimer = setTimeout(report, 400); }
 
-const research = observations(m => port?.postMessage(m));
+const posts = postLog(m => port?.postMessage(m));
 function connect(openPort) {
   if (port) return;
   let p;
@@ -220,7 +265,7 @@ function connect(openPort) {
     if (port !== p) return;
     if (m.type === "hello" || m.type === "enabled") {
       enabled = m.enabled !== false; idleTip = m.tip ?? null; reason = m.reason ?? null;
-      research.set(enabled && m.research);
+      posts.set(enabled && m.posts);
       owner.ready(enabled);
       setHighlightsVisible(m.highlights !== false);
       if (enabled) pump(); else idleAll();
@@ -239,10 +284,15 @@ function connect(openPort) {
       pump();
     }
     else if (m.type === "running") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "running", sentAt: Date.now() }); }
-    else if (m.type === "allow") {
-      // "verified": not scored at all; "noted": the author was reviewed, but this card is still scored.
+    else if (m.type === "appeal") {
+      // The host found this post on the appeals list, after its score: the badge's chip becomes 「有人申诉」, nothing else.
       const st = states.get(m.key);
-      if (st) { setState(m.key, { ...st, ...(m.mode === "verified" ? { state: "verified" } : {}), allow: { mode: m.mode, text: m.text, link: m.link } }); if (m.mode === "verified") pump(); }
+      if (st && typeof m.link === "string") setState(m.key, { ...st, appeal: m.link });
+    }
+    else if (m.type === "appeal-offer") {
+      // The one-click appeal for this card's finished score, or null to take it away. Kept here, not in the page.
+      const st = states.get(m.key);
+      if (st && (typeof m.url === "string" || m.url === null) && st.offer !== m.url) setState(m.key, { ...st, offer: m.url });
     }
     else if (m.type === "partial-final") {
       const st = states.get(m.key);
@@ -255,9 +305,10 @@ function connect(openPort) {
         setState(m.key, { ...st, state: "running", partial: m.result, resent: false, sentAt: Date.now() });
       } else if (st) {
         setState(m.key, { ...st, partial: null, state: "done", level: m.result.level, result: m.result });
-        if (research.active && !m.cached) {
+        // A whole result that was computed just now (not one the host had already): the page part of its record.
+        if (posts.active && !m.cached) {
           const node = [...(cards.get(m.key) ?? [])].find(c => c.isConnected);
-          if (node) research.result(m.key, node, m.result.pct, isExpanded(node) ? "unknown" : "collapsed");
+          if (node) posts.result(m.key, () => pageOf(m.key, node, st), isExpanded(node) ? null : "folded");
         }
         // Expansion may have happened while an excerpt was still in flight.
         const opened = st.scope === "excerpt" && [...(cards.get(m.key) ?? [])].find(card => card.isConnected && isExpanded(card));
@@ -349,7 +400,7 @@ function pump() {
     const held = st?.state === "incomplete" && st.held;
     if (!st || (st.state !== "idle" && !held)) continue;
     setState(key, held ? { ...st, state: "running", held: false, resent: true, sentAt: Date.now() } : { ...st, state: "queued", sentAt: Date.now() });
-    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta }); out++; } catch { setState(key, held ? st : { ...st, partial: null, state: "idle" }); waiting.push(key); return; }
+    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta, sc: scopeOf(st) }); out++; } catch { setState(key, held ? st : { ...st, partial: null, state: "idle" }); waiting.push(key); return; }
   }
 }
 
@@ -358,7 +409,7 @@ function prepare(card) {
   if (!owner.active || !card.isConnected || !key || states.has(key)) return;
   const t = readCard(card);
   if (!t) return; // The answer body may still be loading.
-  const base = { scope: t.scope, via: t.via, used: t.used, total: t.total, paragraphs: t.paragraphs, meta: cardMeta(card) };
+  const base = { scope: t.scope, via: t.via, used: t.used, total: t.total, chars: t.chars, post: t.post, paragraphs: t.paragraphs, meta: cardMeta(card) };
   const chars = countTextChars(t.paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
     const scopeNote = t.scope === "excerpt" ? "当前只读到摘要，展开全文后会重新检查。" : t.scope === "preview" ? "当前只读到试读部分。" : "";
@@ -375,6 +426,21 @@ const near = new IntersectionObserver((entries) => {
 }, { rootMargin: "600px 0px 1200px 0px" });
 
 const wasCollapsed = new Map(); // item key -> whether its card was collapsed at the last scan (the page may swap the element)
+// "The reader expanded it" is said only of the reader's own hand: a real click or key press inside the card, shortly
+// before the card turned from collapsed to full, on the page as it was then. A script that expands every card, or
+// the site showing the same answer in full somewhere else, is not the reader.
+const touched = new Map(); // item key -> { at, url } of the last real click or key press inside its card
+const TOUCH_MS = 5000;
+function touch(e) {
+  const key = e.isTrusted && e.target instanceof Element ? e.target.closest("[data-zhai-key]")?.dataset.zhaiKey : null;
+  if (!key) return;
+  touched.delete(key); touched.set(key, { at: Date.now(), url: location.href });
+  if (touched.size > 64) touched.delete(touched.keys().next().value);
+}
+function byReader(key) {
+  const t = touched.get(key);
+  return !!t && Date.now() - t.at < TOUCH_MS && t.url === location.href;
+}
 function adopt(card) {
   const key = keyOf(card);
   if (!key) return;
@@ -388,7 +454,7 @@ function adopt(card) {
   if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
   // Collapsed last time and expanded now: the reader opened it.
   const expanded = isExpanded(card), opened = wasCollapsed.get(key) === true && expanded;
-  if (opened) research.event(key, card, "expanded");
+  if (opened && byReader(key)) posts.event(`zhihu:${key}`, "expanded");
   wasCollapsed.set(key, !expanded);
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.
@@ -409,6 +475,10 @@ function scan() {
     for (const el of set) if (!el.isConnected) { near.unobserve(el); set.delete(el); }
     if (!set.size) {
       cards.delete(key);
+      // A card that left the page is forgotten: the same answer shown again, in full, was not opened by anybody.
+      // Only while the reader's hand was just on it is it remembered, because expanding re-renders the card and
+      // can take it out of the page for a moment.
+      if (!byReader(key)) wasCollapsed.delete(key);
       const st = states.get(key);
       if (st && (st.state === "queued" || st.state === "running") && !st.pending) {
         try { port?.postMessage({ type: "score-withdraw", key }); } catch { /* port closed */ }
@@ -513,7 +583,7 @@ function requestMarks(card) {
   if (st.flagged && (!full || full.used <= st.used)) { setState(key, { ...st, hl: true, want: false }); showMarks(key); return; }
   if (!full) return;
   setState(key, { ...st, hl: true, want: false, state: "running", sentAt: Date.now(), pending: { scope: full.scope, via: full.via, used: full.used, total: full.total } });
-  try { port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta }); } catch { setState(key, { ...st, hl: null }); }
+  try { port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta, sc: scopeOf(full) }); } catch { setState(key, { ...st, hl: null }); }
 }
 
 function highlightExpanded(key, st) {
@@ -556,8 +626,19 @@ function onBadge(card) {
 }
 function badgeEvent(e) {
   if (!owner.active) return;
+  const appeal = e.target instanceof Element ? e.target.closest(`.${BADGE} > .${APPEAL}, .${BADGE} > .${OFFER}`) : null;
+  if (appeal) {
+    if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    // Not the badge's click, not the title link around it, and not the reader's hand on the card (touch).
+    e.preventDefault(); e.stopPropagation();
+    if (appeal.classList.contains(APPEAL)) { hooks.openAppeal?.(appeal.dataset.link); return; }
+    const url = states.get(appeal.closest("[data-zhai-key]")?.dataset.zhaiKey)?.offer;
+    if (typeof url === "string") hooks.openSubmit?.(url);
+    return;
+  }
   const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
   if (!b) {
+    touch(e);
     // A click elsewhere in a card that has highlights requested (阅读全文, 收起): look at its text again once it has settled.
     const card = e.type === "click" && e.target instanceof Element ? e.target.closest(".ContentItem") : null;
     const key = card?.dataset.zhaiKey;
@@ -583,6 +664,8 @@ function tryConnect(force = false) {
 }
 
 // hooks.wake(): make sure the model's host exists before connecting. hooks.openPanel(): show the panel.
+// hooks.openAppeal(link): open a post's appeal page (「有人申诉」 is shown only where this exists).
+// hooks.openSubmit(url): open a one-click appeal (「认为误报？去申诉」 is shown only where this exists).
 export function startZhihuFeed(openPort, options = {}) {
   openPortFn = openPort; hooks = options;
   const observer = new MutationObserver(records => {
@@ -616,7 +699,7 @@ export function startZhihuFeed(openPort, options = {}) {
         card.querySelectorAll(".zhai-badge, .zhai-answer-badge-row").forEach(el => el.remove());
       cards.clear();
       states.clear();
-      wasCollapsed.clear();
+      wasCollapsed.clear(); touched.clear();
       waiting.length = 0;
     }
   });
@@ -636,7 +719,7 @@ export function startZhihuFeed(openPort, options = {}) {
     document.removeEventListener("scroll", resume);
     document.removeEventListener("click", badgeEvent, true);
     document.removeEventListener("keydown", badgeEvent, true);
-    research.set(false);
+    posts.set(false);
     openPortFn = null; enabled = false;
     const old = port; port = null; old?.disconnect();
     owner.stop();

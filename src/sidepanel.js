@@ -9,12 +9,13 @@ import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
 import { BATCH_GAP_MS, batches, began, engineName, exportText, secs, steps, summarise, valid, verdict, whole } from "./speed.js";
 import { modelStatus, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
-import { describeMatch } from "./allowlist.js";
-import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
+import { createAppealsStore } from "./appeals_store.js";
+import { appealOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
+import { COLUMN_ID, COLUMN_ORIGINS, COLUMN_PAGES, restoreColumn } from "./zhihu_column.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
-import { publicUrl, route, isDoubanWork, isDoubanPage } from "./douban.js";
+import { doubanReviewUrl, publicUrl, route, isDoubanWork, isDoubanPage } from "./douban.js";
 import { bilibiliVideo, subtitleProblem } from "./bilibili.js";
 import { compareVersions, getSeen, news, setSeen } from "./changelog.js";
 import { clock, paragraphsFromCues, timeAt } from "./subtitles.js";
@@ -26,8 +27,8 @@ $("extension-name").textContent = extensionName;
 
 const DEFAULT_CHUNK = 800;
 const platforms = [
-  { id: "feed", name: "知乎", icon: "知", note: "回答 · 文章", extra: "column-access", action: "授权专栏文章页" },
-  { id: "bili", name: "哔哩哔哩", icon: "哔", note: "登录后读取字幕，需授权主站、个人空间和搜索页。", extra: "bili-extend", action: "补齐个人空间和搜索页授权" },
+  { id: "feed", name: "知乎", icon: "知", note: "回答 · 文章" },
+  { id: "bili", name: "哔哩哔哩", icon: "哔", note: "需要登录 B 站并授权。", extra: "bili-extend", action: "补齐个人空间和搜索页授权" },
   { id: "douban", name: "豆瓣", icon: "豆", note: "作品评论、笔记和社区长文。" },
 ];
 for (const { id, name, icon, note, extra, action } of platforms) {
@@ -51,12 +52,12 @@ const els = { engine: $("engine"), status: $("status"), progress: $("progress"),
   text: $("text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"), feedBg: $("opt-feed-bg"),
   gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), summary: $("summary"),
   sumTitle: $("sum-title"), sumLine: $("sum-line"), sumMeta: $("sum-meta"), sumDoc: $("sum-doc"), sumScope: $("sum-scope"), sumHl: $("sum-hl"), list: $("chunks"),
-  sumReport: $("sum-report"), allowBox: $("allow-box"), allowText: $("allow-text"), allowLink: $("allow-link"), anyway: $("btn-anyway") };
+  appealSeen: $("appeal-seen"), appealGo: $("appeal-go"), appealForm: $("appeal-form"), answers: $("answer-list") };
 
 const params = new URLSearchParams(location.search);
 let STRONG = 0.9; // sentence mean at or above this is shown as a strong signal; set by the model's config
 const MODEL = __MODEL__; // filled in at build time from the packaged model's config
-const SITE = __SITE__, REPO = __REPO__; // the project website (GitHub Pages) and repository
+const SITE = __SITE__; // the project website (zhihuman.web.app)
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
 const SCORES_EN = BILINGUAL && ENGLISH; // the model reads English, and scoring it is switched on
 const REMOTE = MODEL.remote === true; // weights are downloaded on first use instead of being packaged
@@ -64,23 +65,30 @@ const PDF_MAX_PAGES = 80, PDF_MAX_MB = 60; // a PDF is read up to this many page
 const EN_STOP = new Set("the of and to in is that for it with as was on are be this by at from or an have not but they which you we his her their has had were been its".split(" "));
 {
   const set = (id, text) => { const el = document.getElementById(id); if (el) { if (text) el.textContent = text; else el.remove(); } };
-  set("input-hint", `选中文字时只检测所选内容。在 PDF 上会读取整个文件（最多前 ${PDF_MAX_PAGES} 页）。至少需要 ${MIN_TEXT_CHARS} 字才会检测，字数只统计文字和数字。`);
-  set("foot-thr", `模型给每个 token 一个 AI 概率,但单个 token 的边界不准,所以这里按句子取平均:平均值达到 ${MODEL.token.toFixed(3)} 记为弱信号(黄色),达到 ${MODEL.strong.toFixed(2)} 记为强信号(红色)。${MODEL.token.toFixed(3)} 是模型自带的阈值,${MODEL.strong.toFixed(2)} 是本扩展自己定的分界。`);
+  set("input-hint", `选中文字时只检测所选部分，至少需要 ${MIN_TEXT_CHARS} 字。`);
+  set("foot-thr", `按句子平均 AI 概率标色：达到 ${MODEL.token.toFixed(3)} 为弱信号（黄），达到 ${MODEL.strong.toFixed(2)} 为强信号（红）。`);
+  // English scoring is off in the bilingual builds unless switched on at build time.
+  const englishOff = BILINGUAL && !ENGLISH ? "；英文检测暂时关闭" : "";
   set("foot-train", MODEL.kind === "laya3"
-    ? `当前模型:${MODEL.name}(中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;模型卡自己说明评测用的知乎数据不是盲测,在其他文体上没有独立验证。「判为 AI」用的是通用阈值 ${MODEL.ai},不是模型自己保存的 ${Number(MODEL.modelAi).toFixed(3)}。`
+    ? `当前模型：${MODEL.name}，训练数据来自知乎、论文等，其他文体未经独立验证${englishOff}。`
     : BILINGUAL
-    ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
-    : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
-  set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
-    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。豆瓣会逐条读取同一站点的公开长评、笔记、日记和小组主帖，请求不带登录凭证。上述检测均在本机进行。");
+    ? `当前模型：${MODEL.name}，对人写的散文和报道误报明显${englishOff}。`
+    : `当前模型：${MODEL.name}，只在知乎回答上验证过。`);
+  // Every request is listed on the privacy page; here, in one line, what goes out at all. A build without the
+  // statistics service sends none, and one with the model packaged downloads none.
+  const net = document.getElementById("foot-net");
+  if (net) {
+    const a = document.createElement("a"); a.href = new URL("privacy/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.className = "link"; a.textContent = "详情";
+    net.append((endpoint ? "除了发送使用统计，" : "") + "联网只用于" + (REMOTE ? "下载模型、" : "")
+      + "每天更新一次被申诉帖子的名单，以及读取你要检测的 PDF、B 站字幕和豆瓣正文。", a);
+  }
   const foot = document.getElementById("foot-allow");
   if (foot) {
-    const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
-    foot.append("有证据表明是人写的内容会收进", a, ",扩展遇到它们显示「已核验」,不运行检测。名单匹配在本机完成。");
+    const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "申诉公示";
+    foot.append("觉得误判，可以把帖子放到", a, "请读者投票。");
   }
-  if (BILINGUAL && !ENGLISH) { const el = document.getElementById("foot-train"); if (el) el.textContent += "英文检测暂时关闭:它在英文上误报偏高,主要不是中文的文字目前不检测。"; }
   set("foot-src", BILINGUAL ? "" : "\"模型猜测的来源\"只在 11 个已知模型里选,不包含豆包、元宝、文心等,仅供参考。");
-  set("foot-chunk", MODEL.kind !== "rbt3" ? "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。" : BILINGUAL ? "模型每次只看 254 个 token(约 250 个汉字)的窗口,同一句话落在不同窗口里分数可能变化;几句话被标记不能说明作者用了 AI。" : "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。");
+  set("foot-chunk", "同一句话分块不同，分数可能变化；几句被标记不能说明作者用了 AI。");
 }
 
 let worker = null, ready = null, engine = null, aiThr = null, tokThr = null, modelName = "";
@@ -165,7 +173,7 @@ function startWorker() {
       // The worker died after it was ready: drop it so the next run starts clean.
       const wasScoring = scoring;
       resetWorker();
-      if (wasScoring) { scoring = false; renderSummary(true); finish(`推理线程异常退出:${message}。再点一次「检测」会重新加载模型。`, true); }
+      if (wasScoring) { scoring = false; renderSummary(true); finish(`检测中断：${message}，再点一次检测即可。`, true); }
     });
   });
   ready.catch(() => { if (w === worker) resetWorker(); });
@@ -349,34 +357,101 @@ function renderSummary(final) {
   setBadge(job.tabId, `${pct}%`, tot.strongChars ? "#c9372c" : flaggedChars ? "#b26a00" : "#5f6b7a");
   els.summary.classList.toggle("cached", !!job.restored);
   const notes = [];
-  if (BILINGUAL) notes.push("当前模型在人写的中文散文和报道上误报明显,结果请谨慎看待。");
-  else if (job.source !== "zhihu" && !job.video) notes.push("模型只在知乎回答上训练和评测,这类文本上的准确率没有验证。");
+  if (!BILINGUAL && job.source !== "zhihu" && !job.video) notes.push("这类文本的准确率未经验证。");
   if (job.otherLatin) notes.push("这段文字看起来不是中文或英文,模型没有在其他语言上训练,结果不可靠。");
-  if (job.lowHan) notes.push(BILINGUAL ? "这段文字里中文比例偏低。英文检测暂时关闭,其中英文句子的结果不可靠。" : "这段文字里中文比例偏低,模型只适用于中文。");
+  if (job.lowHan) notes.push(BILINGUAL ? "中文比例偏低，其中英文句子的结果不可靠。" : "这段文字里中文比例偏低,模型只适用于中文。");
   notes.push(...(job.notes ?? []));
-  notes.push("有 AI 信号不等于确定是 AI 写的。");
+  // The spot check that found many false positives on human prose and reporting was of the RBT3 model; the
+  // laya3 model card claims no independent check outside its training genres, and no such finding either.
+  notes.push(MODEL.kind === "rbt3" ? "有 AI 信号不等于 AI 写的，散文和报道尤其容易误报。" : BILINGUAL ? "有 AI 信号不等于 AI 写的，结果请谨慎看待。" : "有 AI 信号不等于 AI 写的。");
   els.sumScope.textContent = notes.join("");
-  if (els.sumReport) {
-    els.sumReport.hidden = !(final && job.url && /^https?:/.test(job.url));
-    if (!els.sumReport.hidden) els.sumReport.href = appealUrl(job.url, job.title);
+  renderAppeal(final && !partial, truncated > 0);
+}
+
+// ---- 申诉公示 ----
+// Below the result of a post of the vocabulary (知乎 answer or article, B 站 video, 豆瓣 review): 「有人申诉」 when
+// the post is on the appeals list (looked up on this device), and 「认为误报？去申诉」 when the list's switch is on.
+// The one-click appeal is put together here, from the start of the text that was scored (src/appeal_offer.js),
+// and opened by the background; nothing is sent until the reader confirms on the website.
+const appeals = createAppealsStore({ site: SITE });
+let appealRun = 0, answersTab = null;
+const openInTab = (message) => ext.runtime.sendMessage(message).catch(() => false);
+function hideAppeal() {
+  appealRun++;
+  for (const el of [els.appealSeen, els.appealGo, els.appealForm]) if (el) el.hidden = true;
+  answersTab = null;
+  if (els.answers) { els.answers.hidden = true; els.answers.replaceChildren(); }
+}
+// A 知乎 question page is scored by its badges, answer by answer; the panel lists each answer's result as its page
+// reports it (src/zhihu_feed.js answerEntries), each with its own entries: 「有人申诉」 when the post is on the list,
+// and 「认为误报？去申诉」 with the one-click appeal its badge has (the same conditions: the list's switch, a known
+// build, an excerpt). Here they are always shown, not on hover. `answersTab` is the tab whose answers are listed.
+const ANSWER_LEVEL = { ai: "判为 AI", some: "部分有 AI 信号", clear: "未见明显 AI 信号" };
+// The page reports its answers after every change it sees, mostly with nothing new: a row is redrawn only when what it
+// shows changed, and in place, so that the keyboard (or a screen reader) on one of its entries stays where it was.
+function renderAnswers() {
+  const box = els.answers;
+  if (!box || answersTab == null) return;
+  const list = Array.isArray(feedStats.get(answersTab)?.answers) ? feedStats.get(answersTab).answers : [];
+  const had = new Map([...box.children].map((li) => [li.dataset.key, li]));
+  const focused = box.contains(document.activeElement) ? document.activeElement : null;
+  let refocus = null;
+  const rows = list.filter((a) => a && typeof a.key === "string" && Number.isSafeInteger(a.pct)).map((a, i) => {
+    const sig = JSON.stringify([a.name ? a.name : i, a.pct, a.level ?? "", a.scope ?? "", a.appeal ?? null, a.offer ?? null]);
+    const old = had.get(a.key);
+    had.delete(a.key);
+    if (old && old.dataset.sig === sig) return old;
+    const li = answerRow(a, i);
+    li.dataset.sig = sig;
+    // The keyboard was on this row's entry: it goes to the same entry of the row drawn in its place.
+    if (old && focused && old.contains(focused)) refocus = li.querySelector(focused.tagName.toLowerCase() + ".appeal") ?? li.querySelector(".appeal");
+    old?.remove();
+    return li;
+  });
+  for (const li of had.values()) li.remove();
+  rows.forEach((li, i) => { if (box.children[i] !== li) box.insertBefore(li, box.children[i] ?? null); });
+  // A row that moved keeps the keyboard on its entry too.
+  if (refocus) refocus.focus();
+  else if (focused?.isConnected && document.activeElement !== focused) focused.focus();
+  box.hidden = !box.childElementCount;
+}
+function answerRow(a, i) {
+  const li = document.createElement("li");
+  li.dataset.key = a.key;
+  const who = document.createElement("span"); who.className = "who"; who.textContent = a.name ? `${a.name} 的回答` : `第 ${i + 1} 条回答`;
+  const pct = document.createElement("span"); pct.className = "pct"; pct.dataset.level = a.level ?? ""; pct.textContent = `${a.scope === "excerpt" ? "摘要 " : ""}${a.pct}% AI`;
+  pct.title = ANSWER_LEVEL[a.level] ?? "";
+  li.append(who, pct);
+  const acts = document.createElement("span"); acts.className = "acts";
+  if (typeof a.appeal === "string") {
+    const seen = document.createElement("a"); seen.className = "appeal"; seen.href = "#"; seen.textContent = els.appealSeen.textContent; seen.title = els.appealSeen.title;
+    seen.addEventListener("click", (e) => { e.preventDefault(); openInTab({ type: "open-appeal", link: a.appeal }); });
+    acts.append(seen);
   }
+  if (typeof a.offer === "string") {
+    const go = document.createElement("button"); go.type = "button"; go.className = "appeal"; go.textContent = els.appealGo.textContent; go.title = els.appealGo.title;
+    go.addEventListener("click", () => openInTab({ type: "open-submit", url: a.offer }));
+    acts.append(go);
+  }
+  if (acts.childElementCount) li.append(acts);
+  return li;
 }
-
-// A prefilled public GitHub issue asking for this page to be reviewed. Opened only when the reader clicks.
-function appealUrl(url, title) {
-  const q = new URLSearchParams({ template: "allowlist.yml", title: `核验申请:${(title || url).slice(0, 80)}`, target: url, page_title: title || "" });
-  return `https://github.com/${REPO}/issues/new?${q}`;
+async function renderAppeal(complete, cut) {
+  hideAppeal();
+  const mine = appealRun, j = job;
+  if (!complete || !j?.url || !j.summary || !els.appealGo) return;
+  const offer = appealOffer({ url: j.url, body: j.body, s: j.summary.pct, sc: cut || j.head ? "head" : "full", m: MODEL.name, x: __VERSION__ });
+  if (!offer) return;
+  const review = await appeals.lookup(offer.post);
+  if (mine !== appealRun || job !== j) return;
+  if (review) { els.appealSeen.hidden = false; els.appealSeen.onclick = (e) => { e.preventDefault(); openInTab({ type: "open-appeal", link: review }); }; }
+  if (!appeals.submit) return;
+  if (offer.button) { els.appealGo.hidden = false; els.appealGo.onclick = () => openInTab({ type: "open-submit", url: offer.button }); }
+  else if (offer.form) { els.appealForm.hidden = false; els.appealForm.querySelector("a").onclick = (e) => { e.preventDefault(); openInTab({ type: "open-submit", url: offer.form }); }; }
 }
-
-function showAllow(hit, { tabId, anyway = false }) {
-  if (!els.allowBox) return;
-  els.allowBox.hidden = false;
-  els.allowBox.dataset.mode = hit.mode;
-  els.allowText.textContent = describeMatch(hit);
-  els.allowLink.href = allowLink(hit.entry.id);
-  els.anyway.hidden = !anyway;
-  els.anyway.onclick = () => analysePage(tabId, { force: true });
-}
+// The list arrived or changed while a result is shown: look again.
+appeals.onChange(() => { if (job?.summary && document.body.dataset.state === "done") renderSummary(true); });
+appeals.load();
 
 function setBadge(tabId, text, color) {
   if (tabId == null || !ext.action) return;
@@ -422,7 +497,7 @@ function onJobMessage(m) {
     if (m.fatal) {
       const next = stepDown();
       resetWorker();
-      finish(`检测中断:${m.message}。推理引擎已重置,再点一次「检测」会重新加载模型${next}。`, true);
+      finish(`检测中断：${m.message}，再点一次检测即可${next}。`, true);
     } else finish(`检测中断:${m.message}`, true);
   }
 }
@@ -436,11 +511,11 @@ function finish(text, isError = false) {
 const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本",
   paper: "论文正文", pdf: "PDF 正文", "pdf-embed": "网页里嵌入的 PDF", "pdf-file": "本地 PDF 文件", subtitles: "B站视频字幕" };
 const DOUBAN_STATUS = {
-  feed: "这个页面的检测标记显示在豆瓣的每条短评和长评旁。你也可以选中文字后单独检测。",
-  select: "请打开一篇豆瓣长评或小组主帖，也可以选中文字后再检测。",
-  "group-access": "当前无法确认主帖公开。你可以选中要检测的文字，或在退出豆瓣登录后打开这个主帖。",
+  feed: "结果标在每条短评和长评旁。",
+  select: "请打开一篇长评或小组主帖，或先选中文字。",
+  "group-access": "无法确认这个主帖公开，请选中文字再检测。",
   expand: "请先在豆瓣展开全文，再点「检测当前页面」。",
-  missing: "没有找到单篇正文。你可以选中文字后再检测。",
+  missing: "没有找到正文，可以选中文字再检测。",
 };
 
 // A discussion page comes as sections, one per post. Each is chunked on its own so that no chunk mixes two
@@ -457,8 +532,8 @@ function chunkSections(sections, target) {
   return { chunks, groups, skipped };
 }
 
-async function analyse({ paragraphs, sections = null, title, source, sourceLabel = SOURCE_LABEL[source] ?? source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [], video = null }, run) {
-  if (hit) showAllow(hit, { tabId }); // a reviewed author or site, but this page is newer or undated: say so, then score it
+// `head`: only the beginning of the post is scored (long subtitles), as a one-click appeal then says.
+async function analyse({ paragraphs, sections = null, title, source, sourceLabel = SOURCE_LABEL[source] ?? source, tabId, key, auto, url = null, head = false, locatable = tabId != null, notes = [], video = null }, run) {
   const chars = countTextChars(paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
     setBadge(tabId, "");
@@ -489,15 +564,16 @@ async function analyse({ paragraphs, sections = null, title, source, sourceLabel
     const words = joined.toLowerCase().match(/\p{Script=Latin}+/gu) ?? [];
     otherLatin = words.length >= 30 && words.filter((w) => EN_STOP.has(w)).length / words.length < 0.15;
   }
-  if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
+  if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载，完成后再检测。" : "请先下载检测模型(见上方)。", !auto); return; }
   job = { auto: !!auto, id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
+    body: grouped ? null : paragraphs.join("\n"), head,
     sourceLabel, locatable, tabId, key: source === "selection" ? null : key, lowHan: !SCORES_EN && (BILINGUAL ? hanShare(joined) : han / letters) < 0.5, otherLatin, notes,
     groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0, video };
   document.body.dataset.state = "running";
   els.summary.hidden = true; els.sumHl.hidden = true;
   renderPending(chunks);
   try {
-    if (!engine) setStatus(`首次使用需要加载约 ${MODEL.sizeMb} MB 的模型,请稍候…`);
+    if (!engine) setStatus(`正在加载模型（约 ${MODEL.sizeMb} MB）…`);
     await startWorker();
   } catch (e) {
     if (run === runSeq) finish(`模型加载失败:${e.message}`, true);
@@ -517,21 +593,21 @@ function beginRun() {
   scoring = false;
   setBusy(true); els.list.replaceChildren(); els.summary.hidden = true; job = null;
   renderHlNote();
-  if (els.allowBox) els.allowBox.hidden = true;
+  hideAppeal();
   document.body.dataset.state = "running";
   return ++runSeq;
 }
 
 function pageErrorText(msg) {
   if (/gallery cannot be scripted|chrome:\/\/|chrome-extension:\/\/|moz-extension:\/\/|edge:\/\/|devtools:\/\/|view-source:|about:/i.test(msg)) {
-    return "浏览器内置页面、扩展页面和应用商店页面无法检测。可以把文字复制后粘贴到「粘贴文本检测」里。";
+    return "浏览器内置页、扩展页和应用商店页无法检测，可以把文字复制到上方输入框。";
   }
-  if (/file:\/\//i.test(msg)) return "无法读取本地文件页面。请在扩展详情页打开「允许访问文件网址」后重试;本地 PDF 也可以点「打开 PDF」选择文件。";
-  if (/Cannot access|permission|Missing host/i.test(msg)) return "没有读取这个页面的权限。请在该页面上点一下工具栏里的扩展图标,再点「检测当前页面」。";
+  if (/file:\/\//i.test(msg)) return "无法读取本地文件：请在扩展详情页打开「允许访问文件网址」，或点「打开 PDF」选择文件。";
+  if (/Cannot access|permission|Missing host/i.test(msg)) return "没有这个页面的权限：请先点一下工具栏里的人乎图标再检测。";
   return `读取页面失败:${msg}`;
 }
 
-async function analysePage(tabId, { auto = false, force = false } = {}) {
+async function analysePage(tabId, { auto = false } = {}) {
   const run = beginRun();
   setStatus("读取页面正文…");
   try {
@@ -550,10 +626,10 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       await ext.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
     } catch (e) {
       // Firefox shows PDFs in a viewer no extension can script: read the file from here instead.
-      if (looksLikePdf(tab.url)) { await analysePdf({ tabId, url: tab.url, title: tab.title, key, auto, force, inPage: false }, run); return; }
+      if (looksLikePdf(tab.url)) { await analysePdf({ tabId, url: tab.url, title: tab.title, key, auto, inPage: false }, run); return; }
       // Another extension's PDF viewer page, which names the file in its address.
       const wrapped = viewerPdfUrl(tab.url);
-      if (wrapped) { await analysePdf({ tabId, url: directPdfUrl(wrapped), title: tab.title, key, auto, force, inPage: false }, run); return; }
+      if (wrapped) { await analysePdf({ tabId, url: directPdfUrl(wrapped), title: tab.title, key, auto, inPage: false }, run); return; }
       throw e;
     }
     await inPage(tabId, "resetHighlights", [highlightsOn()]);
@@ -564,28 +640,20 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       finish(result.doubanStatus === "feed" ? doubanFeedNotice() : DOUBAN_STATUS[result.doubanStatus]);
       return;
     }
-    if (result?.pdf) { await analysePdf({ tabId, url: result.url ?? tab.url, title: result.title || tab.title, key, auto, force, inPage: true }, run); return; }
+    if (result?.pdf) { await analysePdf({ tabId, url: result.url ?? tab.url, title: result.title || tab.title, key, auto, inPage: true }, run); return; }
     if (result?.list !== undefined) {
       const s = feedStats.get(tabId);
       const scope = result.listKind === "question"
-        ? `这是知乎问题页，已加载 ${result.list} 条回答。检测标签在各回答的作者信息下方靠右显示。`
-        : `这是知乎列表页,有 ${result.list} 篇:每篇的结果显示在标题右侧的标记上,不在这里汇总。`;
-      finish(scope + (feedOn ? (s ? "" : "如果页面没有显示检测标记，请刷新知乎页面。") : "「知乎卡片自动检测」当前已关闭。")
-        + "开启「在网页中高亮」后，点检测标记即可高亮这一条。也可以选中正文再点检测。");
+        ? `已加载 ${result.list} 条回答，结果标在各回答的作者信息旁`
+        : `本页 ${result.list} 篇的结果标在各自标题右侧`;
+      finish(scope + (feedOn ? (s ? "" : "，没看到请刷新页面") : "（「平台自动标记」中的知乎已关闭）") + "。");
+      if (result.listKind === "question") { answersTab = tabId; renderAnswers(); }
       return;
     }
     // A video page is read from its subtitles, not its text; a selection on it is still scored as selected.
-    if (result?.source !== "selection" && bilibiliVideo(tab.url)) { await analyseVideo({ tabId, tab, key, auto, force }, run); return; }
+    if (result?.source !== "selection" && bilibiliVideo(tab.url)) { await analyseVideo({ tabId, tab, key, auto }, run); return; }
     // A selection is scored as asked: on a page with several answers the URL may name a different one.
     const douban = result?.source === "douban";
-    const url = douban ? result.url : result?.url ?? tab.url;
-    const hit = force || result?.source === "selection" || (douban && !url) ? null : allow.match({ url, author: result?.author, published: result?.published });
-    if (hit?.mode === "verified") {
-      showAllow(hit, { tabId, anyway: true });
-      setBadge(tabId, "✓", "#2f6f3e");
-      finish("这篇内容在核验名单里,没有运行检测。");
-      return;
-    }
     // Too little text of its own, but the page shows a PDF in a frame (a paper's preview page): read the PDF.
     if (!douban && result?.source !== "selection" && countTextChars((result?.paragraphs ?? []).join("\n")) < MIN_TEXT_CHARS) {
       // The tab itself may be a PDF that another viewer (Adobe Acrobat's extension) has taken over: the document
@@ -593,21 +661,21 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       let own = false;
       try { own = await inPage(tabId, "pdfProbe"); } catch { /* not reachable: carry on as a page */ }
       if (run !== runSeq) return;
-      if (own) { await analysePdf({ tabId, url: result?.url ?? tab.url, title: tab.title, key, auto, force, inPage: true }, run); return; }
+      if (own) { await analysePdf({ tabId, url: result?.url ?? tab.url, title: tab.title, key, auto, inPage: true }, run); return; }
       const framed = await findPdfFrame(tabId, result?.embeddedPdf);
       if (run !== runSeq) return;
       if (framed) {
-        await analysePdf({ tabId, url: framed.url, title: result?.title || tab.title, key, auto, force, inPage: framed.frameId != null, frameId: framed.frameId, embedded: true }, run);
+        await analysePdf({ tabId, url: framed.url, title: result?.title || tab.title, key, auto, inPage: framed.frameId != null, frameId: framed.frameId, embedded: true }, run);
         return;
       }
     }
     // A PDF address that could not be read as one (another viewer shows it, and the site refused a second request).
     if (!result?.paragraphs?.length && looksLikePdf(result?.url ?? tab.url)) throw pdfRefused();
     if (!douban && !result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文");
-    const notes = douban ? ["检测范围仅限本篇已显示的正文，已略去可识别的引文和回复。"] : result.references ? ["参考文献没有检测。"] : [];
-    if (result.embeddedPdf && result.source !== "selection") notes.push("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。");
-    if (isArxivAbstract(result.url ?? tab.url)) notes.push("这是 arXiv 的摘要页,只检测了摘要。打开 PDF 或 HTML 全文可以检测整篇论文。");
-    await analyse({ ...result, tabId, key, auto, allow: hit, notes }, run);
+    const notes = douban ? ["只检测本篇已显示的正文，不含引文和回复。"] : result.references ? ["参考文献没有检测。"] : [];
+    if (result.embeddedPdf && result.source !== "selection") notes.push("只检测了网页文字；要检测嵌入的 PDF，请在新标签页打开它。");
+    if (isArxivAbstract(result.url ?? tab.url)) notes.push("只检测了 arXiv 摘要，打开全文可检测整篇。");
+    await analyse({ ...result, tabId, key, auto, notes }, run);
   } catch (e) {
     if (run === runSeq) finish(e?.shown || e?.code === "password" || e?.code === "invalid" ? e.message : pageErrorText(String(e?.message ?? e)), !auto);
   }
@@ -624,7 +692,7 @@ async function inVideoPage(tabId, func, args = []) {
   return result;
 }
 
-async function analyseVideo({ tabId, tab, key, auto, force }, run) {
+async function analyseVideo({ tabId, tab, key, auto }, run) {
   setStatus("读取视频字幕…");
   await ext.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["bilibili_main.js"] });
   const r = await inVideoPage(tabId, () => globalThis.__zhBili?.read());
@@ -633,29 +701,27 @@ async function analyseVideo({ tabId, tab, key, auto, force }, run) {
   const problem = subtitleProblem(r);
   if (problem) { setBadge(tabId, ""); finish(problem, !["none", "translated"].includes(r.status) && !auto); return; }
   const url = `https://www.bilibili.com/video/${r.bvid}/` + (r.part ? `?p=${r.part.p}` : "");
-  const hit = force ? null : allow.match({ url });
-  if (hit?.mode === "verified") { showAllow(hit, { tabId, anyway: true }); setBadge(tabId, "✓", "#2f6f3e"); finish("这个视频在核验名单里,没有运行检测。"); return; }
   let paragraphs = paragraphsFromCues(r.cues);
   const total = paragraphs.reduce((a, p) => a + p.text.length, 0);
-  const notes = [];
-  if (total > VIDEO_MAX_CHARS) {
+  const notes = [], head = total > VIDEO_MAX_CHARS;
+  if (head) {
     let n = 0, i = 0;
     while (i < paragraphs.length && n + paragraphs[i].text.length <= VIDEO_MAX_CHARS) n += paragraphs[i++].text.length;
     paragraphs = paragraphs.slice(0, Math.max(1, i));
     const last = r.cues.findLast((c) => c.start <= (paragraphs.at(-1).marks.at(-1)[1])) ?? r.cues.at(-1);
-    notes.push(`字幕很长,只检测了前 ${clock(last.end || last.start)}(约 ${Math.round(n / 1000)} 千字)。`);
+    notes.push(`只检测了前 ${clock(last.end || last.start)} 的字幕。`);
   }
   notes.push(r.ai
-    ? "检测的是 B站根据语音自动生成的字幕(AI 字幕),识别错字会影响结果。"
+    ? "检测的是 B 站 AI 字幕，识别错字会影响结果。"
     : "检测的是 UP 主上传的字幕。");
-  if (!r.ai && r.spoken === "other") notes.push("B站识别出视频里说的不是中文:这条中文字幕是翻译,结果反映的是译文,不是说话的人自己的文字。");
-  else if (!r.ai && r.spoken !== "zh") notes.push("如果视频里说的不是中文,这条字幕可能是翻译,结果反映的是译文。");
+  if (!r.ai && r.spoken === "other") notes.push("这条字幕是翻译，结果反映的是译文。");
+  else if (!r.ai && r.spoken !== "zh") notes.push("如果视频说的不是中文，结果反映的是译文。");
   // Speech recognition writes no punctuation: a "sentence" is then a whole paragraph, and results are counted as such.
   const text = paragraphs.map((p) => p.text).join(""), punctuated = (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100;
   if (!punctuated) notes.push("字幕没有标点,结果按段给出。");
-  notes.push("只检测字幕文字:照着 AI 写的稿子念的视频更可能有 AI 信号,即兴说话一般不会。");
+  notes.push("照 AI 稿子念的视频更可能有 AI 信号，即兴说话一般不会。");
   const title = r.title + (r.part ? ` · P${r.part.p} ${r.part.title}` : "");
-  await analyse({ paragraphs: paragraphs.map((p) => p.text), title, source: "subtitles", tabId, key, auto, url, allow: hit, locatable: true, notes, video: { paragraphs, unit: punctuated ? "句" : "段", want: { bvid: r.bvid, aid: r.aid, p: r.part?.p ?? 1 } } }, run);
+  await analyse({ paragraphs: paragraphs.map((p) => p.text), title, source: "subtitles", tabId, key, auto, url, head, locatable: true, notes, video: { paragraphs, unit: punctuated ? "句" : "段", want: { bvid: r.bvid, aid: r.aid, p: r.part?.p ?? 1 } } }, run);
 }
 
 // Take the video to the start of a scored passage: a flagged sentence, or the chunk when none is given.
@@ -700,7 +766,7 @@ async function pdfBytes(tabId, url, viaPage, frameId = null) {
       x.onerror = () => reject(new Error(`无法读取 ${url}`)); x.send();
     });
   }
-  const cannot = (why) => Object.assign(new Error(`无法下载这个 PDF(${why})。可以先把它保存到电脑,再点「打开 PDF」选择文件。`), { shown: true });
+  const cannot = (why) => Object.assign(new Error(`无法下载这个 PDF（${why}），请保存到电脑后点「打开 PDF」。`), { shown: true });
   // With cookies first, for a PDF behind a login. Without the site's host permission the browser refuses a
   // request with cookies to a file served to any origin (Access-Control-Allow-Origin: *, as arXiv does), so
   // one that fails is sent again without them.
@@ -716,14 +782,14 @@ async function pdfBytes(tabId, url, viaPage, frameId = null) {
 }
 
 const isPdfData = (bytes) => { const head = String.fromCharCode(...bytes.subarray(0, 1024)); return head.includes("%PDF-"); };
-const pdfRefused = () => Object.assign(new Error("这个网站没有把 PDF 再交给扩展(返回的是验证或登录页面)。请用 PDF 查看器的下载按钮把文件保存到电脑,再点「打开 PDF」选择它。"), { shown: true });
+const pdfRefused = () => Object.assign(new Error("网站没有交出这个 PDF，请先下载到电脑再点「打开 PDF」。"), { shown: true });
 
 // pdf.js is loaded on first use only (about 2 MB with its worker).
 let pdfModule = null;
 const loadPdfReader = () => (pdfModule ??= import(new URL("./pdfread.js", import.meta.url).href).catch((e) => { pdfModule = null; throw e; }));
 
 // Reads the PDF's text, then scores it like a page. Highlighting is not possible inside a PDF viewer.
-async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, force = false, notes: lead = [] }, run) {
+async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, notes: lead = [] }, run) {
   setStatus("读取 PDF…");
   const [bytes, { readPdf }] = await Promise.all([getBytes(), loadPdfReader()]);
   if (run !== runSeq) return;
@@ -732,29 +798,23 @@ async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = 
   const doc = await readPdf(bytes, { maxPages: PDF_MAX_PAGES, isCancelled: () => run !== runSeq, onPage: (i, n) => { if (run === runSeq) setStatus(`读取 PDF 第 ${i}/${n} 页…`); } });
   if (run !== runSeq) return;
   if (!doc.paragraphs.length) throw Object.assign(new Error("这个 PDF 里没有可以读取的文字,可能是扫描件或图片。"), { shown: true });
-  const hit = force || !url ? null : allow.match({ url });
-  if (hit?.mode === "verified") {
-    showAllow(hit, { tabId, anyway: true }); setBadge(tabId, "✓", "#2f6f3e");
-    finish("这篇内容在核验名单里,没有运行检测。");
-    return;
-  }
   const notes = [...lead];
   if (doc.pagesRead < doc.pages) notes.push(`PDF 共 ${doc.pages} 页,只读取了前 ${doc.pagesRead} 页。`);
   if (doc.references) notes.push("参考文献没有检测。");
-  notes.push("PDF 的正文是按版面还原的,页眉页脚、公式、表格和图里的文字已略过,个别段落可能断开或拼接。");
-  await analyse({ paragraphs: doc.paragraphs, title: doc.title || title, source, tabId, key, auto, url, allow: hit, locatable: false, notes }, run);
+  notes.push("已略过页眉页脚、公式和图表里的文字。");
+  await analyse({ paragraphs: doc.paragraphs, title: doc.title || title, source, tabId, key, auto, url, locatable: false, notes }, run);
 }
 
 // embedded: the PDF is shown inside a web page, in the frame frameId, or in a frame the extension cannot
 // script (from another site) when frameId is null.
-async function analysePdf({ tabId, url, title, key, auto, force, inPage: viaPage, frameId = null, embedded = false }, run) {
+async function analysePdf({ tabId, url, title, key, auto, inPage: viaPage, frameId = null, embedded = false }, run) {
   const getBytes = () => pdfBytes(tabId, url, viaPage, frameId).catch((e) => {
     if (embedded && frameId == null && !e.tooLarge) {
-      throw Object.assign(new Error("这个网页嵌入的 PDF 来自其他网站,扩展没有读取它的权限。可以在新标签页单独打开这个 PDF,再点「检测当前页面」。"), { shown: true });
+      throw Object.assign(new Error("这个 PDF 来自其他网站，请在新标签页打开它再检测。"), { shown: true });
     }
     throw e;
   });
-  await readAndAnalysePdf(getBytes, { title, source: embedded ? "pdf-embed" : "pdf", tabId, key, url, auto, force, notes: embedded ? ["检测的是网页里嵌入的 PDF。"] : [] }, run);
+  await readAndAnalysePdf(getBytes, { title, source: embedded ? "pdf-embed" : "pdf", tabId, key, url, auto, notes: embedded ? ["检测的是网页里嵌入的 PDF。"] : [] }, run);
 }
 
 // The frame inside a page that shows a PDF: the one at `hint` (the page's largest PDF element) when several
@@ -796,7 +856,7 @@ document.addEventListener("drop", (e) => {
   if (!files.length) return; // dropped text goes into the text box as usual
   e.preventDefault(); // a dropped file would otherwise replace the panel
   const file = files.find(isPdfFile);
-  if (!file) setStatus("只能拖入 PDF 文件。其他文字可以复制后粘贴到上面的输入框。", true);
+  if (!file) setStatus("只能拖入 PDF 文件。", true);
   else if (!els.page.disabled) analyseFile(file);
 });
 
@@ -814,12 +874,14 @@ async function autoAnalyse(tabId, reloaded) {
     beginRun(); finish("这个页面无法检测(浏览器内置页面或本地页面)。");
     return;
   }
-  if (isDoubanPage(tab.url)) {
+  // A single 豆瓣 review is read like any other page, so that the panel shows its result and its appeal entry; other
+  // 豆瓣 pages are marked in the page itself.
+  if (isDoubanPage(tab.url) && !doubanReviewUrl(tab.url)) {
     if (!els.page.disabled) {
       const detail = Boolean(publicUrl(tab.url));
       beginRun();
       if (!detail && route(tab.url) && route(tab.url) !== "work") {
-        finish(doubanFeedEl.checked ? "支持的内容会在页面内逐条标记。也可以选中文字单独检测。" : doubanFeedNotice());
+        finish(doubanFeedEl.checked ? "结果会在页面内逐条标记。" : doubanFeedNotice());
       } else finish(detail || isDoubanWork(tab.url) ? doubanFeedNotice(detail) : "点「检测当前页面」开始检测豆瓣正文，也可以先选中文字。");
     }
     return;
@@ -862,6 +924,65 @@ function locateFromEvent(e) {
   return true;
 }
 
+// 知乎专栏 (zhuanlan.zhihu.com) is not a required site: adding it would make Chrome disable the extension on update
+// until each reader accepted it. Its access belongs to the 知乎 switch instead. Switching 知乎 on asks for both 知乎
+// sites in that click; a reader who never touches the switch (it is on by default) is asked once, by the click on
+// 「检测当前页面」 on a column article. A declined request leaves www.zhihu.com working and the switch on, and
+// switching 知乎 off takes nothing away: the column badges then follow the switch, like those on www.zhihu.com.
+const zhihuOrigins = { origins: ["https://www.zhihu.com/*", ...COLUMN_ORIGINS] };
+const optionalSites = !__FIREFOX__ && !!ext.scripting?.registerContentScripts;
+let columnReady = false, onColumnPage = false;
+// Badges on column articles wherever the access is there, however it was given (also from Chrome's own menu), and
+// none where it was taken away. One check at a time: two at once would register the script twice.
+let columnSync = Promise.resolve();
+const syncColumn = () => (columnSync = columnSync.then(checkColumn, checkColumn));
+async function checkColumn() {
+  try {
+    const { granted, registered, added } = await restoreColumn(ext);
+    if (added) {
+      // Open articles get their badges too, without reloading the reader's page.
+      for (const tab of await ext.tabs.query({ url: COLUMN_PAGES })) {
+        const target = { tabId: tab.id };
+        await ext.scripting.insertCSS({ target, files: ["zhihu_feed.css"] }).catch(() => {});
+        await ext.scripting.executeScript({ target, files: ["zhihu_feed.js"] }).catch(() => {});
+      }
+    }
+    if (registered && !granted) {
+      await ext.scripting.unregisterContentScripts({ ids: [COLUMN_ID] });
+      for (const tab of await ext.tabs.query({ url: COLUMN_PAGES })) {
+        ext.tabs.sendMessage(tab.id, { type: "column-stop" }).catch(() => {});
+      }
+    }
+    columnReady = granted;
+  } catch { columnReady = false; }
+  $("feed-note").textContent = columnReady ? "回答 · 文章 · 专栏" : "回答 · 文章";
+  renderColumnHint();
+}
+// Asks for both 知乎 sites. It must be called inside the reader's click: the request goes out before anything is
+// awaited. Resolves once the answer is applied; a refusal is remembered, so that 「检测当前页面」 asks only once.
+async function askColumn() {
+  try { localStorage.setItem("column-offer", "0"); } catch { /* storage unavailable */ }
+  renderColumnHint();
+  let granted = false;
+  try { granted = await ext.permissions.request(zhihuOrigins); } catch (e) { console.warn("知乎专栏 access not requested", e); }
+  await syncColumn();
+  return granted;
+}
+// The one sentence under the button, on a column article whose access is still to be asked for. Without that access
+// the panel sees the article's address only after the toolbar icon was clicked on it (the way the panel is opened
+// there); elsewhere 「检测当前页面」 asks nothing and says to click the icon, as before. "column-offer" is "0" once
+// asked, and also where an earlier version's card for 知乎专栏 was dismissed.
+function renderColumnHint() {
+  const hint = $("column-hint"); if (!hint) return;
+  let asked = false; try { asked = localStorage.getItem("column-offer") === "0"; } catch { /* storage unavailable */ }
+  hint.hidden = !optionalSites || !onColumnPage || !els.feed.checked || columnReady || asked || !!els.text.value.trim();
+}
+if (optionalSites) {
+  ext.permissions.onRemoved?.addListener(syncColumn);
+  ext.permissions.onAdded?.addListener(syncColumn);
+  void syncColumn();
+} else $("column-hint")?.remove();
+
 // One button: with text in the box it scores that text, with the box empty it scores the page.
 const textCount = $("text-count"), textClear = $("btn-text-clear");
 function showInput() {
@@ -869,11 +990,16 @@ function showInput() {
   els.page.textContent = has ? "检测这段文字" : "检测当前页面";
   textCount.textContent = has ? `${countTextChars(els.text.value)} 字` : "";
   textClear.hidden = !has;
+  renderColumnHint();
 }
 els.text.addEventListener("input", showInput);
 textClear.addEventListener("click", () => { els.text.value = ""; showInput(); els.text.focus(); });
 els.page.addEventListener("click", () => {
   showInput();
+  // On a column article whose access was never asked for, the sentence under the button says this click asks.
+  // Only where the panel can ask at all (Chrome; the hint is removed elsewhere) and the sentence is there to be read.
+  const hint = $("column-hint");
+  if (optionalSites && hint && !hint.hidden && !els.text.value.trim()) { askColumn().finally(() => analysePage()); return; }
   if (!els.text.value.trim()) { analysePage(); return; }
   const run = beginRun();
   analyse({ paragraphs: els.text.value.split(/\n+/), title: "粘贴的文本", source: "paste", tabId: null }, run);
@@ -987,16 +1113,16 @@ function modelNowReady() {
   if (mEls.del) mEls.del.hidden = false;
   if (!was && document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。");
 }
-const MODEL_PROMPT = `首次使用需要下载检测模型:约 ${MODEL.downloadMb} MB,校验后保存在浏览器里。会自动在 Hugging Face 和魔搭之间选较快的一个,中断后可以续传。`;
+const MODEL_PROMPT = `首次使用需下载检测模型（约 ${MODEL.downloadMb} MB），中断后可以续传。`;
 // A later version can ship a newer model: only the files that changed are downloaded again.
-const updatePrompt = (bytes) => `这个版本更新了检测模型,需要再下载约 ${Math.max(1, Math.round(bytes / 1e6))} MB(只下载有变化的文件)。下载完成前不能检测。`;
+const updatePrompt = (bytes) => `检测模型有更新，需再下载约 ${Math.max(1, Math.round(bytes / 1e6))} MB 才能检测。`;
 async function downloadModel() {
   modelBusy = true; mEls.go.textContent = "继续下载";
   mEls.note.hidden = true; showModel("准备下载…");
   resetWorker();
   try { await startWorker(); } catch (e) {
     modelBusy = false;
-    showModel(e.code === "cancelled" ? "已暂停。已下载的部分会保留,点「继续下载」接着下。" : `下载没有完成:${e.message}。已下载的部分会保留,可以换一个下载源再试。`);
+    showModel(e.code === "cancelled" ? "已暂停，点「继续下载」接着下。" : `下载没有完成：${e.message}，可以换个下载源再试。`);
   }
 }
 if (REMOTE) {
@@ -1015,53 +1141,6 @@ if (REMOTE) {
   }).catch(() => showModel(MODEL_PROMPT));
 }
 
-// ---- reviewed allowlist ----
-let allow = getAllow();
-loadAllowlist().then((m) => { allow = m; });
-
-// The optional column origin belongs to the Zhihu switch. A declined
-// permission never disables the already-authorized www.zhihu.com feed.
-const column = $("column-access");
-const columnId = "zhihu-column", columnIds = [columnId];
-const columnOrigins = ["https://zhuanlan.zhihu.com/*"], columnPages = ["https://zhuanlan.zhihu.com/p/*"];
-const optionalSites = !__FIREFOX__ && !!ext.scripting?.registerContentScripts;
-let columnReady = false;
-async function syncColumn() {
-  if (!optionalSites) return;
-  column.disabled = true;
-  try {
-    const registered = (await ext.scripting.getRegisteredContentScripts({ ids: columnIds })).length > 0;
-    columnReady = registered && await ext.permissions.contains({ origins: columnOrigins });
-    if (registered && !columnReady) {
-      await ext.scripting.unregisterContentScripts({ ids: columnIds });
-      for (const tab of await ext.tabs.query({ url: columnPages })) {
-        ext.tabs.sendMessage(tab.id, { type: "column-stop" }).catch(() => {});
-      }
-    }
-    $("feed-note").textContent = columnReady ? "回答 · 文章 · 专栏" : "回答 · 文章";
-  } catch { columnReady = false; }
-  finally { column.disabled = false; column.hidden = columnReady || !els.feed.checked; }
-}
-if (optionalSites) {
-  column.addEventListener("click", async () => {
-    column.disabled = true;
-    try {
-      if (await ext.permissions.request({ origins: columnOrigins })) {
-        await ext.scripting.registerContentScripts([{ id: columnId, matches: columnPages, js: ["zhihu_feed.js"], css: ["zhihu_feed.css"], runAt: "document_idle" }]);
-        // Apply to open articles too, without reloading a reader's page.
-        for (const tab of await ext.tabs.query({ url: columnPages })) {
-          const target = { tabId: tab.id };
-          await ext.scripting.insertCSS({ target, files: ["zhihu_feed.css"] }).catch(() => {});
-          await ext.scripting.executeScript({ target, files: ["zhihu_feed.js"] }).catch(() => {});
-        }
-      }
-    } catch (e) { column.textContent = "授权未完成，点此重试"; column.title = String(e.message); }
-    finally { await syncColumn(); offerPlatform(); }
-  });
-  ext.permissions.onRemoved?.addListener(syncColumn);
-  void syncColumn().then(offerPlatform);
-}
-
 // ---- zhihu list badges ----
 let feedOn = true; try { feedOn = localStorage.getItem("feed") !== "0"; } catch { /* storage unavailable */ }
 if (els.feed) els.feed.checked = feedOn;
@@ -1069,14 +1148,14 @@ if (els.feed) els.feed.checked = feedOn;
 const feedStats = new Map();
 function renderFeedStats() {
   const el = document.getElementById("feed-stats"); if (!el) return;
-  const tot = { cards: 0, read: 0, full: 0, excerpt: 0, done: 0, verified: 0, skip: 0, wait: 0, error: 0 }, via = {};
+  const tot = { cards: 0, read: 0, full: 0, excerpt: 0, done: 0, skip: 0, wait: 0, error: 0 }, via = {};
   for (const s of feedStats.values()) { for (const k of Object.keys(tot)) tot[k] += s[k] ?? 0; for (const [k, v] of Object.entries(s.via ?? {})) via[k] = (via[k] ?? 0) + v; }
   el.hidden = !feedStats.size;
   const src = [["html", "组件"], ["item", "组件"], ["answer", "组件"], ["article", "组件"], ["data", "组件"], ["store", "数据仓库"], ["dom", "页面文字"]]
     .reduce((m, [k, name]) => { if (via[k]) m.set(name, (m.get(name) ?? 0) + via[k]); return m; }, new Map());
-  el.title = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done}${tot.verified ? `,已核验 ${tot.verified}` : ""},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
+  el.title = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
     + (src.size ? ` · 文字来源:${[...src].map(([k, v]) => `${k} ${v}`).join("、")}` : "");
-  el.textContent = `本页已检测 ${tot.done + tot.verified} 条` + (tot.wait ? `,排队 ${tot.wait} 条` : "") + (tot.error ? `,出错 ${tot.error} 条` : "");
+  el.textContent = `本页已检测 ${tot.done} 条` + (tot.wait ? `,排队 ${tot.wait} 条` : "") + (tot.error ? `,出错 ${tot.error} 条` : "");
 }
 // The badges are scored in the background page; this panel only holds the switches and shows the counts.
 let feedBg = true; try { feedBg = localStorage.getItem("feed-bg") !== "0"; } catch { /* storage unavailable */ }
@@ -1084,19 +1163,20 @@ const doubanFeedEl = $("opt-douban");
 try { doubanFeedEl.checked = localStorage.getItem("douban-feed") !== "0"; } catch { /* storage unavailable */ }
 function doubanFeedNotice(detail = false) {
   if (!doubanFeedEl.checked) return "「平台自动标记」中的豆瓣已关闭。";
-  return detail ? "可检测的正文会在标题旁显示结果。点「检测当前页面」查看逐句结果。" : DOUBAN_STATUS.feed;
+  return detail ? "结果标在标题旁，点「检测当前页面」看逐句结果。" : DOUBAN_STATUS.feed;
 }
 // The background switch serves every kind of badge: it is live while any of them is on.
 const syncBg = () => {
   const enabled = platforms.filter(({ id }) => $("opt-" + id)?.checked);
   $("active-sites").textContent = enabled.map(({ name }) => name === "哔哩哔哩" ? "B 站" : name.replace("电影", "")).join(" · ") || "已关闭";
   if (els.feedBg) els.feedBg.disabled = !enabled.length;
-  column.hidden = !optionalSites || !feedOn || columnReady;
 };
 if (els.feedBg) { els.feedBg.checked = feedBg; syncBg(); }
 els.feed?.addEventListener("change", () => {
   feedOn = els.feed.checked;
-  offerPlatform();
+  // Switched on: ask for 知乎专栏 together with www.zhihu.com, inside this click. Declining keeps the switch on.
+  if (feedOn && optionalSites) void askColumn();
+  renderColumnHint();
   syncBg();
   try { localStorage.setItem("feed", feedOn ? "1" : "0"); } catch { /* storage unavailable */ }
   toEngine({ t: "settings" });
@@ -1137,28 +1217,26 @@ async function reconcileBili() {
 // reader who has a Bilibili page in front of them is asked once instead, and one click switches them on.
 const biliOffer = $("bili-offer");
 let offerSeq = 0;
+// The page in front also decides the sentence about 知乎专栏 under 「检测当前页面」.
 async function offerPlatform() {
   if (!biliOffer?.isConnected || !optionalSites) return;
   const seq = ++offerSeq;
   biliOffer.hidden = true;
   try {
     const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
-    if (seq !== offerSeq || !$("news").hidden) return;
-    const article = tab?.url?.startsWith("https://zhuanlan.zhihu.com/p/");
-    if (article) {
-      if (!feedOn || columnReady || column.disabled || localStorage.getItem("column-offer") === "0") return;
-    } else if (biliEl.checked || localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0"
+    if (seq !== offerSeq) return;
+    onColumnPage = !!tab?.url?.startsWith("https://zhuanlan.zhihu.com/p/");
+    renderColumnHint();
+    if (!$("news").hidden || biliEl.checked || localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0"
         || !BILI_SITES.some(site => tab?.url?.startsWith(site.slice(0, -1)))) return;
-    biliOffer.dataset.site = article ? "column" : "bili";
-    $("offer-copy").textContent = article ? "授权访问知乎专栏，在文章标题旁显示检测结果。"
-      : "在视频封面显示字幕检测结果。需要登录 B 站，并授权访问主站、个人空间和搜索页。";
+    $("offer-copy").textContent = "在视频封面显示字幕检测结果，需要登录 B 站并授权。";
     biliOffer.hidden = false;
   } catch { /* the active tab may have closed */ }
 }
 if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) { $("bili-row").remove(); biliExtend.remove(); biliOffer?.remove(); }
 else if (biliEl) {
-  $("btn-bili-on").addEventListener("click", () => { biliOffer.hidden = true; (biliOffer.dataset.site === "column" ? column : biliEl).click(); }); // the switch's own handler asks for the permission, inside this click
-  $("btn-bili-no").addEventListener("click", () => { biliOffer.hidden = true; try { localStorage.setItem(biliOffer.dataset.site + "-offer", "0"); } catch { /* storage unavailable */ } });
+  $("btn-bili-on").addEventListener("click", () => { biliOffer.hidden = true; biliEl.click(); }); // the switch's own handler asks for the permission, inside this click
+  $("btn-bili-no").addEventListener("click", () => { biliOffer.hidden = true; try { localStorage.setItem("bili-offer", "0"); } catch { /* storage unavailable */ } });
   ext.runtime?.onMessage?.addListener((m) => { if (m?.type === "action-clicked") setTimeout(offerPlatform, 300); });
   ext.tabs?.onActivated?.addListener(() => { offerPlatform(); });
   ext.tabs?.onUpdated?.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === "complete")) offerPlatform(); });
@@ -1241,7 +1319,7 @@ els.feedBg?.addEventListener("change", () => {
   try { localStorage.setItem("feed-bg", feedBg ? "1" : "0"); } catch { /* storage unavailable */ }
   toEngine({ t: "settings" });
 });
-const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); };
+const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); if (tabId === answersTab) renderAnswers(); };
 // The model may already be in memory for the badges, or get loaded by another window: show that here too.
 const attachIfLoaded = ({ phase }) => { if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {}); };
 // ---- speed: how long the badges took, from the host's records ----
@@ -1312,4 +1390,4 @@ ext.runtime?.onMessage?.addListener((m, _sender, respond) => {
 
 // Test hook: lets an automated test read results without scraping the DOM.
 // pdfBytesFrom(url) takes the route a PDF tab that cannot be scripted takes (Firefox's viewer) and gives the size read.
-window.__zhAiDetect = { pdfBytesFrom: async (url) => (await pdfBytes(null, url, false)).length, get lastInput() { return lastInput; }, get allowlist() { return allow; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };
+window.__zhAiDetect = { pdfBytesFrom: async (url) => (await pdfBytes(null, url, false)).length, get lastInput() { return lastInput; }, get appeals() { return appeals; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };

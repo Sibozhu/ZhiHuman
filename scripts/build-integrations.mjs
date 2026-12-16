@@ -5,10 +5,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { buildSite } from "./site.mjs";
+import { userscriptMetadata } from "./userscript-meta.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const docs = join(root, "docs");
-const site = new URL(process.env.SITE_URL || "https://sibozhu.github.io/ZhiHuman/").href;
+// The website the userscript and the DSH package load the detector page from; the userscript also updates from it.
+const site = new URL(process.env.SITE_URL || "https://zhihuman.web.app/").href;
 const siteUrl = site.endsWith("/") ? site : site + "/";
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-ports-"));
 
@@ -17,24 +19,8 @@ try {
   const downloads = join(scratch, "downloads");
   const dsh = join(scratch, "dsh");
   const { version } = JSON.parse(readFileSync(join(root, "integrations/dsh/package.json"), "utf8"));
-  const userscriptVersion = "0.2.7"; // Updated independently of the DSH package.
-  const scriptUrl = new URL("downloads/zhihuman-zhihu.user.js", siteUrl).href;
-  const metadata = `// ==UserScript==
-// @name         人乎 · ZhiHuman
-// @namespace    ${siteUrl}
-// @version      ${userscriptVersion}
-// @description  在浏览器本地检测知乎回答的 AI 写作信号
-// @homepageURL  ${siteUrl}
-// @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
-// @match        https://www.zhihu.com/*
-// @noframes
-// @run-at       document-idle
-// @grant        GM_addStyle
-// @downloadURL  ${scriptUrl}
-// @updateURL    ${scriptUrl}
-// @license      MIT
-// ==/UserScript==
-`;
+  const userscriptVersion = "0.2.8"; // Updated independently of the DSH package.
+  const metadata = userscriptMetadata(siteUrl, userscriptVersion);
   mkdirSync(join(detector, "ort"), { recursive: true });
   mkdirSync(downloads, { recursive: true });
   cpSync(join(root, "integrations/dsh"), dsh, { recursive: true });

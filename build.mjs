@@ -2,20 +2,24 @@ import {googleEndpoint} from "./scripts/pulse-endpoint.mjs";
 import { DOUBAN_MATCHES } from "./src/douban_routes.js";
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, cpSync, mkdirSync, rmSync, readdirSync, linkSync, copyFileSync, existsSync, statSync } from "node:fs";
-import { buildIndex, loadEntries, validateAll } from "./scripts/allowlist.mjs";
 import { toFirefoxManifest } from "./scripts/firefox.mjs";
 // BROWSER=firefox (or --firefox) writes dist-firefox/ instead, so the Chrome package is unchanged.
 const BROWSER = process.env.BROWSER === "firefox" || process.argv.includes("--firefox") ? "firefox" : "chrome";
 const collector = BROWSER==="chrome"?googleEndpoint(process.env.PULSE_DEPLOYMENT):"";
 if (collector && process.env.PULSE_TEST==="1") throw Error("Use only one collector");
-// Statistics in a build, all off unless asked for:
-//   PULSE_DEPLOYMENT=<id>  the opt-in daily counts go to this collector (the store build has it)
-//   PULSE_DETAIL=1         also offer the per-post comparison experiment  } test builds only:
-//   PULSE_QUICK=1          first batch after a minute instead of a day    } never packaged for a store
+// Statistics in a build, none unless asked for:
+//   PULSE_DEPLOYMENT=<id>  the daily counts go to this collector unless the reader switches them off, and the
+//                          reader may also choose to share records of detected posts (the store build has it)
+//   PULSE_QUICK=1          first batch after a minute instead of half an hour: test builds only, never packaged for a store
+//   PULSE_SYNC=1           a 立即同步 button in the statistics settings (src/sync_now.js): sends what is waiting now,
+//                          and under a new installation id when this one already sent today. Test builds only: no
+//                          other build has any of its code, and packaging and the store check refuse it
 //   PULSE_TEST=1           the loopback trial against a local gateway
-const DETAIL = process.env.PULSE_DETAIL === "1", QUICK = process.env.PULSE_QUICK === "1";
-if ((DETAIL || QUICK) && !collector) throw Error("PULSE_DETAIL and PULSE_QUICK need PULSE_DEPLOYMENT (Chrome build)");
-const CHANNEL = DETAIL || QUICK || process.env.PULSE_TEST === "1" || process.env.TEST_GRANT_ALL_SITES || process.env.MODEL_FILES ? "test" : "release";
+const QUICK = process.env.PULSE_QUICK === "1";
+if (QUICK && !collector) throw Error("PULSE_QUICK needs PULSE_DEPLOYMENT (Chrome build)");
+const SYNC = process.env.PULSE_SYNC === "1";
+if (SYNC && !collector) throw Error("PULSE_SYNC needs PULSE_DEPLOYMENT (Chrome build)");
+const CHANNEL = QUICK || SYNC || process.env.PULSE_TEST === "1" || process.env.TEST_GRANT_ALL_SITES || process.env.MODEL_FILES ? "test" : "release";
 // OUT_DIR: build somewhere else, for tests that need a variant without touching dist/.
 const OUT = process.env.OUT_DIR || (process.env.PULSE_TEST === "1" ? "release/pulse-chrome" : BROWSER === "firefox" ? "dist-firefox" : "dist");
 // The output directory is emptied first. Only ever a previous build, or nothing at all: OUT_DIR=. or OUT_DIR=src
@@ -34,13 +38,11 @@ const mcfg = JSON.parse(readFileSync(`${src}/inference_config.json`, "utf8"));
 const sizeMb = Math.round(readdirSync(src).reduce((a, f) => a + statSync(`${src}/${f}`).size, 0) / 1e6);
 const man = existsSync(`${src}/model_manifest.json`) ? JSON.parse(readFileSync(`${src}/model_manifest.json`, "utf8")) : null;
 const modelInfo = { remote: !!man, downloadMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, storedMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, modelAi: mcfg.model_ai_threshold, kind: mcfg.kind ?? "seq", name: mcfg.name ?? "laya-seqxgpt-zh-ai-detector", sizeMb, token: mcfg.token_threshold, strong: mcfg.strong_threshold ?? 0.9, ai: mcfg.ai_threshold };
-// The project website on GitHub Pages: it serves the latest allowlist. A fork can point SITE_URL / REPO at its own.
-const SITE = process.env.SITE_URL || "https://sibozhu.github.io/ZhiHuman/", REPO = process.env.REPO || "Sibozhu/ZhiHuman";
-// The reviewed allowlist is compiled into the side panel, so matching works offline and from the first card.
-const entries = loadEntries(), problems = validateAll(entries);
-if (problems.length) throw new Error(`allowlist: ${problems.map((p) => `${p.file}: ${p.message}`).join("; ")}`);
-const allowlist = buildIndex(entries);
-const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __PULSE_DETAIL__: JSON.stringify(DETAIL), __PULSE_QUICK__: JSON.stringify(QUICK), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
+// The project website, zhihuman.web.app: the extension downloads the public list of appealed posts from it (only
+// hashes, once a day at most) and links its pages (privacy policy, appeals board, changelog). A fork can point
+// SITE_URL / REPO at its own. Nothing of the old allowlist is built in: since 0.23.0 no list stops a detection.
+const SITE = process.env.SITE_URL || "https://zhihuman.web.app/", REPO = process.env.REPO || "Sibozhu/ZhiHuman";
+const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __PULSE_QUICK__: JSON.stringify(QUICK), __PULSE_SYNC__: JSON.stringify(SYNC), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO) }, dropLabels: SYNC ? [] : ["PULSE_SYNC"], bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
 if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
   // Firefox runs the background as a classic event page, and the model host lives in it.
@@ -55,7 +57,8 @@ cpSync("static", OUT, { recursive: true });
 const douban = JSON.parse(readFileSync("static/manifest.json", "utf8")).content_scripts.find(entry => entry.js.includes("douban_feed.js"));
 if (JSON.stringify(douban.matches) !== JSON.stringify(DOUBAN_MATCHES)) throw new Error("Sync static/manifest.json with DOUBAN_MATCHES");
 // Reuse each site's existing CSS registration, including optional Bilibili access.
-const motion = readFileSync("static/badge-motion.css", "utf8");
+// The dots' motion and the one-click appeal's chip are the same on every platform.
+const motion = readFileSync("static/badge-motion.css", "utf8") + "\n" + readFileSync("static/badge-offer.css", "utf8");
 for (const site of ["zhihu", "bilibili", "douban"]) {
   const file = site + "_feed.css";
   writeFileSync(OUT + "/" + file, readFileSync("static/" + file, "utf8") + "\n" + motion);
@@ -104,14 +107,17 @@ if (process.env.MODEL_FILES) {
   mf.version_name = `${mf.version} (${manifest.model}, model in package)`;
   writeFileSync(`${OUT}/manifest.json`, JSON.stringify(mf, null, 2));
 }
-if (DETAIL || QUICK) {
+if (QUICK || SYNC) {
   // A test build must be impossible to mistake for the store version, in chrome://extensions and in the toolbar.
   const mf = JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"));
   mf.name = mf.short_name = "人乎 · 测试版";
-  mf.version_name = `${mf.version} test (${[DETAIL && "post comparison", QUICK && "quick first batch"].filter(Boolean).join(", ")})`;
+  mf.version_name = `${mf.version} test (${[QUICK && "quick first batch", SYNC && "sync now"].filter(Boolean).join(", ")})`;
   writeFileSync(`${OUT}/manifest.json`, JSON.stringify(mf, null, 2));
 }
 // What this build is. scripts/package.py refuses to package anything but a release build, and wants to be told
-// whether statistics are meant to be in it.
-writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, postComparison: DETAIL, quickFirstBatch: QUICK }));
-console.log("built", OUT, "browser", BROWSER, "model", MODEL, "| channel", CHANNEL, "| statistics", collector ? "opt-in, collector configured" : "none");
+// whether statistics are meant to be in it. `countsDefault` says how the counts start in this code ("on": counted
+// until switched off). Earlier code of the same version number asked first and wrote no such field: a build or a
+// ZIP left over from it is refused by scripts/package.py and scripts/publish-store.mjs. Change the value whenever
+// that default changes. `syncNow`: the 立即同步 button (PULSE_SYNC), refused by both as well.
+writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, countsDefault: "on", quickFirstBatch: QUICK, syncNow: SYNC }));
+console.log("built", OUT, "browser", BROWSER, "model", MODEL, "| channel", CHANNEL, "| statistics", collector ? "collector configured" : "none", SYNC ? "| 立即同步 (test)" : "");

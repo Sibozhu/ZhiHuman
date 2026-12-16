@@ -1,5 +1,6 @@
 import { record as recordLocal, SOURCES } from "./activity.js";
-import { QUEUE, SHARE, SAMPLE, detailed, sharing, endpoint, outbox } from "./community.js";
+import { QUEUE, SHARE, POSTS, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
+import { coverStore, OLD_KEY } from "./cover_store.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
@@ -9,18 +10,20 @@ import { valid } from "./speed.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN } from "./language.js";
 import { initFeed } from "./feed.js";
 import { makeGate } from "./bilibili_gate.js";
-import { DOUBAN_MATCHES, doubanReviewUrl } from "./douban.js";
+import { DOUBAN_MATCHES } from "./douban.js";
 import { makeDoubanReadGate } from "./douban_reads.js";
 import { Sha256 } from "./sha256.js";
 import { summarizeChunk } from "./score_summary.js";
 import { modelStatus } from "./modelstore.js";
-import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
+import { createAppealsStore } from "./appeals_store.js";
+import { excerptFromStart, postFromUrl } from "./appeal_rules.js";
+import { cardOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
 
 const outgoing = outbox(endpoint);
 function record(source, chars, pct, manual = false) {
   try {
-    if (source === "clear") outgoing.clear();
+    if (source === "clear") { outgoing.clear(); forgetCovers(); }
     recordLocal(source, chars, new Date(), manual);
     if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual);
     if (endpoint) schedulePulse();
@@ -28,8 +31,7 @@ function record(source, chars, pct, manual = false) {
 }
 let scheduled, sending = 0;
 function schedulePulse() {
-  const q = JSON.parse(localStorage.getItem(QUEUE));
-  const when = sharing() && (q?.batch || q?.pending?.detections >= 5) ? q.next : null;
+  const when = dueAt(JSON.parse(localStorage.getItem(QUEUE)));
   if (when === scheduled) return;
   scheduled = when;
   ext.runtime.sendMessage({type:"pulse-schedule",when}).then(ok=>{
@@ -55,13 +57,15 @@ if (endpoint) {
   setTimeout(flush, 1500);
   setInterval(flush, 15 * 60000);
   window.addEventListener("storage", e => {
-    if (!e.key || e.key===SHARE || e.key===SAMPLE) {
-      if (!detailed()) outgoing.revoke();
+    if (!e.key || e.key===SHARE || e.key===POSTS) {
+      if (!posting()) outgoing.revoke();
       syncFeeds();
     }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
-    if (!e.key || [SHARE,SAMPLE,QUEUE].includes(e.key)) schedulePulse();
+    if (!e.key || [SHARE,POSTS,QUEUE].includes(e.key)) schedulePulse();
   });
+  // Nothing of the retired comparison experiment outlives the update: not its consent, not its reports.
+  forgetOld();
 }
 const MODEL = __MODEL__, REMOTE = MODEL.remote === true;
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
@@ -179,11 +183,26 @@ function timed(site, rec) {
   try { localStorage.setItem(SPEED, JSON.stringify(speed)); } catch { /* storage full or unavailable */ }
   broadcast({ t: "speed", entry });
 }
+// Records of detected posts, for readers who chose to share them (src/post_record.js). The feeds make the record;
+// here it gets the build that scored it: this version, the model and the three thresholds in use.
+const postRecords = (platform) => ({
+  platform, posts: () => !!endpoint && posting(), onAct: outgoing.act,
+  onPost: (r) => { if (thresholds) outgoing.post(r, { v: VERSION, model: MODEL.name, th: [thresholds.ai, thresholds.token, thresholds.strong] }); },
+});
+// 「有人申诉」 beside a score: the public list of appealed posts, looked up here (src/appeals_store.js). Each feed
+// says which post a card is; 知乎 and B 站 cards are named by their key, 豆瓣 reviews by their address.
+const appeals = createAppealsStore({ site: __SITE__ });
+const zhihuAppeal = (key) => { const m = /^(answer|article):(\d{1,24})$/.exec(key); return m ? { p: "zhihu", t: m[1], id: m[2] } : null; };
+const biliAppeal = (key) => { const m = /^bili:(BV[A-Za-z0-9]{10})$/.exec(key); return m ? { p: "bili", t: "video", id: m[1] } : null; };
+const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? postFromUrl(meta.url) : null);
+// 「认为误报？去申诉」 beside a finished score on a card (decision 21): made here from the start of the text the card
+// was scored on, with this build's model and version, while the list's switch is on (src/feed.js, appeal_offer.js).
+const offer = { excerpt: excerptFromStart, url: (o) => cardOffer({ ...o, m: MODEL.name, x: VERSION }), on: () => appeals.submit };
 const feed = initFeed({
-  research: () => !!endpoint && detailed(), observe: outgoing.observe,
+  ...postRecords("zhihu"),
   staged: true, restDelayMs: 40,
   tabsUrl: ["https://www.zhihu.com/*", "https://zhuanlan.zhihu.com/p/*"],
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: zhihuAppeal, offer, onActivity: touch,
   isEnabled: () => disabledReason() == null, disabledReason, disabledTip: () => TIPS[disabledReason()] ?? null,
   highlightsOn: () => flag("page-highlights", false),
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
@@ -198,26 +217,41 @@ const feed = initFeed({
 // ---- Bilibili cover badges ----
 // Off until the reader turns it on in the side panel, which is also when the content script is registered.
 const biliOn = () => flag("bili-feed", false);
+// After an update the background registers the script again where the switch is on (restoreCovers in
+// src/bilibili_sites.js). The switch lives in this origin's localStorage, which the background cannot read: it asks
+// here, and the answer is the side panel's own test (reconcileBili).
+ext.runtime.onMessage.addListener((m, sender, respond) => {
+  if (m?.type !== "bili-switch" || sender.tab) return;
+  let on = false;
+  try { on = localStorage.getItem("bili-feed") === "1"; } catch { /* storage unavailable */ }
+  respond(on);
+});
 const biliReason = () => (!modelOk ? "model" : !biliOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
 const BILI_TIPS = { get model() { return TIPS.model; }, panel: TIPS.panel, off: "「平台自动标记」中的哔哩哔哩已关闭。" };
-const BILI_KNOWN = "bili-known", BILI_PAUSE = "bili-pause";
+const BILI_PAUSE = "bili-pause";
 // A record that cannot be written over is not left behind either: an old one would be believed at the next start.
 const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage unavailable */ } };
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
+// The cover results are kept in IndexedDB, by this page alone (src/cover_store.js); earlier builds kept them in
+// localStorage, where they are dropped. They go once a week, for everyone, with or without the usage statistics and
+// whatever became of their sending (the owner, 2026-12-16); clearing them sends nothing. A write that fails (a full
+// disk) clears them, and only them: the statistics keep their one batch a day.
+drop(OLD_KEY);
+const covers = coverStore({ version: VERSION, failed: () => forgetCovers() });
+function checkCovers() { try { if (covers.due()) forgetCovers(); } catch { /* checked again later */ } }
+setInterval(checkCovers, 15 * 60000);
+// A B 站 page that connects after the week is up is told nothing of what went before (this listener comes before the feed's).
+ext.runtime.onConnect.addListener((port) => { if (port.name === "bili-feed") checkCovers(); });
 const biliFeed = initFeed({
-  research: () => !!endpoint && detailed(), observe: outgoing.observe,
+  ...postRecords("bili"),
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
   onUsage: (chars, pct) => record(chars ? "bili" : "reuse", chars, pct),
   gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
-  allowQuery: (key, meta) => ({ url: typeof meta.url === "string" ? meta.url : null }),
-  remember: {
-    // Results belong to the model and thresholds of the version that made them.
-    load: () => { const s = stored(BILI_KNOWN); return s?.v === VERSION ? s.all : {}; },
-    save: (all) => store(BILI_KNOWN, { v: VERSION, all }),
-    ttlMs: 14 * 86400e3, statusTtlMs: 86400e3, max: 400,
-  },
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
+  // Results belong to the model and thresholds of the version that made them (the store starts over for each
+  // version). A video with nothing to score yet (no subtitles) is looked at again after a day.
+  remember: { load: covers.load, put: covers.put, clear: covers.clear, statusTtlMs: 86400e3 },
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: biliAppeal, offer, onActivity: touch,
   isEnabled: () => biliReason() == null, disabledReason: biliReason, disabledTip: () => BILI_TIPS[biliReason()] ?? null,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
   postToWorker: (m) => worker?.postMessage(m),
@@ -225,13 +259,17 @@ const biliFeed = initFeed({
   thresholds: () => thresholds ?? {},
 });
 
+// Clearing the footprint also forgets the B 站 cover results kept on this computer, with their subtitle excerpts; so
+// do the rules above.
+function forgetCovers() { biliFeed.forget(); }
+
 // Douban allows one public review read at a time across tabs, with the same gate as Bilibili and no burst.
 const DOUBAN_PAUSE = "douban-pause";
 const DOUBAN_PREVIEW_CHARS = 6000;
 const doubanReason = () => !flag("douban-feed", true) ? "off" : !modelOk ? "model" : !bgOn() && !panels.size ? "panel" : null;
 const encoder = new TextEncoder();
 const doubanFeed = initFeed({
-  research: () => !!endpoint && detailed(), observe: outgoing.observe,
+  ...postRecords("douban"),
   name: "douban-feed", jobPrefix: "douban:", tabsUrl: DOUBAN_MATCHES,
   onTiming: (rec) => timed("douban", rec),
   onUsage: (chars, pct) => record(chars ? "douban" : "reuse", chars, pct),
@@ -245,8 +283,7 @@ const doubanFeed = initFeed({
       broadcast({ t: "douban-reads", reads: doubanReads });
     } }),
   scoreIdentity: (chunks, meta, textType) => new Sha256().update(encoder.encode(JSON.stringify([VERSION, MODEL.name, meta.scope, textType, chunks]))).hex(),
-  allowQuery: (_key, meta) => ({ url: typeof meta.url === "string" ? doubanReviewUrl(meta.url) : null }),
-  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: doubanAppeal, offer, onActivity: touch,
   isEnabled: () => doubanReason() == null, disabledReason: doubanReason,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
   postToWorker: (m) => worker?.postMessage(m),
@@ -255,6 +292,8 @@ const doubanFeed = initFeed({
 });
 const feeds = [feed, biliFeed, doubanFeed];
 const syncFeeds = () => { for (const site of feeds) site.setEnabled(); };
+// The list arrived or changed (here, or in the side panel): cards already showing a score are told.
+appeals.onChange(() => { for (const site of feeds) site.recheckAppeals(); });
 
 // ---- side panels ----
 ext.runtime.onConnect.addListener((port) => {
@@ -312,6 +351,10 @@ setInterval(() => {
 }, Math.min(30e3, CLOSE_MS));
 if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feeds.some((site) => site.ports)) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
 
-loadAllowlist();
+// Checked when the host starts; then the store checks again by itself whenever the next check is due (once a day,
+// every five minutes in the test build), and a card looked up after that starts it too (appeals_store.js). An hourly
+// tick here used to be the only other trigger: the test build's five minutes were an hour on every page but a side
+// panel just opened (retest 1.7, 12-16).
+appeals.load();
 refreshModel();
 if (__TEST__) window.__zhHost = { get phase() { return phase; }, get panels() { return panels.size; }, get ports() { return feed.ports; }, get modelOk() { return modelOk; } };

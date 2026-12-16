@@ -1538,12 +1538,12 @@ var TokenLatticeNode = class _TokenLatticeNode {
    * @param length The length of the token.
    * @param score The score associated with the token.
    */
-  constructor(token_id, node_id, pos, length, score2) {
+  constructor(token_id, node_id, pos, length, score) {
     this.token_id = token_id;
     this.node_id = node_id;
     this.pos = pos;
     this.length = length;
-    this.score = score2;
+    this.score = score;
     this.prev = null;
     this.backtrace_score = 0;
   }
@@ -1604,9 +1604,9 @@ var TokenLattice = class {
    * @param score The score of the token.
    * @param token_id The token ID of the token.
    */
-  insert(pos, length, score2, token_id) {
+  insert(pos, length, score, token_id) {
     const node_id = this.nodes.length;
-    const node = new TokenLatticeNode(token_id, node_id, pos, length, score2);
+    const node = new TokenLatticeNode(token_id, node_id, pos, length, score);
     this.begin_nodes[pos].push(node);
     this.end_nodes[pos + length].push(node);
     this.nodes.push(node);
@@ -1628,10 +1628,10 @@ var TokenLattice = class {
         let best_score = 0;
         let best_node = null;
         for (let lnode of this.end_nodes[pos]) {
-          const score2 = lnode.backtrace_score + rnode.score;
-          if (best_node === null || score2 > best_score) {
+          const score = lnode.backtrace_score + rnode.score;
+          if (best_node === null || score > best_score) {
             best_node = lnode.clone();
-            best_score = score2;
+            best_score = score;
           }
         }
         if (best_node !== null) {
@@ -3661,6 +3661,21 @@ async function loadModel(manifest, { allowDownload, prefer, sources, status, isC
   const text = async (name) => new TextDecoder().decode(await readAll(d, name));
   return { emb, weights, tokenizerJson: JSON.parse(await text(RUNTIME.tok)), tokenizerConfig: JSON.parse(await text(RUNTIME.tokCfg)) };
 }
+async function loadModelFrom(base, manifest, { status }) {
+  const get = async (name, what) => {
+    const file = manifest.files.find((f) => local(f) === name);
+    status(what);
+    const res = await fetch(new URL(name, base));
+    if (!res.ok) throw Object.assign(new Error(`\u68C0\u6D4B\u6A21\u578B\u8FD8\u6CA1\u6709\u51C6\u5907\u597D(${name}:HTTP ${res.status})`), { code: "need-model" });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (file && bytes.byteLength !== file.size) throw Object.assign(new Error(`\u6A21\u578B\u6587\u4EF6 ${name} \u5927\u5C0F\u4E0D\u5BF9`), { code: "need-model" });
+    return bytes;
+  };
+  const emb = await get(RUNTIME.emb, { stage: "embeddings", text: "\u8BFB\u53D6\u8BCD\u8868\u5411\u91CF\u2026" });
+  const weights = await get(RUNTIME.weights, { stage: "model", text: "\u8BFB\u53D6\u6A21\u578B\u6743\u91CD\u2026" });
+  const text = async (name) => JSON.parse(new TextDecoder().decode(await get(name, { stage: "tokenizer", text: "\u52A0\u8F7D\u5206\u8BCD\u5668\u2026" })));
+  return { emb, weights, tokenizerJson: await text(RUNTIME.tok), tokenizerConfig: await text(RUNTIME.tokCfg) };
+}
 
 // src/encode.js
 function bodyStart(pieces, full, prefixLength) {
@@ -3702,6 +3717,12 @@ function encodeText(tokenizer2, { bosId: bosId2, eosId: eosId2 }, prefix, text, 
   const bodyTokens = ids.length - head - 1;
   if (bodyTokens < 1) throw Object.assign(new Error("\u6587\u672C\u4E3A\u7A7A"), { emptyBody: true });
   return { ids, head, bodyTokens, truncated, pieces: pieces.slice(head, head + bodyTokens) };
+}
+
+// src/inference_queue.js
+function chooseTurn(queue2, turn2) {
+  const rank = (item) => Math.max(0, item.priority - Math.floor((turn2 - item.since) / 4));
+  return queue2.reduce((best, item) => rank(item) < rank(best) ? item : best);
 }
 
 // src/language.js
@@ -3797,8 +3818,7 @@ async function forwardSeq(sess, ids, head) {
     for (let j = 0; j < HIDDEN; j++) emb[dst + j] = halfToFloat[embHalf[src + j]];
   }
   const attn = new BigInt64Array(n).fill(1n);
-  const pool = new BigInt64Array(n);
-  for (let i = head; i < n - 1; i++) pool[i] = 1n;
+  const pool = new BigInt64Array(n).fill(1n, head, n - 1);
   const feeds = {
     inputs_embeds: new ort.Tensor("float32", emb, [1, n, HIDDEN]),
     attention_mask: new ort.Tensor("int64", attn, [1, n]),
@@ -3807,46 +3827,43 @@ async function forwardSeq(sess, ids, head) {
   let out;
   try {
     out = await sess.run(feeds);
+    const binary = out.binary_logits.data, segments = out.segmentation_logits.data, props = out.proportion_logits.data;
+    if (binary.length !== 2 || segments.length !== n || props.length !== 1) throw new Error("\u6A21\u578B\u8F93\u51FA\u7EF4\u5EA6\u4E0D\u7B26");
+    const bin = Array.from(binary);
+    const gen = mapping ? Array.from(out.generator_logits.data) : [];
+    const seg = Float32Array.from(segments.subarray(head, n - 1));
+    const prop = Number(props[0]);
+    if (mapping && gen.length !== N_GEN || ![...bin, ...gen, prop].every(Number.isFinite) || !seg.every(Number.isFinite)) throw new Error("\u6A21\u578B\u8F93\u51FA\u5305\u542B\u975E\u6709\u9650\u503C");
+    return { bin, gen, seg, prop };
   } catch (e) {
     e.backendFailure = true;
     throw e;
+  } finally {
+    for (const t of [...Object.values(feeds), ...Object.values(out ?? {})]) t.dispose?.();
   }
-  const hasGen = mapping != null;
-  const bin = Array.from(out.binary_logits.data, Number), gen = hasGen ? Array.from(out.generator_logits.data, Number) : [];
-  const seg = Float32Array.from(out.segmentation_logits.data).slice(head, n - 1);
-  const prop = Number(out.proportion_logits.data[0]);
-  for (const t of [...Object.values(feeds), ...Object.values(out)]) t.dispose?.();
-  if (bin.length !== 2 || hasGen && gen.length !== N_GEN || seg.length !== n - 1 - head || ![...bin, ...gen, prop].every(Number.isFinite) || !seg.every(Number.isFinite)) {
-    const e = new Error("\u6A21\u578B\u8F93\u51FA\u5305\u542B\u975E\u6709\u9650\u503C");
-    e.backendFailure = true;
-    throw e;
-  }
-  return { bin, gen, seg, prop };
 }
 var sigmoid = (x) => 1 / (1 + Math.exp(-x));
-function scoreSeq(text, wantTokens, asked) {
-  const enc = encode(text, textTypeFor(text, asked)), textType = enc.textType;
-  return forwardSeq(session, enc.ids, enc.head).then(({ bin, gen, seg, prop }) => {
-    const pAi = softmax(bin)[1];
-    const g = mapping ? softmax(gen) : null;
-    const top = mapping ? mapping.map((c, i) => ({ key: c.generator_key, p: g[i] })).sort((a, b) => b.p - a.p).slice(0, 3) : null;
-    const probs = seg.map(sigmoid);
-    let hit = 0;
-    for (const p of probs) if (p >= cfg.token_threshold) hit++;
-    return {
-      pAi,
-      margin: bin[1] - bin[0],
-      top,
-      textType,
-      tokens: enc.ids.length,
-      bodyTokens: enc.bodyTokens,
-      truncated: enc.truncated,
-      proportion: sigmoid(prop),
-      tokenFrac: hit / probs.length,
-      sentences: scoreSentences(text, enc.pieces, probs, cfg.token_threshold),
-      tokenProbs: wantTokens ? Array.from(probs) : void 0
-    };
-  });
+function finishSeq(text, wantTokens, enc, { bin, gen, seg, prop }) {
+  const textType = enc.textType;
+  const pAi = softmax(bin)[1];
+  const g = mapping ? softmax(gen) : null;
+  const top = mapping ? mapping.map((c, i) => ({ key: c.generator_key, p: g[i] })).sort((a, b) => b.p - a.p).slice(0, 3) : null;
+  const probs = seg.map(sigmoid);
+  let hit = 0;
+  for (const p of probs) if (p >= cfg.token_threshold) hit++;
+  return {
+    pAi,
+    margin: bin[1] - bin[0],
+    top,
+    textType,
+    tokens: enc.ids.length,
+    bodyTokens: enc.bodyTokens,
+    truncated: enc.truncated,
+    proportion: sigmoid(prop),
+    tokenFrac: hit / probs.length,
+    sentences: scoreSentences(text, enc.pieces, probs, cfg.token_threshold),
+    tokenProbs: wantTokens ? Array.from(probs) : void 0
+  };
 }
 function windowsOf(n) {
   const cap = cfg.max_length - 2, out = [];
@@ -3915,7 +3932,6 @@ async function scoreRbt3(text, wantTokens) {
     tokenProbs: wantTokens ? Array.from(probs) : void 0
   };
 }
-var score = (text, wantTokens, textType) => kind === "rbt3" ? scoreRbt3(text, wantTokens) : scoreSeq(text, wantTokens, textType);
 async function createSession(bytes, ep) {
   const opts = { executionProviders: [ep], graphOptimizationLevel: "all" };
   if (externalData) opts.externalData = externalData;
@@ -3943,7 +3959,7 @@ async function passesSelfCheck(sess) {
   const tol = selfCheck.tolerance;
   return { ok: dBin <= tol && dGen <= tol && dSeg <= tol, dBin, dGen, dSeg };
 }
-async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }) {
+async function init({ forceBackend, noHalf, allowDownload, prefer, testSources, modelBase }) {
   const t0 = performance.now();
   ort.env.wasm.wasmPaths = BASE + "ort/";
   const cores = navigator.hardwareConcurrency || 4;
@@ -3959,8 +3975,9 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }
     const manifest = await fetchJson("model_manifest.json");
     manifest.sources = manifest.sources.map((src) => ({ ...src, base: new URL(src.base, BASE).href }));
     stopLoading = false;
-    const load = () => loadModel(manifest, { allowDownload, prefer, sources: testSources, status: (s) => post({ type: "status", ...s }), isCancelled: () => stopLoading });
-    const files = navigator.locks ? await navigator.locks.request("zhihuman-model", load) : await load();
+    const status = (s) => post({ type: "status", ...s });
+    const load = () => loadModel(manifest, { allowDownload, prefer, sources: testSources, status, isCancelled: () => stopLoading });
+    const files = modelBase ? await loadModelFrom(modelBase, manifest, { status }) : navigator.locks ? await navigator.locks.request("zhihuman-model", load) : await load();
     tokenizer = new Tokenizer_default(files.tokenizerJson, files.tokenizerConfig);
     mapping = null;
     const pre = tokenizer.encode("").ids;
@@ -4035,38 +4052,89 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }
   }
   throw new Error(failures.join(";") || "\u6CA1\u6709\u53EF\u7528\u7684\u63A8\u7406\u540E\u7AEF");
 }
-var queue = Promise.resolve();
-var cancelled = /* @__PURE__ */ new Set();
-self.onmessage = (ev) => {
-  const msg = ev.data;
+var queue = [];
+var pending = /* @__PURE__ */ new Map();
+var busy = false;
+var turn = 0;
+function finish(item, type, fields) {
+  const { job } = item.msg;
+  pending.delete(job);
+  post({ type, job, ...fields });
+}
+function fail(item, e) {
+  finish(item, "error", {
+    phase: item.msg.type,
+    message: String(e?.message ?? e),
+    fatal: e?.backendFailure === true,
+    code: e?.code ?? (e?.cancelled ? "cancelled" : void 0)
+  });
+}
+async function drain() {
+  if (busy) return;
+  busy = true;
+  try {
+    while (queue.length) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].cancelled) finish(queue.splice(i, 1)[0], "cancelled");
+      }
+      if (!queue.length) continue;
+      const first = queue[0].msg.type === "init" ? queue[0] : chooseTurn(queue, turn++);
+      const { msg } = first;
+      if (msg.type === "init") {
+        queue.shift();
+        try {
+          await init(msg);
+        } catch (e) {
+          fail(first, e);
+        }
+        continue;
+      }
+      const start = performance.now();
+      try {
+        if (!session) throw new Error("\u6A21\u578B\u5C1A\u672A\u52A0\u8F7D");
+        if (!msg.chunks.length) {
+          queue.splice(queue.indexOf(first), 1);
+          finish(first, "done");
+          continue;
+        }
+        const text = msg.chunks[first.index];
+        const enc = kind === "rbt3" ? null : encode(text, textTypeFor(text, msg.textType));
+        queue.splice(queue.indexOf(first), 1);
+        if (first.index === 0 && msg.notifyStart) post({ type: "started", job: msg.job });
+        const result = enc ? finishSeq(text, msg.wantTokens === true, enc, await forwardSeq(session, enc.ids, enc.head)) : await scoreRbt3(text, msg.wantTokens === true);
+        const ms = Math.round(performance.now() - start);
+        if (!first.cancelled) post({ type: "chunk", job: msg.job, index: first.index, result, ms });
+        first.index++;
+        if (first.cancelled) finish(first, "cancelled");
+        else if (first.index === msg.chunks.length) finish(first, "done");
+        else {
+          first.since = turn;
+          queue.push(first);
+        }
+      } catch (e) {
+        const i = queue.indexOf(first);
+        if (i >= 0) queue.splice(i, 1);
+        fail(first, e);
+      }
+    }
+  } finally {
+    busy = false;
+  }
+}
+self.onmessage = ({ data: msg }) => {
   if (msg.type === "cancel") {
-    cancelled.add(msg.job);
+    const item2 = pending.get(msg.job);
+    if (item2) item2.cancelled = true;
     return;
   }
   if (msg.type === "stop-loading") {
     stopLoading = true;
     return;
   }
-  queue = queue.then(async () => {
-    try {
-      if (msg.type === "init") await init(msg);
-      else if (msg.type === "score") {
-        if (!session) throw new Error("\u6A21\u578B\u5C1A\u672A\u52A0\u8F7D");
-        for (let i = 0; i < msg.chunks.length; i++) {
-          await new Promise((r2) => setTimeout(r2, 0));
-          if (cancelled.has(msg.job)) {
-            cancelled.delete(msg.job);
-            post({ type: "cancelled", job: msg.job });
-            return;
-          }
-          const t = performance.now();
-          const r = await score(msg.chunks[i], msg.wantTokens === true, msg.textType);
-          post({ type: "chunk", job: msg.job, index: i, result: r, ms: Math.round(performance.now() - t) });
-        }
-        post({ type: "done", job: msg.job });
-      }
-    } catch (e) {
-      post({ type: "error", job: msg.job, phase: msg.type, message: String(e?.message ?? e), fatal: e?.backendFailure === true, code: e?.code ?? (e?.cancelled ? "cancelled" : void 0) });
-    }
-  });
+  if (msg.type !== "score" && msg.type !== "init") return;
+  const item = { msg, index: 0, since: turn, priority: msg.priority ?? 0 };
+  if (msg.type === "score") pending.set(msg.job, item);
+  queue.push(item);
+  void drain();
 };

@@ -8,7 +8,7 @@ import puppeteer from "puppeteer";
 import { makeGate } from "../src/bilibili_gate.js";
 import { promotedBvid } from "../src/bilibili_feed.js";
 const code = buildSync({ stdin: { contents: 'export * from "./src/bilibili_feed.js"; export * from "./src/bilibili_gate.js";', resolveDir: "." }, bundle: true, write: false, format: "iife", globalName: "ZhBili" }).outputFiles[0].text;
-const css = readFileSync("static/bilibili_feed.css", "utf8") + readFileSync("static/badge-motion.css", "utf8");
+const css = readFileSync("static/bilibili_feed.css", "utf8") + readFileSync("static/badge-motion.css", "utf8") + readFileSync("static/badge-offer.css", "utf8");
 const id = (n) => `BV1xx411c7${String(n).padStart(2, "0")}`;
 const card = (n) => `<div class="bili-video-card"><a class="bili-video-card__image--link" href="https://www.bilibili.com/en/video/${id(n)}?trackid=x"><img width="240" height="135" alt=""></a><a href="/video/${id(n)}">标题 ${n}</a></div>`;
 // A promoted card as Bilibili writes it: the link goes to its counter of clicks, the video's address is base64 inside.
@@ -35,7 +35,13 @@ try {
         const bvid = /BV\w{10}/.exec(href)[0], what = plan[bvid] ?? "ok";
         window.log.push({ t: "read", bvid, at: performance.now(), overlapping: reading > 0 }); reading++;
         await new Promise((r) => setTimeout(r, 40)); reading--;
-        if (what === "ok") return { status: "ok", cues: cues(40) };
+        // "parts": a video in two parts. What was read is part 1 (60 s); the video-details response gives the sum.
+        const view = { title: "图书馆的事情", duration: 3600, owner: { mid: 7, name: "某位 UP" }, stat: { like: 3, view: 0 } };
+        if (what === "ok") return { status: "ok", cues: cues(40), ai: true, part: null, duration: 3600, view };
+        if (what === "parts") return { status: "ok", cues: cues(40), ai: true, part: { p: 1, title: "预告" }, duration: 60, view };
+        // "long": subtitles longer than what is scored; "long-parts": the same, as the first part of two (600 s).
+        if (what === "long") return { status: "ok", cues: cues(400), ai: true, part: null, duration: 3600, view };
+        if (what === "long-parts") return { status: "ok", cues: cues(400), ai: true, part: { p: 1, title: "上集" }, duration: 600, view };
         if (typeof what === "number") return { status: "error", code: what, message: "请求过于频繁" };
         return { status: what };
       };
@@ -47,15 +53,18 @@ try {
       window.host = { say, enabled: true };
       const port = { onMessage: { addListener: (f) => listeners.push(f) }, onDisconnect: { addListener() {} }, disconnect() {},
         postMessage(m) {
-          if(m.type==="research") (window.details??=[]).push(m.sample);
+          if (m.type === "post") (window.posts ??= []).push(m.page);
+          if (m.type === "post-act") (window.acts ??= []).push(`${m.post} ${m.act}`);
           window.log.push({ t: m.type, key: m.key ?? m.keys?.[0], textType: m.textType, chars: m.paragraphs?.join("").length });
           if (gate.message(hostEnd, m)) return;
           if (m.type === "score" && !window.host.enabled) { say({ type: "hold", key: m.key }); return; }
           if (m.type === "peek") for (const key of m.keys) say(known[key.slice(5)]?.half ? { type: "result", key, partial: true, result: known[key.slice(5)].half } : known[key.slice(5)] ? { type: "known", key, ...known[key.slice(5)] } : { type: "unknown", key });
+          // A result the host already had is marked as such (CACHED: the videos it has).
+          if (m.type === "score" && limits.CACHED?.includes(m.key.slice(5))) { say({ type: "result", key: m.key, cached: true, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }); return; }
           if (m.type === "score") { say({ type: "running", key: m.key }); setTimeout(() => { window.log.push({ t: "result", key: m.key, at: performance.now() }); say({ type: "result", key: m.key, ...(limits.REST_MS ? { partial: true, result: { pct: 10, level: "clear", sents: 1, flagged: 0 } } : { result: { pct: 42, level: "some", sents: 3, flagged: 1 } }) });
             if (limits.REST_MS > 0) setTimeout(() => say({ type: "result", key: m.key, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }), limits.REST_MS); }, limits.SCORE_MS ?? 30); }
         } };
-      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, research:!!limits.REST_MS, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
+      window.feed = ZhBili.startBilibiliFeed(() => { say({ type: "hello", enabled: true, posts: limits.POSTS ?? !!limits.REST_MS, ...gate.hello() }); return port; }, { read, limits: { SETTLE_MS: 100, ...limits } });
     }, plan, limits, known);
     return p;
   }
@@ -292,17 +301,58 @@ try {
     await p.evaluate(() => { window.host.enabled = true; window.host.say({ type: "enabled", enabled: true }); });
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
     assert.equal((await reads(p)).length, 3, "the video that was read before the host stopped is not read again");
+    assert.deepEqual(await p.evaluate(() => [window.posts === undefined, window.log.filter((x) => x.t === "post" || x.t === "post-act").length]), [true, 0], "the host did not say post records are on: the page says nothing about posts");
     ok("the host switching off in the middle of a video leaves nothing stuck; switching on again finishes the page");
     { // A text scored in two turns: every cover shows the result of its first stretch, marked as not final, then the whole one.
-      const q = await open(HOME, page([1, 2, 3].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 60, REST_MS: 1500 });
+      const q = await open(HOME, page([1, 2, 3].map(card).join("")), { [id(3)]: "parts" }, { GAP_MS: 50, SCORE_MS: 60, REST_MS: 1500 });
       await settle(q, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 3 && b.every((x) => x.dataset.state === "partial"); });
       const part = await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level, b.title.includes("初步结果")]));
       assert.deepEqual(part, Array(3).fill(["10% AI…", "clear", true]));
+      assert.equal(await q.evaluate(() => window.posts), undefined, "a first-part result makes no post record");
       await settle(q, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
       assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level])), Array(3).fill(["42% AI", "some"]));
       assert.equal(await q.evaluate(() => window.log.filter((x) => x.t === "read").length), 3);
-      assert.deepEqual(await q.evaluate(()=>window.details.map(x=>x.score)),[42,42,42]);
+      // One record per video, once its whole result is there: what the video-details response said, no score, no text.
+      // The third video has two parts and only its first was read: its record says "head", with that part's length.
+      assert.deepEqual((await q.evaluate(() => window.posts)).sort((a, b) => a.id.localeCompare(b.id)), [1, 2, 3].map((n) => ({ p: "bili", t: "video", id: id(n), title: "图书馆的事情",
+        author: { id: "7", name: "某位 UP" }, n: { like: 3, view: 0 }, x: { duration: n === 3 ? 60 : 3600, subtitle: "asr" }, scope: n === 3 ? "head" : "full", where: "list" })));
       ok("a partial result shows on the cover at once, marked as not final, and the whole result replaces it");
+      { // Long subtitles: only their beginning is scored. A video in one part says how long the whole text is; of a
+        // video in parts only the first part was read, so the length of the whole is not known and none is sent. A
+        // result the host already had makes no record.
+        const l = await open(HOME, page([4, 5, 6].map(card).join("")), { [id(4)]: "long-parts", [id(5)]: "long" }, { GAP_MS: 50, SCORE_MS: 60, POSTS: true, CACHED: [id(6)] });
+        await settle(l, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 3 && b.every((x) => x.dataset.state === "done"); });
+        await new Promise((x) => setTimeout(x, 200));
+        const records = (await l.evaluate(() => window.posts ?? [])).sort((a, b) => a.id.localeCompare(b.id));
+        assert.deepEqual(records.map((r) => [r.id, r.scope, Object.hasOwn(r, "total"), r.x.duration]), [[id(4), "head", false, 600], [id(5), "head", true, 3600]], "the first part of a long video carries no total; a video in one part does; a cached result has no record");
+        assert.ok(records[1].total > 2400, `the whole text's length (${records[1].total})`);
+        await l.close();
+      }
+      ok("a long first part of a video in parts is recorded without a total; a cached result makes no record");
+      // "Clicked" is the reader's own click on a link that leads to another video. Leaving the page is stopped here
+      // without touching the click itself (the Navigation API), so that the page stays for the next step.
+      await q.evaluate(() => { window.acts = []; window.left = 0; navigation.addEventListener("navigate", (e) => { if (e.navigationType !== "replace") { window.left++; e.preventDefault(); } }); });
+      const acts = async () => { await new Promise((x) => setTimeout(x, 150)); return q.evaluate(() => [window.acts.map((a) => a.replace(/^bili:video:BV1xx411c7/, "")), window.left]); };
+      const cover = (n) => `a.bili-video-card__image--link[href*="${id(n)}"]`;
+      await q.evaluate((sel) => document.querySelector(sel).click(), cover(1));
+      assert.deepEqual(await acts(), [[], 1], "a click made by a script is not the reader's");
+      await q.click(cover(1), { offset: { x: 200, y: 110 } });
+      assert.deepEqual(await acts(), [["01 clicked"], 2], "the reader's click on a cover");
+      // Our badge on a finished video passes the click on to the cover: the reader opened the video.
+      assert.equal(await q.$eval(`${cover(2)} .zhb-badge`, (b) => b.dataset.state), "done");
+      await q.click(`${cover(2)} .zhb-badge`);
+      assert.deepEqual(await acts(), [["01 clicked", "02 clicked"], 3], "a click on a finished badge goes to the video and counts");
+      // A click the page cancelled (a button inside the cover, such as 稍后再看) opened nothing.
+      await q.evaluate((sel) => document.querySelector(sel).addEventListener("click", (e) => e.preventDefault()), cover(3));
+      await q.click(cover(3), { offset: { x: 200, y: 110 } });
+      assert.deepEqual(await acts(), [["01 clicked", "02 clicked"], 3], "a cancelled click is not a visit");
+      // On a video's own page, a link to that same video (another part of it, its comments) is not "followed from a list".
+      await q.evaluate((path) => history.replaceState({}, "", path), `/video/${id(1)}/`);
+      await q.click(cover(1), { offset: { x: 200, y: 110 } });
+      assert.deepEqual(await acts(), [["01 clicked", "02 clicked"], 4], "a link to the page's own video is not a click from a list");
+      await q.click(`a[href="/video/${id(2)}"]`);
+      assert.deepEqual(await acts(), [["01 clicked", "02 clicked", "02 clicked"], 5], "a link to another video from there is");
+      ok("a click is recorded for the reader's own, uncancelled click on a link to another video, also through a finished badge");
       await q.close();
       // The rest never comes: the host says so, or the connection goes. The first result stands, no longer marked as waiting.
       const r = await open(HOME, page([1, 2].map(card).join("")), {}, { GAP_MS: 50, SCORE_MS: 60, REST_MS: -1 });

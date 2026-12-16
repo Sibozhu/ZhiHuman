@@ -3,77 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>安装 Firefox 版 · 人乎（ZhiHuman）</title>
-<meta name="description" content="需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。">
+<title>人乎的网站已经搬到 zhihuman.web.app</title>
 <link rel="canonical" href="https://zhihuman.web.app/install/firefox/">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="人乎（ZhiHuman）">
-<meta property="og:title" content="安装 Firefox 版 · 人乎（ZhiHuman）">
-<meta property="og:description" content="需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。">
-<meta property="og:url" content="https://zhihuman.web.app/install/firefox/">
-<meta property="og:image" content="https://zhihuman.web.app/assets/zhihu-hero.jpg">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="../../assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../../assets/site.css?v=8ab66af3">
+<script>location.replace("https://zhihuman.web.app/install/firefox/" + location.search + location.hash)</script>
+<meta http-equiv="refresh" content="0; url=https://zhihuman.web.app/install/firefox/">
 </head>
 <body>
-<a class="skip" href="#main">跳到正文</a>
-<header class="top">
-  <div class="wrap top-in">
-    <a class="brand" href="../../"><img src="../../assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航"><a href="../../install/" aria-current="true">安装</a><a href="../../#platforms">效果</a><a href="../../#progress">参与开发</a><a href="../../roadmap/">路线图</a><a href="../../allowlist/">白名单</a><a class="gh" href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">GitHub</a></nav>
-  </div>
-</header>
-<script>{const h=document.querySelector("header.top"),s=()=>document.documentElement.style.setProperty("--header-h",h.offsetHeight+"px");s();if(window.ResizeObserver)new ResizeObserver(s).observe(h)}</script>
-<main id="main">
-
-<section class="wrap page-head guide-head">
-  <a class="guide-back" href="../">← 所有安装方式</a>
-  <h1>安装 Firefox 版</h1>
-  <p class="lead">需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。</p>
-  
-  <div class="install-actions"><a class="btn primary" href="https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip">下载最新的 Firefox 安装包 <span class="arrow" aria-hidden="true">→</span></a></div>
-</section>
-<section class="wrap prose guide-body">
-
-  <h2>临时载入</h2>
-  <ol>
-    <li>下载上方的安装包，不用解压。</li>
-    <li>在地址栏打开 <code>about:debugging#/runtime/this-firefox</code>，点<strong>临时载入附加组件</strong>，选择下载的 ZIP。</li>
-  </ol>
-  <p>临时载入的附加组件在重启 Firefox 后会被移除，按第 2 步重新载入即可，已下载的模型会保留。</p>
-
-  <h2>首次使用</h2>
-  <ol>
-    <li>安装后会打开一个引导页，点<strong>打开侧边栏并下载</strong>。也可以点工具栏里的<strong>人乎</strong>图标，在侧边栏里点<strong>下载模型</strong>。首次下载约 653 MB。</li>
-    <li>准备好后，点工具栏图标可以检测当前页面、选区或粘贴文字。</li>
-    <li>刷知乎时，回答旁会自动出现检测标记。在侧栏开启<strong>在网页中高亮</strong>后，展开一条回答或点它的标记即可高亮其中有 AI 信号的句子。</li>
-  </ol>
-
-  <h2>与 Chrome 版的差别</h2>
-  <ul>
-    <li>检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。</li>
-    <li>点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。</li>
-    <li>更新时下载新的安装包，按上面的步骤重新载入。</li>
-  </ul>
-</section>
-<section class="wrap next-steps" aria-labelledby="next-steps">
-  <h2 id="next-steps">下一步</h2>
-  <nav class="channel-strip" aria-label="下一步">
-    <a href="../../#read"><strong>怎么读检测结果 <span class="arrow" aria-hidden="true">→</span></strong><span>百分比、初步结果和「仅开头」各是什么意思</span></a>
-    <a href="../../submit/"><strong>被误报了 <span class="arrow" aria-hidden="true">→</span></strong><span>带上能核对的证据，申请核验</span></a>
-    <a href="https://github.com/Sibozhu/ZhiHuman/issues" target="_blank" rel="noopener"><strong>反馈问题 ↗</strong><span>到 GitHub 提一个 Issue</span></a>
-  </nav>
-</section>
-</main>
-<footer class="bottom">
-  <div class="wrap">
-    <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
-    <p class="links"><a href="../../privacy/">隐私政策</a><a href="https://github.com/Sibozhu/ZhiHuman" target="_blank" rel="noopener">源码</a><a href="../../changelog/">更新记录</a><a href="https://github.com/Sibozhu/ZhiHuman/issues" target="_blank" rel="noopener">问题反馈</a><a href="https://github.com/Sibozhu/ZhiHuman/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可证</a></p>
-    <p class="fine">项目网站没有访问统计。</p>
-  </div>
-</footer>
-
+<p>人乎的网站已经搬到 zhihuman.web.app：<a href="https://zhihuman.web.app/install/firefox/">https://zhihuman.web.app/install/firefox/</a></p>
 </body>
 </html>

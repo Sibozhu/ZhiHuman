@@ -7,6 +7,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
+> **ZhiHuman is not meant for screening academic papers or coursework.** It can still check a paper, but its results are only a reading aid and cannot be used to establish academic misconduct.
+
 <p align="center">
   <strong>On-device</strong> · 200+ characters · ~653 MB
 </p>
@@ -27,7 +29,6 @@
 
 <p align="center">
   <a href="https://zhihuman.web.app/">Site</a> ·
-  <a href="https://sibozhu.github.io/ZhiHuman/">Mirror</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">Releases</a> ·
   <a href="#platform-and-language-progress">Tasks</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -62,6 +63,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | Usage statistics and the appeals board | [v0.23.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.23.0) |
 | Released | Seven-day trend card and local activity | [v0.21.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0) |
 | Released | Douban works and community pages | [v0.20.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.20.0) |
 | Released | One place for platform badges | [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0) |
@@ -86,14 +88,18 @@ Every channel except the macOS desktop app runs the model in the browser. The fi
 
 Select **今日检测** (Today) in the side panel to see checks over the last seven days, where they came from, how many were manual or automatic, and a 13-week activity calendar. You can clear these local counters at any time. Private windows are excluded.
 
-From v0.23.0, the Chrome extension asks once in the side panel whether to share anonymous usage statistics. Nothing is shared unless you agree. After that it sends totals for new checks, manual checks, characters, active days and the score distribution once at least five checks have accumulated, at most once every 24 hours. A random installation ID is used only for rate limiting; turning sharing off deletes it together with any unsent counts. Reports never include post IDs, text, URLs or reading actions. [Privacy policy (Chinese)](https://zhihuman.web.app/privacy/#stats)
+From v0.23.0, basic usage statistics are on by default in the Chrome extension. You can turn them off from the notice card in the side panel or in settings. About half an hour after you start using it, once five checks have accumulated, it sends the first batch of totals for checks, manual checks, characters, active days and the score distribution to the ZhiHuman statistics service (which runs on Google's cloud); after that at most one batch every 24 hours, each with at least five checks. Every batch carries a random batch ID and this installation's random ID, used only to recognise a batch that is sent again and to limit each installation to one batch a day; turning statistics off deletes the installation ID together with any unsent counts. Basic statistics never include your account, text or URLs, nor post IDs or reading actions.
+
+A second item, "分享检测过的帖子信息" (share information about detected posts), is off by default, and the side panel asks about it separately. If you agree, the same batch also carries a record for each post that was detected automatically. Its main fields are: platform, post ID, title, author, publish time, counts such as likes and comments, the score and the number of characters scored, whether you expanded or opened the post, and a fingerprint from which the text cannot be recovered (anyone who has the same text can compute the same fingerprint); the privacy policy has the full list. Records never include the text, and nothing is recorded in private windows. ZhiHuman does not read the account you are signed in to; if the detected post is one you wrote yourself, the author field is you. Records leave in the same batch as the basic statistics, and that batch carries the installation ID; the statistics service does not store that ID with the post records. It does keep rate-limit entries and receipts, so for a while after a delivery a maintainer who can read its database could match a batch, by its time, to a digest of an installation's random ID; ZhiHuman does not do this and does not use it to identify anyone. Records are kept long-term, cannot be withdrawn per person once sent, and are summed up by author (only the maintainer can see that). Records waiting to be sent can be inspected and deleted one by one in the activity page. Authors can ask for records about their posts to be deleted by email to [siboz1995@gmail.com](mailto:siboz1995@gmail.com) (not public) or in this project's issues (public); the maintainer then also adds the author to a do-not-record list. [Privacy policy (Chinese)](https://zhihuman.web.app/privacy/#stats)
+
+Test builds once collected a small set of records in an older format, without title or author. New versions no longer send them and the statistics service no longer accepts them; the ones already received remain stored there and are not shown.
 
 Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://zhihuman.web.app/install/chrome/) · [Manual ZIP installation (Chinese)](https://zhihuman.web.app/install/chrome/#manual-install)
 
 ### Tampermonkey
 
 1. [Allow user scripts](https://www.tampermonkey.net/faq.php?locale=en&q=Q209) in the Tampermonkey extension settings.
-2. In **Dashboard → Utilities → Import from URL**, paste the [script URL](https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js) and confirm.
+2. In **Dashboard → Utilities → Import from URL**, paste the [script URL](https://zhihuman.web.app/downloads/zhihuman-zhihu.user.js) and confirm.
 3. On Zhihu, select **人乎** (ZhiHuman) in the bottom right and then **准备模型** (Prepare model). Badges appear as you browse.
 
 [Full Tampermonkey guide (Chinese)](https://zhihuman.web.app/install/tampermonkey/)
@@ -113,7 +119,7 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 2. Run these commands with your Web profile name in place of `zhihuman-web`.
 
    ```sh
-   dsh plugin --profile zhihuman-web add https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-dsh.tgz
+   dsh plugin --profile zhihuman-web add https://zhihuman.web.app/downloads/zhihuman-dsh.tgz
    dsh --profile zhihuman-web
    ```
 
@@ -145,7 +151,7 @@ Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman 
 
 ## Browse Zhihu answers
 
-In Chrome, open **自动标记** (Automatic badges) and select **授权专栏文章页** under Zhihu to enable badges next to column titles. Long answers show a preview before the score for the analyzed portion arrives.
+In Chrome, access to Zhihu columns is part of the Zhihu switch under **自动标记** (Automatic badges): switching Zhihu on asks for it, and so does the first click on **检测当前页面** on a column article; once allowed, badges also appear next to column titles. Long answers show a preview before the score for the analyzed portion arrives.
 
 The Chrome extension and Tampermonkey show a badge per Zhihu answer. The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
 
@@ -163,19 +169,19 @@ Group lists prioritize visible public topics. A post that explicitly requires lo
 
 The sidebar settings let you turn off **自动标记 → 豆瓣** (Douban badges) and see how long detection took under **检测速度** (Detection speed). When updating to v0.20.0, your browser may ask for access to `book.douban.com`, `music.douban.com` and `www.douban.com`.
 
-## Allowlist and false positives
+## Appeals board (申诉公示)
 
-If you have evidence of a false positive, [submit an allowlist request](https://zhihuman.web.app/submit/). Approved content is marked **已核验** (Verified) in the Chrome extension. Tampermonkey also uses the [allowlist](https://zhihuman.web.app/allowlist/) on Zhihu. The side panel offers **仍然检测** (Check anyway).
+If you think ZhiHuman wrongly flagged a post as AI-written, put it on the [appeals board](https://zhihuman.web.app/allowlist/) and let readers vote on their impression. ZhiHuman does not rate appeals or draw conclusions, and votes never change detection. The rules are on the board.
 
-- Anyone can nominate a single answer, article, or web page. The request needs evidence others can check, such as an archived copy from before November 30, 2022.
-- Authors and site owners can cover their own writing up to a cut-off date after proving ownership. Later writing is still checked, and its badge notes that the author was reviewed.
-- The Chrome extension links to a prefilled request form below a page result. You can also add a file under [`allowlist/entries/`](allowlist/entries/) and open a pull request. See [allowlist/README.md](allowlist/README.md) (in Chinese) for the format and review rules.
+- Zhihu answers and column articles, Bilibili videos, and Douban film, book, music and long reviews can be appealed. Appeals are anonymous and the submitter writes nothing: only an excerpt of at most 300 characters and the link to the original.
+- From 0.23.0, the extension shows **认为误报？去申诉** (Think it is a false positive? Appeal) beside the result for such a post while the board takes one-click appeals. It opens the submit page in a new tab with the post's link and an excerpt from the start of the checked text filled in; nothing is sent until you confirm. You can also paste a link and an excerpt on the [submit page](https://zhihuman.web.app/review/new/).
+- Appealed posts are still checked. A badge on the page shows only its score; with the pointer on it (or the keyboard), one small chip comes out: **有人申诉** (Appealed) for an appealed post, opening its appeal page, or **申诉** (Appeal) for a post that can be appealed in one click, opening the submit page. In the side panel these entries show below a result without hovering.
 
 ## Local inference and privacy
 
-- Checked text and results stay in the browser. The Chrome extension uses WebGPU when available and falls back to WASM on the CPU.
+- Checked text stays in the browser; for statistics, see above. The Chrome extension uses WebGPU when available and falls back to WASM on the CPU.
 - Model downloads can switch between Hugging Face and ModelScope and resume after an interruption. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
-- The extension includes the allowlist and downloads updates at most once a day. Matching happens locally. Opening the prefilled review form sends the detected page URL and title to GitHub.
+- At most once a day the extension downloads the public list of appealed posts from the project website. It holds only truncated hashes of post IDs and is matched locally against the posts you see. The request comes from the extension's own pages, omits credentials and the referring URL, and says nothing about what you read. A web page opens only when you click **有人申诉** or **认为误报**; what **认为误报** carries is put after the `#` of the address, which is not sent to any server, and is sent only after you confirm on the page. That address, excerpt included, stays in your browser history.
 - To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
 - To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). Subtitles are processed locally, including in the background when cover badges are enabled.
 - The toolbar action grants access to the current page. Badges use site access for `www.zhihu.com`, `movie.douban.com`, `book.douban.com`, `music.douban.com` and `www.douban.com`. Requests for public reviews, reading notes, diaries and group posts go directly to Douban at a limited rate, with credentials and the referring URL omitted.

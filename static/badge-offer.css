@@ -1,0 +1,46 @@
+/* The appeal entry of a badge (src/badges.js attachOffer; the owner's decisions of 12-15, design A, and of 12-16), the
+   same on 知乎, B 站 and 豆瓣: one chip, 「有人申诉」 for a post on the board or 「申诉」 for the one-click appeal. At rest
+   the badge is its score only. The chip is a child of the badge but stands outside the badge's box, toward the card's
+   inside, so the badge itself (bar and number) is unchanged and every click on it is the badge's. It shows 150 ms
+   after the pointer settles on the badge, at once on keyboard focus, and stays 300 ms after the pointer leaves, long
+   enough to cross the 4 px gap (a bridge covers it too). Hidden, it is scaled to nothing (scale: 0): no pointer
+   reaches it, and it is not seen, but it stays in the Tab order (and to a screen reader), after the badge, so that
+   Tab and Shift+Tab both reach it however long the reader waits between keys; on keyboard focus it shows at once.
+   (visibility:hidden would take it out of the Tab order: coming back with Shift+Tab, the keyboard passed it by.) */
+.zh-douban-badge, .zhb-badge[data-kind="title"] { position: relative; }
+.zh-chip {
+  position: absolute; top: -1px; height: calc(100% + 2px); min-height: 18px; z-index: 6; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; margin: 0;
+  border: 1px solid #cfd3d9; border-radius: 999px; background: #fff; color: #4b5563; box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+  font: 500 11px/1 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; white-space: nowrap; cursor: pointer;
+  text-decoration: none; user-select: none; opacity: 0; scale: 0; transform: translateX(var(--zh-chip-from, 0));
+  transition: opacity .14s ease .3s, transform .14s ease .3s, scale 0s linear .44s;
+}
+[data-zh-side="start"] > .zh-chip { right: calc(100% + 4px); --zh-chip-from: 8px; }
+[data-zh-side="end"] > .zh-chip { left: calc(100% + 4px); --zh-chip-from: -8px; }
+/* The click target is at least 24 px tall (WCAG 2.5.8), and a bridge spans the gap to the badge. */
+.zh-chip::before { content: ""; position: absolute; inset: -3px -1px; }
+[data-zh-side="start"] > .zh-chip::after { content: ""; position: absolute; top: -3px; bottom: -3px; left: 100%; width: 5px; }
+[data-zh-side="end"] > .zh-chip::after { content: ""; position: absolute; top: -3px; bottom: -3px; right: 100%; width: 5px; }
+:is(.zhai-badge, .zhb-badge, .zh-douban-badge):hover > .zh-chip {
+  opacity: 1; scale: 1; transform: none;
+  transition: opacity .14s ease .15s, transform .14s ease .15s, scale 0s linear .15s;
+}
+/* The keyboard anywhere in the badge: on the badge or on the chip itself. Not a mouse click on the
+   badge (that focuses it too, without :focus-visible): the click is the badge's, and the chip then comes and goes
+   with the pointer as before. (:has() in a rule of its own, so that a browser without it keeps the others.) */
+:is(.zhai-badge, .zhb-badge, .zh-douban-badge):focus-visible > .zh-chip, .zh-chip:focus-visible { opacity: 1; scale: 1; transform: none; transition: none; }
+:is(.zhai-badge, .zhb-badge, .zh-douban-badge):has(:focus-visible) > .zh-chip { opacity: 1; scale: 1; transform: none; transition: none; }
+.zh-chip:hover { color: #1f2329; border-color: #9aa1ab; background: #f6f7f9; }
+.zh-chip:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 1px; }
+html[data-theme="dark"] .zh-chip { background: #1f2125; border-color: #3a3d42; color: #c4c8ce; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+html[data-theme="dark"] .zh-chip:hover { background: #2a2d32; border-color: #5a5f66; color: #e6e8eb; }
+@media (prefers-reduced-motion: reduce) {
+  .zh-chip, :is(.zhai-badge, .zhb-badge, .zh-douban-badge):hover > .zh-chip { transform: none !important; }
+}
+/* A touch-only device (Firefox for Android; not headless Chrome, which says hover: none with no pointer): the entry
+   stands after the score as a small chip, always. */
+@media (hover: none) and (pointer: coarse) {
+  .zh-chip { position: static; opacity: 1; scale: none; transform: none; transition: none; height: 18px; margin-inline-start: 6px; box-shadow: none; }
+  .zh-chip::after { display: none; }
+}

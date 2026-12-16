@@ -5,6 +5,7 @@
 
 ## 最近进展
 
+- **使用统计与申诉公示。** Chrome 版默认开启使用统计，帖子信息单独征求同意；标记和侧边栏可进入申诉公示。 [v0.23.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.23.0)
 - **七日趋势卡与检测足迹。** 侧边栏查看今日和累计检测次数，足迹只存在本机。 [v0.21.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0)
 - **豆瓣作品与社区。** 新增读书、音乐、游戏、舞台剧评论，以及小组、日记、广播等社区页面。 [v0.20.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.20.0)
 - **平台标记集中管理。** 新增知乎专栏、B 站个人空间和搜索页支持，优先检测屏幕中的内容。 [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0)

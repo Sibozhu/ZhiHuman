@@ -151,7 +151,10 @@ export function doubanTarget(doc) {
   }
   const wrapper = root?.closest("#link-report, .topic-doc, .review-wrapper") ?? root
     ?? doc.querySelector(topic ? ".topic-doc" : "#link-report, .review-wrapper");
-  const key = origin + pathname.replace(/\/?$/, "/"), url = guest ? key : null;
+  // The post's own address goes with the text (for its appeal) when the page is the public view of it: signed out,
+  // or a review (影评、书评、乐评、剧评) signed in, which is public by its address, unless the page marks it private
+  // (the owner's decision of 12-15). A diary or a note stays signed-out only.
+  const key = origin + pathname.replace(/\/?$/, "/"), url = guest || (["review", "drama"].includes(kind) && !restricted(doc)) ? key : null;
   if (hasCollapsedBody(root, wrapper) || (!root && foundHidden)) return { status: "expand", wrapper, url };
   if (!root) return { status: "missing" };
 

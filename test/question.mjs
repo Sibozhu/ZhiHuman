@@ -5,6 +5,7 @@ import { buildSync } from "esbuild";
 import puppeteer from "puppeteer";
 import { questionRoute } from "../src/zhihu_cards.js";
 import { answerHtml, answerParagraphs, answers, questionHtml, questionUrl } from "./question-fixture.mjs";
+import { TEXT } from "../src/appeal_rules.js";
 
 // Every listing of a question's answers is a question page, whatever its sort order.
 for (const [path, want] of [["/question/529098791", "question"], ["/question/529098791/", "question"], ["/question/529098791/answers/updated", "question"],
@@ -24,13 +25,14 @@ try {
   await page.goto(questionUrl);
   await page.evaluate(() => {
     const scores = window.fixtureScores = [];
-    window.details=[];
+    window.posts = []; window.acts = []; window.sent = [];
     let listener;
     const port = {
-      onMessage: { addListener(fn) { listener = fn; queueMicrotask(() => fn({ type: "hello", enabled: true, research:true })); } },
+      onMessage: { addListener(fn) { listener = fn; window.fixtureHost = fn; queueMicrotask(() => fn({ type: "hello", enabled: true, posts: true })); } },
       onDisconnect: { addListener() {} },
       postMessage(message) {
-        if(message.type==="research") window.details.push(message.sample);
+        if (message.type === "post") window.posts.push(message);
+        if (message.type === "post-act") window.acts.push(message);
         if (message.type === "detail") {
           // The reader asked for a card's sentences: flag its first two.
           const flagged = message.paragraphs.join("").match(/[^。！？]+[。！？]/g).slice(0, 2).map((text) => ({ text, level: "weak" }));
@@ -40,26 +42,68 @@ try {
         }
         if (message.type !== "score") return;
         scores.push(message);
-        // The panel found 202 on the reviewed allowlist, and 201's author reviewed only up to an earlier date.
-        if (message.key === "answer:202") { queueMicrotask(() => listener({ type: "allow", key: message.key, mode: "verified", text: "这篇内容已人工核验为人写", link: "https://site/allowlist/#x" })); return; }
-        if (message.key === "answer:201") queueMicrotask(() => listener({ type: "allow", key: message.key, mode: "noted", text: "作者已人工核验,但这篇较新" }));
         const pct = Number(message.key.split(":")[1]) - 200;
         const result = { pct, pAi: 0.3, aiThr: 0.5, chars: 200, weakChars: 2 * pct, strongChars: 0, sents: 5, flagged: 1, strong: 0, level: "clear" };
-        queueMicrotask(() => listener({ type: "result", key: message.key, result }));
+        // A result the host already had is marked as such.
+        queueMicrotask(() => listener({ type: "result", key: message.key, result, ...(window.fixtureCached === message.key ? { cached: true } : {}) }));
       },
     };
-    chrome.runtime = { id: "fixture", connect: () => port, onMessage: { addListener() {} } };
+    chrome.runtime = { id: "fixture", connect: () => port, onMessage: { addListener() {} },
+      sendMessage: (m) => { window.sent.push(m); return Promise.resolve(m.type === "wake"); } };
   });
   await page.addStyleTag({ content: bundle("zhihu_feed.css") });
   for (const name of ["zhihu_main.js", "zhihu_feed.js", "extract.js"]) await page.addScriptTag({ content: bundle(name) });
-  await page.waitForFunction(() => document.querySelectorAll('.zhai-answer-badge-row > .zhai-badge[data-state="done"], .zhai-answer-badge-row > .zhai-badge[data-state="verified"]').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('.zhai-answer-badge-row > .zhai-badge[data-state="done"]').length === 2);
   assert.equal(await page.$eval('[name="203"] .zhai-badge', (b) => b.textContent), "字数不足");
-  assert.deepEqual(await page.evaluate(()=>window.details.map(d=>[d.type,d.id,d.score])),[["answer","201",1]]);
-  const verified = await page.$eval('[name="202"] .zhai-badge', (b) => ({ state: b.dataset.state, text: b.textContent, tip: b.title, bar: getComputedStyle(b.querySelector(".zhai-bar")).display, mark: getComputedStyle(b.querySelector(".zhai-num"), "::before").content }));
-  assert.deepEqual(verified, { state: "verified", text: "已核验", tip: "这篇内容已人工核验为人写\n核验名单:https://site/allowlist/#x", bar: "none", mark: '"✓"' });
-  const noted = await page.$eval('[name="201"] .zhai-badge', (b) => ({ state: b.dataset.state, allow: b.dataset.allow, tip: b.title, mark: getComputedStyle(b.querySelector(".zhai-num"), "::after").content }));
-  assert.equal(noted.state, "done"); assert.equal(noted.allow, "noted"); assert.equal(noted.mark, '"✓"');
-  assert.match(noted.tip, /有 AI 信号不等于确定是 AI 写的。\n作者已人工核验,但这篇较新\n展开全文时会高亮有 AI 信号的句子,也可以点这里。$/);
+  // What the page says about the answers that got a score, read from the fixture's own markup: no score, no text.
+  // The short answer has no score, so nothing is said about it.
+  const record = (id, day) => ({ type: "post", key: `answer:${id}`,
+    page: { p: "zhihu", t: "answer", id: String(id), author: { id: `writer-${id}` }, at: Date.UTC(2021, 2, day, 10) / 1000, x: { question: "987654321" }, scope: "full", where: "list" } });
+  assert.deepEqual(await page.evaluate(() => window.posts), [record(201, 1), record(202, 2)]);
+  // No list stops a detection or labels a post any more: both answers are scored and say nothing of a review.
+  for (const id of [201, 202]) {
+    const b = await page.$eval(`[name="${id}"] .zhai-badge`, (b) => ({ state: b.dataset.state, allow: b.dataset.allow, tip: b.title, before: getComputedStyle(b.querySelector(".zhai-num"), "::before").content, after: getComputedStyle(b.querySelector(".zhai-num"), "::after").content }));
+    assert.deepEqual({ ...b, tip: null, allow: b.allow ?? null }, { state: "done", allow: null, tip: null, before: "none", after: "none" }, `answer ${id}`);
+    assert.match(b.tip, /有 AI 信号不等于确定是 AI 写的。\n展开全文时会高亮有 AI 信号的句子,也可以点这里。$/);
+    assert.doesNotMatch(b.tip, /核验/);
+  }
+
+  // 「有人申诉」: the host says so in a message of its own after the score. The badge's one chip, shown on a hover or
+  // the keyboard (static/badge-offer.css, part of the built zhihu_feed.css), which
+  // changes nothing about the score, its colour or its bar; a click is handed to the extension, never followed
+  // by the page, and is not the badge's own click (no sentences are asked for).
+  const look = (sel) => page.$eval(sel, (b) => {
+    const css = getComputedStyle(b), num = b.querySelector(".zhai-num");
+    return { state: b.dataset.state, level: b.dataset.level, scope: b.dataset.scope, num: num.textContent, numColor: getComputedStyle(num).color, tip: b.title, label: b.getAttribute("aria-label"),
+      weak: b.querySelector(".zhai-weak").style.width, strong: b.querySelector(".zhai-strong").style.width, color: css.color, bg: css.backgroundColor, border: css.borderColor, pressed: b.getAttribute("aria-pressed") };
+  });
+  const before = await look('[name="202"] .zhai-badge');
+  const review = "https://zhihuman.web.app/review/zhihu/answer/202";
+  await page.evaluate((link) => window.fixtureHost({ type: "appeal", key: "answer:202", link }), review);
+  await page.waitForSelector('[name="202"] .zhai-badge > .zhai-appeal');
+  assert.deepEqual(await look('[name="202"] .zhai-badge'), before, "the score, its colour and its bar are as without the appeal");
+  assert.deepEqual(await page.$eval('[name="202"] .zhai-appeal', (a) => ({ tag: a.tagName, text: a.textContent, title: a.title, role: a.getAttribute("role"), href: a.getAttribute("href"), tab: a.tabIndex })),
+    { tag: "SPAN", text: TEXT.appealed, title: TEXT.appealedTip, role: "link", href: null, tab: 0 });
+  assert.equal(await page.$('[name="201"] .zhai-appeal'), null, "an answer nobody appealed has no link");
+  const scoresBefore = await page.evaluate(() => window.fixtureScores.length);
+  const asked = () => page.evaluate(() => window.sent.filter((m) => m.type !== "wake"));
+  // Nothing of it on screen at rest; a hover brings it out beside the badge.
+  const shown = () => page.$eval('[name="202"] .zhai-appeal', (a) => { const r = a.getBoundingClientRect(); return r.width > 0 && getComputedStyle(a).opacity === "1"; });
+  assert.equal(await shown(), false, "「有人申诉」 is not on screen at rest");
+  await page.hover('[name="202"] .zhai-badge');
+  await new Promise((r) => setTimeout(r, 450));
+  assert.equal(await shown(), true, "a hover on the badge shows it");
+  await page.click('[name="202"] .zhai-appeal');
+  assert.deepEqual(await asked(), [{ type: "open-appeal", link: review }]);
+  await page.focus('[name="202"] .zhai-appeal'); await page.keyboard.press("Enter");
+  assert.deepEqual(await asked(), [{ type: "open-appeal", link: review }, { type: "open-appeal", link: review }]);
+  assert.equal(await page.$eval('[name="202"] .zhai-badge', (b) => b.dataset.hl), "", "the click on the link is not a click on the badge");
+  assert.equal(await page.evaluate(() => window.fixtureScores.length), scoresBefore);
+  // A later message about the same card (a repaint, a new result) keeps the link; a message for a card that is not
+  // there, or without a link, is ignored.
+  await page.evaluate(() => { window.fixtureHost({ type: "appeal", key: "answer:999", link: "x" }); window.fixtureHost({ type: "appeal", key: "answer:201" }); });
+  assert.equal(await page.$('[name="201"] .zhai-appeal'), null);
+  assert.equal(await page.$$eval('[name="202"] .zhai-appeal', (a) => a.length), 1);
   assert.deepEqual(await page.evaluate(() => window.fixtureScores.map((m) => m.meta)),
     [{ author: "writer-201", published: "2021-03-01T10:00:00.000Z" }, { author: "writer-202", published: "2021-03-02T10:00:00.000Z" }]);
   const first = await page.evaluate(() => Object.fromEntries(window.fixtureScores.map((m) => [m.key, m.paragraphs.join("\n")])));
@@ -70,7 +114,7 @@ try {
   assert.equal(out.list, 3);
   assert.deepEqual(out.paragraphs, []);
   console.log("Question route scores two title-less answers separately and skips the short one.");
-  console.log("A reviewed answer shows 已核验 without a score, and a reviewed author's newer answer keeps its score with a note.");
+  console.log("Every answer is scored, whatever any list says. 「有人申诉」 is the badge's chip without changing its score, and its click goes to the extension.");
 
   for (const width of [1040, 360]) {
     await page.setViewport({ width, height: 800 });
@@ -106,8 +150,19 @@ try {
   assert.equal(await page.evaluate(() => window.fixtureScores.filter((m) => m.key === "answer:204").length), 1);
   console.log("A newly loaded answer is detected after scrolling and hydration, using its answer URL as the key.");
 
+  // An answer's own address, with more answers listed below it (as 知乎 always shows them): that one answer, read
+  // whole as a single post, so that the side panel shows its result and appeal entry (the owner's decisions of 12-15).
   await page.evaluate(() => history.pushState(null, "", `${location.pathname}/answer/201`));
+  out = await extract();
+  assert.equal(out.list, undefined);
+  assert.deepEqual([out.source, out.url, out.paragraphs.join("\n")], ["zhihu", `${questionUrl}/answer/201`, answers[0].text]);
+  // Folded (阅读全文), or an address naming no answer on the page: the list, as before.
+  await page.$eval('[name="201"] .RichContent', (r) => r.classList.add("is-collapsed"));
   assert.equal((await extract()).list, 4);
+  await page.$eval('[name="201"] .RichContent', (r) => r.classList.remove("is-collapsed"));
+  await page.evaluate(() => history.replaceState(null, "", location.pathname.replace(/201$/, "999")));
+  assert.equal((await extract()).list, 4);
+  await page.evaluate(() => history.replaceState(null, "", location.pathname.replace(/999$/, "201")));
   await page.evaluate(() => {
     const range = new Range();
     range.selectNodeContents(document.querySelector('[name="201"] .RichText'));
@@ -116,7 +171,7 @@ try {
   out = await extract();
   assert.equal(out.source, "selection");
   assert.equal(out.paragraphs.join("\n"), answers[0].text);
-  console.log("An answer permalink with more responses still uses per-answer mode, and selections take priority.");
+  console.log("An answer permalink with more responses is read as that one answer (not while folded), and selections take priority.");
 
   await page.evaluate(() => {
     getSelection().removeAllRanges();
@@ -170,6 +225,7 @@ try {
     }, true);
     const card = document.querySelector('[name="201"]');
     window.fixtureBody = (expanded) => {
+      window.fixtureCommits = (window.fixtureCommits ?? 0) + 1;
       const rich = document.createElement("div");
       rich.className = expanded ? "RichContent" : "RichContent is-collapsed";
       rich.innerHTML = expanded ? `<div class="RichContent-inner"><div class="RichText ztext" itemprop="text">${html}</div></div><button class="ContentItem-less">收起</button>`
@@ -191,17 +247,102 @@ try {
   await page.waitForFunction(() => document.querySelector('[name="201"] .zhai-badge').dataset.hl === "on" && document.querySelector('[name="201"] .zhai-badge').dataset.hlShown);
   assert.equal((await marked()).painted.length, 0);
   const flagged = answers[0].text.match(/[^。！？]+[。！？]/g).slice(0, 2);
+  // Each step waits for what it needs rather than for a fixed time (a loaded machine can be slow): both commits of
+  // the page (the second mounts the same text anew), then the content script's scan of them, which counts the
+  // highlights shown: none while collapsed, both when expanded.
+  const until = (fn, ...args) => page.waitForFunction(fn, { timeout: 20000, polling: 50 }, ...args);
   for (const step of ["阅读全文", "收起", "阅读全文"]) {
+    const commits = await page.evaluate(() => window.fixtureCommits);
     await page.click(`[name="201"] .ContentItem-${step === "收起" ? "less" : "more"}`);
-    await new Promise((r) => setTimeout(r, 1800));
+    await until((n) => window.fixtureCommits >= n + 2, commits);
+    await until((shown) => document.querySelector('[name="201"] .zhai-badge').dataset.hlShown === shown, step === "收起" ? "0/2" : "2/2");
+    if (step === "阅读全文") await until((n) => {
+      const card = document.querySelector('[name="201"]');
+      return ["zhai-card-weak", "zhai-card-strong"].flatMap((name) => [...(CSS.highlights.get(name) ?? [])]).filter((r) => !r.collapsed && card.contains(r.startContainer) && r.startContainer.nodeType === 3).length >= n;
+    }, flagged.length);
     const now = await marked();
     if (step === "收起") { assert.equal(now.hl, "on"); continue; }
     assert.deepEqual(now, { hl: "on", shown: "2/2", painted: flagged }, `highlights after ${step}`);
   }
   await page.click('[name="201"] .zhai-badge');
   assert.deepEqual(await marked(), { hl: "", shown: "", painted: [] });
-  assert.ok(await page.evaluate(()=>window.details.some(x=>x.id==="201" && x.action==="expanded")));
+  assert.deepEqual(await page.evaluate(() => window.acts[0]), { type: "post-act", post: "zhihu:answer:201", act: "expanded" }, "expanding a post whose record was sent is reported");
   console.log("Highlights requested on a collapsed feed card appear after 阅读全文, survive a re-render, 收起 and expanding again, and a second click removes them.");
+  // "Expanded" is said of the reader's own hand only. The two real clicks on 阅读全文 above were reported.
+  const acts = () => page.evaluate(() => window.acts.map((m) => `${m.post} ${m.act}`));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await until(() => window.acts.length >= 2);
+  assert.deepEqual(await acts(), Array(2).fill("zhihu:answer:201 expanded"));
+  // A script collapses the card and expands it again (a userscript that opens every answer; the site re-rendering),
+  // some time after the reader last touched it: nothing is reported.
+  await wait(5200);
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.evaluate(() => window.fixtureBody(true));
+  await wait(400);
+  assert.equal((await acts()).length, 2, "a card expanded by a script is not the reader expanding it");
+  // … nor is a click made by a script on the page's own button.
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.evaluate(() => document.querySelector('[name="201"] .ContentItem-more').click());
+  await wait(1200);
+  assert.equal((await acts()).length, 2, "a click made by a script is not the reader's");
+  // By keyboard it is the reader: Enter on the focused button.
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.focus('[name="201"] .ContentItem-more');
+  await page.keyboard.press("Enter");
+  await until(() => window.acts.length >= 3);
+  await wait(300);
+  assert.equal((await acts()).length, 3, "expanding with the keyboard is reported");
+  // A card that left the page is forgotten. The reader clicks in the collapsed card (not on the button), the page
+  // moves on and takes the card away, and the same answer is then shown in full: nobody expanded it. (The address
+  // is put back so that only the forgetting stands between this and a report.)
+  await wait(700);
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.click('[name="201"] .RichText');
+  await page.evaluate(() => {
+    history.replaceState({}, "", "?elsewhere");
+    const card = document.querySelector('[name="201"]');
+    window.fixtureHome = [card.parentNode, card.nextSibling, card];
+    card.remove();
+  });
+  await wait(400);
+  await page.evaluate(() => {
+    history.replaceState({}, "", location.pathname);
+    const [parent, next, card] = window.fixtureHome;
+    parent.insertBefore(card, next);
+    window.fixtureBody(true);
+  });
+  await wait(600);
+  assert.equal((await acts()).length, 3, "the same answer shown in full after its card had left the page was not expanded by the reader");
+  // The reader's real click on 阅读全文, after which the site takes the card out of the page and, a moment later, puts
+  // a new element in its place (React mounting the expanded answer afresh, without anything of ours on it): that is
+  // the reader expanding it.
+  await wait(5200);
+  await page.evaluate(() => window.fixtureBody(false));
+  await wait(400);
+  await page.evaluate((html) => {
+    document.querySelector('[name="201"] .ContentItem-more').addEventListener("click", (e) => {
+      e.stopImmediatePropagation();
+      const old = e.target.closest('[name="201"]'), card = old.cloneNode(true);
+      for (const el of card.querySelectorAll('[class*="zhai-"]')) el.remove();
+      for (const el of [card, ...card.querySelectorAll("*")]) for (const { name } of [...el.attributes]) if (name.startsWith("data-zhai")) el.removeAttribute(name);
+      card.querySelector(".RichContent").outerHTML = `<div class="RichContent"><div class="RichContent-inner"><div class="RichText ztext" itemprop="text">${html}</div></div><button class="ContentItem-less">收起</button></div>`;
+      const [parent, next] = [old.parentNode, old.nextSibling];
+      old.remove();
+      setTimeout(() => parent.insertBefore(card, next), 300);
+      window.fixtureReplaced = old;
+    }, { capture: true });
+  }, fullBody);
+  await page.click('[name="201"] .ContentItem-more');
+  await until(() => window.acts.length >= 4 && !!document.querySelector('[name="201"] .ContentItem-less'));
+  await wait(300);
+  assert.equal(await page.evaluate(() => !!window.fixtureReplaced && !window.fixtureReplaced.isConnected && !!document.querySelector('[name="201"] .ContentItem-less')), true, "the card element was replaced");
+  assert.deepEqual((await acts()).slice(3), ["zhihu:answer:201 expanded"], "a real click on 阅读全文 that replaced the whole card");
+  console.log("Zhihu reports an expansion only after the reader's own click or key press in that card, also when the site replaces the card, and forgets a card that left the page.");
+  const told = await page.evaluate(() => { window.fixtureHost({ type: "enabled", enabled: true, posts: false }); return [window.posts.length, window.acts.length]; });
   await page.evaluate((text) => {
     history.replaceState({}, "", "/people/example/answers");
     window.fixtureScores.length = 0;
@@ -213,6 +354,19 @@ try {
   await page.waitForFunction(() => window.fixtureScores.length === 2);
   assert.deepEqual(await page.evaluate(() => window.fixtureScores.map(m => m.key)), ["answer:1900000000000000001", "article:245"]);
   assert.equal((await extract()).list, 2);
+  // The page's side of "nothing before the yes": the host said post records are off before these two cards came,
+  // so their results made no "post", whatever the host would do with one. Nor does a result the host already
+  // had, once records are on again; a result computed then does.
+  await page.waitForFunction(() => document.querySelectorAll('.zhai-badge[data-state="done"]').length === 2);
+  assert.deepEqual(await page.evaluate(() => [window.posts.length, window.acts.length]), told, "while post records are off, the page says nothing about posts");
+  await page.evaluate((text) => {
+    window.fixtureHost({ type: "enabled", enabled: true, posts: true });
+    window.fixtureCached = "answer:1900000000000000002";
+    for (const id of ["1900000000000000002", "1900000000000000003"])
+      document.body.insertAdjacentHTML("beforeend", `<div class="ContentItem AnswerItem" data-zop='{"type":"answer","itemId":${id}}'><div class="RichContent-inner">${text}</div></div>`);
+  }, answers[0].text);
+  await page.waitForFunction(() => document.querySelectorAll('.zhai-badge[data-state="done"]').length === 4);
+  assert.deepEqual(await page.evaluate((from) => window.posts.slice(from).map((m) => m.key), told[0]), ["answer:1900000000000000003"], "a reused result makes no post; one computed now does");
 
   const column = await browser.newPage();
   await column.setRequestInterception(true);

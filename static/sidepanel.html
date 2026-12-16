@@ -13,6 +13,12 @@
   <button id="btn-settings" class="icon" aria-label="设置" title="设置">⚙</button>
 </header>
 
+<section id="stats-note" class="ask" hidden>
+  <h2>使用统计已开启</h2>
+  <p>帮我们了解人乎用得怎么样：每天最多发一次检测次数、字数和分数分布等数字，不含账号、正文和网址。不想分享，点「关闭」就好。<a id="share-what" class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+  <div class="row"><button id="note-ok" class="primary">知道了</button><button id="note-off">关闭</button></div>
+</section>
+
 <section id="bili-offer" hidden>
   <p id="offer-copy"></p>
   <div class="row"><button id="btn-bili-on" class="primary">开启自动标记</button><button id="btn-bili-no" class="link">暂不开启</button></div>
@@ -36,7 +42,7 @@
 <section id="news" hidden>
   <h2 id="news-title">更新了什么</h2>
   <div id="news-list"></div>
-  <div class="row"><button id="btn-news-ok" class="primary">知道了</button><a id="news-all" class="link" target="_blank" rel="noopener" href="https://sibozhu.github.io/ZhiHuman/changelog/">全部更新记录</a></div>
+  <div class="row"><button id="btn-news-ok" class="primary">知道了</button><a id="news-all" class="link" target="_blank" rel="noopener" href="https://zhihuman.web.app/changelog/">全部更新记录</a></div>
 </section>
 
 <section id="controls">
@@ -45,27 +51,21 @@
     <div class="under">
       <small id="text-count"></small>
       <button id="btn-text-clear" class="link" hidden>清空</button>
-      <button id="btn-pdf" class="link" title="选择电脑上的 PDF 文件检测，也可以把文件拖到这里">打开 PDF</button>
+      <button id="btn-pdf" class="link" title="也可以把 PDF 拖到这里">打开 PDF</button>
       <input type="file" id="pdf-file" accept="application/pdf,.pdf" hidden>
       <button id="btn-stop" hidden>停止</button>
       <button id="btn-page" class="primary">检测当前页面</button>
     </div>
   </div>
   <p id="input-hint" class="hint"></p>
+  <p id="column-hint" class="hint" hidden>点「检测当前页面」时会请求授权访问知乎专栏。</p>
   <label class="sw"><span>在网页中高亮<small id="sum-hl" hidden></small></span><input type="checkbox" class="tog" id="opt-hl"></label>
-  <label class="sw"><span>切换页面时自动检测<small>换标签页或打开新页面时自动检测。需要授权读取你打开的网页。</small></span><input type="checkbox" class="tog" id="opt-follow"></label>
+  <label class="sw"><span>切换页面时自动检测<small>需要授权读取你打开的网页。</small></span><input type="checkbox" class="tog" id="opt-follow"></label>
 </section>
 
 <p id="status" role="status" aria-live="polite"></p>
 <progress id="progress" max="1" value="0" hidden></progress>
-
-<section id="allow-box" hidden>
-  <p id="allow-text"></p>
-  <div class="row">
-    <a id="allow-link" target="_blank" rel="noopener">查看核验记录</a>
-    <button id="btn-anyway" hidden>仍然检测</button>
-  </div>
-</section>
+<ol id="answer-list" hidden aria-label="这一页各回答的检测结果"></ol>
 
 <section id="summary" hidden>
   <div class="sum-top">
@@ -85,11 +85,13 @@
   </div>
   <p id="sum-scope" class="muted"></p>
   <details class="more">
-    <summary>更多数字</summary>
+    <summary>详细数字</summary>
     <p id="sum-meta" class="muted"></p>
     <p id="sum-doc" class="muted"></p>
   </details>
-  <a id="sum-report" class="report" target="_blank" rel="noopener" hidden title="在浏览器里打开 GitHub 上的公开申请表,会自动填好这个网址和标题">认为是误报？申请核验</a>
+  <a id="appeal-seen" class="appeal" href="#" hidden title="看读者的申诉和投票">有人申诉</a>
+  <button id="appeal-go" class="appeal" type="button" hidden title="打开人乎网站的提交页：先给你看将要发送的帖子链接、开头一段摘录和分数，你确认后才会发送">认为误报？去申诉</button>
+  <p id="appeal-form" class="appeal muted" hidden><a href="#">认为误报？到网站表单申诉</a></p>
 </section>
 
 <ol id="chunks"></ol>
@@ -99,17 +101,17 @@
   <span class="row"><b id="today"></b>次<span id="week"></span></span>
   <span class="muted" id="all-time"></span>
 </button>
-<section id="share-ask" hidden>
-  <h2>要分享匿名使用统计吗？</h2>
-  <p>默认不分享。同意后，每天最多一次，把检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给人乎的统计服务，用来了解使用量、在官网显示累计数字。每批带一个随机编号，只用来限制每个安装一天一批。不含正文、网址、帖子和账号，随时能在设置里关掉。<a id="share-what" class="link" target="_blank" rel="noopener">具体发什么</a></p>
-  <div class="row"><button id="share-yes" class="primary">分享</button><button id="share-no">不分享</button></div>
+<section id="posts-ask" class="ask" hidden>
+  <h2>也分享检测过的帖子信息？</h2>
+  <p>愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。<a id="posts-what" class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+  <div class="row"><button id="posts-yes">分享帖子信息</button><button id="posts-no">不用</button></div>
 </section>
 <button id="platforms" type="button"><span>自动标记</span><span id="active-sites"></span><span aria-hidden="true">›</span></button>
-<p class="foot-links"><button id="btn-how" class="link">怎么读这个结果</button><a id="feedback" class="link" target="_blank" rel="noopener" title="在新标签页打开反馈表单,会自动填好版本、浏览器和运行方式">反馈问题或建议</a></p>
+<p class="foot-links"><button id="btn-how" class="link">怎么读这个结果</button><a id="feedback" class="link" target="_blank" rel="noopener" title="会自动填好版本和浏览器">反馈问题或建议</a></p>
 </div>
 
 <div id="footprint" hidden>
-  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted">仅存本机</span></header>
+  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted" id="foot-local">仅存本机</span></header>
   <div class="foot-total"><span class="muted">累计完成检测</span><div><b id="foot-count"></b> 次</div><span id="foot-chars"></span></div>
   <h2>近 7 天 <span id="foot-week-total" class="muted"></span></h2>
   <div id="foot-week"></div>
@@ -121,16 +123,15 @@
     <div class="row muted"><span id="foot-start"></span><span id="foot-day"></span></div>
   </details>
   <details class="more"><summary>如何统计</summary>
-    <p class="hint">从升级到 0.21.0 或上次清空后开始计。每完成一次检测计一次，主动和自动分开记；长文先出的预览和最终结果合计一次。直接复用缓存的结果、无痕窗口里的检测不计入。每日次数保留最近 91 天。</p>
+    <p class="hint">每完成一次检测计一次，复用的结果和无痕窗口不计。记录只在本机，可以随时清空。</p>
     <p id="foot-reuse" class="hint"></p>
   </details>
   <section id="shared" hidden><h2>分享给人乎的统计</h2><p id="shared-state" class="hint"></p><button id="shared-settings" class="link">在设置里更改</button></section>
-  <section id="compare" hidden>
-    <h2>同帖对照 <span class="muted">实验</span> <span id="compare-count" class="muted"></span></h2>
-    <div id="compare-ready"></div>
-    <details class="more"><summary id="compare-thin-n"></summary><div id="compare-thin"></div></details>
-    <details class="more"><summary id="compare-waiting-n"></summary><div id="compare-waiting"></div></details>
-    <details class="more"><summary>对照怎么算</summary><p class="hint">同一个帖子累计收到 5 份结果才显示均分，展开和点开的比例各自要有 5 份能观察到的记录。5 份不一定来自 5 个人，也包含你自己。展开或点开不代表读完。帖子编号能定位到具体帖子，所以默认收起。</p></details>
+  <section id="waiting" hidden>
+    <h2 id="waiting-title" tabindex="-1">待发送的帖子信息</h2>
+    <p class="hint">要发送的就是下面这些，点开可查看全部内容或删除。</p>
+    <div id="waiting-list"></div>
+    <button id="waiting-clear" class="link" hidden>全部删除</button>
   </section>
   <button id="foot-clear" class="link">清空记录</button>
 </div>
@@ -142,21 +143,23 @@
 <h3>平台自动标记</h3>
 <section id="feed-row"></section>
 <h3>后台运行</h3>
-<label class="sw"><span>关闭侧边栏后继续检测<small>十分钟没有检测就释放模型占用的内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
+<label class="sw"><span>关闭侧边栏后继续检测<small>闲置十分钟后释放内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
 <section id="community" hidden>
-<h3>匿名使用统计</h3>
-<label class="sw"><span>分享基础统计<small>默认关闭。开启后每天最多一次，把新增的检测次数、主动次数、字数、活跃天数和分数分布发给人乎的统计服务，用于了解使用量和官网的累计数字。不含正文、网址、帖子和账号。会生成一个随机编号，只用来限制每台设备一天一批；关闭时它和待发的数字一起清除。已经计入汇总的数字无法按人撤回。</small></span><input type="checkbox" class="tog" id="share-counts" disabled></label>
+<h3>使用统计与帖子信息</h3>
+<div class="sw"><label for="share-counts">分享使用统计</label><input type="checkbox" class="tog" id="share-counts" aria-describedby="share-counts-about" disabled></div>
+<p id="share-counts-about" class="hint">帮我们了解人乎用得怎么样：每天最多发一次检测次数、字数和分数分布等数字，不含账号、正文和网址。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
 <p id="share-progress" class="hint" hidden></p>
-<div id="detail-row">
-<label class="sw"><span>同帖对照（实验）<small>仅测试版提供，需先开启基础统计。开启后随基础统计一起发送：你检测过的知乎回答和文章、B 站视频、豆瓣长评的编号（能定位到具体帖子）、粗分类、分数、页面上能读到的赞数，以及展开或点开详情的状态。用来和其他人对同一帖子的结果做对照。不含正文和作者。关闭会清除本机的对照和待发记录，已入库的按帖汇总保留。</small></span><input type="checkbox" class="tog" id="share-samples" disabled></label>
-<p id="sample-progress" class="hint" hidden></p>
+<div id="posts-row">
+<div class="sw"><label for="share-posts">分享检测过的帖子信息</label><input type="checkbox" class="tog" id="share-posts" aria-describedby="share-posts-about" disabled></div>
+<p id="share-posts-about" class="hint">愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过；不含正文，只留一个无法还原的指纹。默认关闭。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+<p id="posts-progress" class="hint" hidden></p>
 </div>
 </section>
 <h3>模型</h3>
 <p id="engine-full" class="muted">模型未加载</p>
 <button id="btn-model-del" hidden>删除已下载的模型</button>
 <details class="more" id="speed-box"><summary id="speed-h">检测速度（诊断）</summary>
-<p id="speed-none" class="muted">还没有记录。打开知乎、B 站或豆瓣，等检测标记出现后再来看。</p>
+<p id="speed-none" class="muted">还没有记录。</p>
 <div id="speed" hidden>
   <div id="speed-sites"></div>
   <details class="more">
@@ -165,19 +168,19 @@
   </details>
   <p class="foot-links"><button id="speed-copy" class="link">复制这些数字</button><button id="speed-clear" class="link">清空</button></p>
 </div>
-<p class="muted speed-note">记录站点、时刻、耗时、字数和豆瓣读取次数。检测速度在本机最多保存 80 条。内容、链接和无痕窗口里的检测均不记录。</p>
+<p class="muted speed-note">只在本机保存最近 80 条耗时记录，不含内容和链接。</p>
 </details>
 <h3 id="how">怎么读这个结果</h3>
 <ul>
-      <li>全部计算在本机浏览器完成,页面文本不会上传。</li>
+      <li>检测全部在本机完成，正文不会上传。</li>
       <li id="foot-net"></li>
       <li id="foot-thr"></li>
-      <li>圆环和工具栏图标上的百分比,是有 AI 信号的句子占已检测文字的比例,不等于"这篇文章有百分之多少是 AI 写的"。</li>
-      <li>"全文分类分数"和"估计 AI 占比"是模型另外两个输出,和句子标记各算各的,可能互相不一致。</li>
+      <li>圆环和图标上的百分比是有 AI 信号的句子所占文字比例，不是“AI 写了多少”。</li>
+      <li>“全文分类分数”和“估计 AI 占比”是模型另外两个输出，可能和句子标记不一致。</li>
       <li id="foot-train"></li>
       <li id="foot-chunk"></li>
       <li id="foot-src"></li>
-      <li>高亮只在你的浏览器里显示,不改动网页内容。点侧边栏里的句子可以在网页中定位。</li>
+      <li>高亮只在你的浏览器里显示；点侧边栏里的句子可在网页中定位。</li>
       <li id="foot-allow"></li>
       <li>请不要把这里的结果当作指控任何人的依据。</li>
     </ul>

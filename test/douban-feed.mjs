@@ -3,6 +3,7 @@ import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 
 const origin = "https://movie.douban.com";
 const subject = "/subject/6078003/";
@@ -70,7 +71,7 @@ for (const id of [201, 202, 203, 204, 205]) {
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-douban-feed-"));
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 try {
   cpSync(new URL(process.env.PULSE_TEST ? "../release/pulse-chrome/" : "../dist/", import.meta.url), scratch, { recursive: true });
   writeFileSync(join(scratch, "models", "model_manifest.json"), '{"files":[]}');
@@ -131,9 +132,6 @@ try {
   if (process.env.PULSE_TEST) {
     trialPanel=await browser.newPage();
     await trialPanel.goto("chrome-extension://"+id+"/sidepanel.html");
-    await trialPanel.click("#btn-settings");
-    await trialPanel.waitForSelector("#share-samples:enabled",{visible:true});
-    await trialPanel.click("#share-samples");
   }
   const page = await newPage();
   await page.goto(origin + subject);
@@ -153,15 +151,17 @@ try {
   assert.match(await page.$eval("#embedded .zh-douban-badge", (el) => el.title), /正文（230 字）/);
   assert.match(await page.$eval("#embedded-short .zh-douban-badge", (el) => el.title), /当前 199 字/);
   assert.match(await page.$eval("#first .zh-douban-badge", (el) => el.title), /正文（1320 字）/);
-  assert.equal(await page.$eval("#first h2 .zh-douban-badge", (el) => getComputedStyle(el).position), "static");
+  // In the line of its title; positioned only so that its appeal chip can stand beside it (static/badge-offer.css).
+  assert.equal(await page.$eval("#first h2 .zh-douban-badge", (el) => getComputedStyle(el).position), "relative");
   assert.equal(page.url(), origin + subject);
   assert.deepEqual(overlapped, ["running", ""]);
   if (trialPanel) {
-    await trialPanel.waitForFunction(()=>JSON.parse(localStorage.getItem("outbox-v3"))?.pending.samples?.some(x=>x.type==="movie"&&x.id==="101"&&x.score===50),{timeout:3000});
-    await trialPanel.evaluate(()=>document.getElementById("share-samples").click());
+    // The loopback trial counts detections, on unless switched off. It has no post records.
+    await trialPanel.waitForFunction(()=>JSON.parse(localStorage.getItem("outbox-v3"))?.pending.detections>0,{timeout:3000});
     const pending=await trialPanel.evaluate(()=>JSON.parse(localStorage.getItem("outbox-v3")).pending);
-    assert.ok(!pending.samples && pending.detections>0);
-    console.log("Automatic Douban observation and withdrawal passed");
+    assert.ok(!pending.posts && !pending.samples);
+    assert.equal(await trialPanel.$("#share-posts"), null);
+    console.log("Loopback trial: Douban detections are counted, without post records");
     await trialPanel.close();
   }
   console.log("Douban work pages score folded bodies in place, reuse the native expand request, and prefetch while the previous review is scored.");

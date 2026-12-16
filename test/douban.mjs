@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { appealsBoard, OFFLINE, useSite } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
+import { decodeHandoff, TEXT } from "../src/appeal_rules.js";
 
 const opening = "影片用了持久而安静的铺垫，把人物的犹豫写得具体可信。";
 const body = opening + "结尾有足够的余地去想象。".repeat(20);
@@ -26,10 +28,12 @@ const short = "https://book.douban.com/review/106/";
 const folded = "https://movie.douban.com/review/107/";
 const foldedLocal = "https://movie.douban.com/review/109/";
 const shortMovie = "https://movie.douban.com/review/110/";
+const privateBook = "https://book.douban.com/review/111/";
 const list = "https://movie.douban.com/subject/108/reviews";
 const pages = new Map([
   [movie, review(body, guest, exclude)],
   [book, review(body, member)],
+  [privateBook, review(body, member, '<div class="note-private"></div>')],
   [music, review(body)],
   [group, topic(guest)],
   [privateGroup, topic(member)],
@@ -40,10 +44,17 @@ const pages = new Map([
   [list, review(body)],
 ]);
 
+// The appeals list's switch is on (a stand-in on the loopback): a review's one-click appeal shows where it may.
+const board = await appealsBoard({ submit: true });
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-douban-"));
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 try {
   cpSync(new URL("../dist/", import.meta.url), scratch, { recursive: true });
+  useSite(scratch, board.site);
+  // 「切换页面时自动检测」 asks for every site; a headless browser cannot answer the prompt, so it is granted here.
+  const mf = JSON.parse(readFileSync(join(scratch, "manifest.json"), "utf8"));
+  mf.host_permissions = [...new Set([...mf.host_permissions, ...mf.optional_host_permissions])]; delete mf.optional_host_permissions;
+  writeFileSync(join(scratch, "manifest.json"), JSON.stringify(mf));
   writeFileSync(join(scratch, "models", "model_manifest.json"), '{"files":[]}');
   writeFileSync(join(scratch, "worker.js"), String.raw`
     self.onmessage = ({ data: m }) => {
@@ -103,7 +114,8 @@ try {
   await panel.waitForFunction(() => window.__zhAiDetect.job?.hl.some(Boolean), { timeout: 5000 });
   assert.deepEqual(await panel.evaluate(() => window.__zhAiDetect.job.hl), [{ found: 1, missed: 0 }]);
   assert.equal(await page.evaluate(hasHighlight), false);
-  assert.equal(await panel.$eval("#sum-report", (a) => new URL(a.href).searchParams.get("target")), "https://movie.douban.com/review/101/");
+  // The address the side panel's appeal parts are about (the GitHub request form is gone with the allowlist).
+  assert.equal(await panel.evaluate(() => window.__zhAiDetect.job.url), "https://movie.douban.com/review/101/");
   await panel.click("#opt-hl");
   assert.equal(await panel.$eval("#opt-hl", (el) => el.checked), true);
   await page.waitForFunction(hasHighlight, { timeout: 5000 });
@@ -129,7 +141,8 @@ try {
       position: getComputedStyle(badge).position,
     };
   });
-  assert.deepEqual(layout, { overlap: false, wraps: true, inHeading: true, position: "static" });
+  // Positioned only so that its appeal chip can stand beside it (static/badge-offer.css); it stays in the line.
+  assert.deepEqual(layout, { overlap: false, wraps: true, inHeading: true, position: "relative" });
   console.log("A Douban film review gets one inline title badge, including after a narrow heading re-renders.");
   console.log("Douban film reviews score the visible review body and highlight its own sentences only.");
 
@@ -138,9 +151,30 @@ try {
     if (url !== group) await waitForBadge("done");
     await waitForResult(label);
     assert.equal(await analysed(), body);
-    if (url === book) assert.equal(await panel.$eval("#sum-report", (a) => a.hidden), true);
+    // Signed in, a review is still public by its address (the owner's decision of 12-15): the panel and the title
+    // badge both have the one-click appeal for it.
+    if (url === book) {
+      await panel.waitForSelector("#appeal-go:not([hidden])", { timeout: 5000 });
+      assert.deepEqual(await panel.evaluate(() => [window.__zhAiDetect.job.url, ...["#appeal-seen", "#appeal-go", "#appeal-form"].map((s) => document.querySelector(s).hidden)]), [book, true, false, true]);
+      await page.waitForSelector(`${headingBadge} > .zh-douban-offer`, { timeout: 5000 });
+      assert.deepEqual(await page.$eval(`${headingBadge} > .zh-douban-offer`, (a) => [a.textContent, a.getAttribute("aria-label"), a.parentElement.dataset.zhSide]), ["申诉", TEXT.appealButton, "end"]);
+      // The chip comes out on a hover, to the right of the badge, and opens the hand-off for the review's address.
+      await page.hover(headingBadge);
+      await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "1", { timeout: 2000 }, `${headingBadge} > .zh-douban-offer`);
+      const opened = new Promise((resolve) => browser.once("targetcreated", (t) => resolve(t.url())));
+      await page.click(`${headingBadge} > .zh-douban-offer`);
+      const handoff = decodeHandoff((await opened).split("#")[1]);
+      assert.deepEqual([handoff.url, body.startsWith(handoff.text)], ["https://book.douban.com/review/102/", true]);
+      await page.bringToFront();
+    }
   }
-  console.log("Douban book reviews, music reviews and the first post on a paginated group topic use their own scopes.");
+  // Signed in, on a review the page marks private: no address, and so no appeal entry anywhere.
+  await visit(privateBook);
+  await waitForBadge("done");
+  await waitForResult("豆瓣书评正文");
+  assert.deepEqual(await panel.evaluate(() => [window.__zhAiDetect.job.url, ...["#appeal-go", "#appeal-form"].map((s) => document.querySelector(s).hidden)]), [null, true, true]);
+  assert.equal(await page.$(`${headingBadge} > .zh-douban-offer`), null);
+  console.log("Douban book reviews, music reviews and the first post on a paginated group topic use their own scopes; a review signed in has its appeal entry in the panel and on its badge, unless the page marks it private.");
 
   await visit(short);
   await waitForNotice("字数不足（当前 199 字");
@@ -173,16 +207,28 @@ try {
   console.log("Detail badges recognise local folded bodies, wait for unloaded text, and enforce the 200-character threshold.");
 
   await visit(list);
-  await waitForNotice("检测标记显示在豆瓣的每条短评和长评旁");
+  await waitForNotice("结果标在每条短评和长评旁");
   await visit(privateGroup);
-  await waitForNotice("当前无法确认主帖公开");
+  await waitForNotice("无法确认这个主帖公开");
   await page.$eval("#topic-text", (el) => getSelection().selectAllChildren(el));
   await panel.click("#btn-page");
   await waitForResult("页面选中的文字");
   assert.equal(await analysed(), body);
   assert.deepEqual(extraRequests, []);
   console.log("Douban keeps manual page detection scoped to single posts and reviews. Selection still works.");
+
+  // 「切换页面时自动检测」: a single review is read by itself, with its result and appeal entry; a list page is not.
+  await panel.click("#opt-follow");
+  await panel.waitForFunction(() => document.querySelector("#opt-follow").checked);
+  await page.goto(music);
+  await waitForResult("豆瓣乐评正文");
+  await panel.waitForSelector("#appeal-go:not([hidden])", { timeout: 5000 });
+  assert.equal(await panel.evaluate(() => window.__zhAiDetect.job.url), music);
+  await page.goto(list);
+  await waitForNotice("结果标在每条短评和长评旁");
+  console.log("With automatic detection on, a Douban review page is scored in the panel by itself, with its appeal entry; a list page only says where its marks are.");
 } finally {
   await browser.close();
   rmSync(scratch, { recursive: true, force: true });
+  await board.close();
 }

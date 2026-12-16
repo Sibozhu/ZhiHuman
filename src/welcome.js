@@ -21,3 +21,5 @@ $("start").addEventListener("click", async () => {
 });
 if (!MODEL.remote) { $("start").hidden = true; $("next").hidden = false; }
 $("stats-note").hidden = !endpoint;
+// The same page the side panel's statistics card points to.
+$("stats-what").href = new URL("privacy/#stats", __SITE__).href;

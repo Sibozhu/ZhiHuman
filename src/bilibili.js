@@ -59,6 +59,14 @@ export function spokenLanguage(subtitles) {
   return null;
 }
 
+// The public numbers and names in the video-details response, in the response's own shape and nothing else of it.
+// The response is fetched for the subtitles; a post record may carry these (src/post_read.js). Nothing is asked for them.
+function publicView(data) {
+  const plain = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] != null && typeof o[k] !== "object").map((k) => [k, o[k]]));
+  return { ...plain(data, ["title", "pubdate", "tname", "duration"]), owner: plain(data.owner, ["mid", "name"]),
+    stat: plain(data.stat, ["view", "danmaku", "reply", "favorite", "coin", "share", "like"]) };
+}
+
 // Runs in the page. Returns { status, ... }: "ok" with the cues, "login" when Bilibili wants a login for subtitles,
 // "none" when the video has no subtitles, "translated" when its only Chinese subtitles are Bilibili's machine
 // translation, "foreign" when it has only subtitles in other languages, "error" otherwise.
@@ -84,7 +92,7 @@ export async function readBilibiliSubtitles(href = location.href, fetchJson = de
     const subtitles = player.data?.subtitle?.subtitles ?? [];
     const base = { aid, bvid, cid, title, part: (view.data.pages?.length ?? 1) > 1 ? { p: part?.page ?? 1, title: part?.part ?? "" } : null,
       duration: part?.duration ?? view.data.duration ?? null, loggedIn: nav.data?.isLogin === true, tracks: subtitles.map((t) => t.lan),
-      spoken: spokenLanguage(subtitles) };
+      spoken: spokenLanguage(subtitles), view: publicView(view.data) };
     if (!subtitles.length) return { ...base, status: player.data?.need_login_subtitle && !base.loggedIn ? "login" : "none" };
     const track = pickTrack(subtitles);
     if (!track && subtitles.some((t) => machineTranslated(t) && t.lan === "ai-zh")) return { ...base, status: "translated" };
@@ -105,9 +113,9 @@ async function defaultFetchJson(url, credentials = "include") {
 
 // What the side panel says when there is nothing to score.
 export function subtitleProblem(r) {
-  if (r.status === "login") return "B站只向已登录的用户提供字幕。请在这个标签页登录 B站,然后再点「检测当前页面」。";
-  if (r.status === "none") return "这个视频没有字幕:既没有 UP 主上传的字幕,也没有 B站 AI 字幕,无法检测。";
-  if (r.status === "translated") return "这个视频说的不是中文,它的中文字幕是 B站用 AI 翻译的。机器翻译的文字本身就是 AI 写的,检测它看不出作者有没有用 AI,所以不检测。";
+  if (r.status === "login") return "B 站只给登录用户提供字幕，请登录后再检测。";
+  if (r.status === "none") return "这个视频没有字幕，无法检测。";
+  if (r.status === "translated") return "这个视频的中文字幕是机器翻译的，检测它没有意义，已跳过。";
   if (r.status === "foreign") return `这个视频只有${r.languages?.length ? `「${r.languages.join("」「")}」` : "外语"}字幕。人乎目前只检测中文。`;
   if (r.status === "error") return `读取 B站字幕失败:${r.message}`;
   return null;

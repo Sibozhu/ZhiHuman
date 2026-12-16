@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer";
+import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pageInput, pageLines, pdfParagraphs, pdfTitle } from "../src/pdf_text.js";
 import { directPdfUrl, looksLikePdf, viewerPdfUrl } from "../src/pdf_url.js";
@@ -137,7 +138,7 @@ ${paras.map((p) => `<p>${p}</p>`).join("\n")}
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-pdf-"));
-const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox", OFFLINE] });
 let server;
 try {
   const printPdf = async (markup, file) => {
@@ -257,7 +258,7 @@ try {
   for (const url of ["https://example.org/viewer.html?pdfurl=https://x.org/a.pdf", "chrome-extension://abcdefghijklmnop/options.html", ""]) assert.equal(viewerPdfUrl(url), null);
   for (const path of ["/once.pdf", "/once-taken-over.pdf"]) {
     out = await detect(`${origin}${path}`);
-    assert.match(out.status, /^这个网站没有把 PDF 再交给扩展.*打开 PDF/, path);
+    assert.match(out.status, /^网站没有交出这个 PDF，请先下载到电脑再点「打开 PDF」。$/, path);
   }
   ok("a PDF tab that another viewer has taken over is read from its address; a short page that is not a PDF still says 字数不足; a viewer page's address gives the file's");
 
@@ -276,11 +277,11 @@ try {
   ok("a PDF in an iframe or an embed on a page with little text is read in place of the page, also from another site that serves it to any origin");
 
   out = await detect(`${origin}/elsewhere.html`);
-  assert.equal(out.status, "这个网页嵌入的 PDF 来自其他网站,扩展没有读取它的权限。可以在新标签页单独打开这个 PDF,再点「检测当前页面」。");
+  assert.equal(out.status, "这个 PDF 来自其他网站，请在新标签页打开它再检测。");
   out = await detect(`${origin}/article.html`);
   assert.notEqual(out.input.source, "pdf-embed");
   assert.match(out.input.paragraphs.join("\n"), /small libraries/i);
-  assert.ok(out.input.notes.includes("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。"));
+  assert.ok(out.input.notes.includes("只检测了网页文字；要检测嵌入的 PDF，请在新标签页打开它。"));
   ok("an embedded PDF from a site the extension may not read says to open it in its own tab; an article that also embeds a PDF is checked as an article, with a note");
 
   // A frame that has not loaded yet does not hold the check up: its PDF is downloaded by the panel, and a

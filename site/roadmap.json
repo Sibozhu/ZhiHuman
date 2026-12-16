@@ -55,6 +55,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v0.23.0",
+      "zh": { "title": "使用统计与申诉公示", "detail": "Chrome 版默认开启使用统计，帖子信息单独征求同意；标记和侧边栏可进入申诉公示。" },
+      "en": { "title": "Usage statistics and the appeals board", "detail": "Usage statistics are on by default in Chrome, post information is asked for separately, and badges and the side panel lead to the appeals board." }
+    },
+    {
+      "kind": "release",
       "ref": "v0.21.0",
       "zh": { "title": "七日趋势卡与检测足迹", "detail": "侧边栏查看今日和累计检测次数，足迹只存在本机。" },
       "en": { "title": "Seven-day trend card and local activity", "detail": "See today's and total checks in the side panel. The counters stay on your device." }

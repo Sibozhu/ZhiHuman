@@ -1,16 +1,27 @@
 import {googleEndpoint} from "./pulse-endpoint.mjs";
-// Build the project website for GitHub Pages, including guides and the reviewed allowlist.
+// Build the project website: the home page, the guides, and the appeals board (申诉公示).
 //
 //   node scripts/site.mjs [outdir]     (default _site)
 //
-// Static HTML with relative links, so it works at sibozhu.github.io/ZhiHuman/ and on a custom domain.
-// It also publishes allowlist.json, which the extension downloads at most once a day.
+// Static HTML with relative links. The website is zhihuman.web.app (SITE_URL=https://zhihuman.web.app/,
+// SITE_BASE=/). Without SITE_URL this builds the old GitHub Pages copy at sibozhu.github.io/ZhiHuman/ (docs/ on
+// main): every page there only sends the reader on to the same page on zhihuman.web.app, while the files that
+// installed copies still fetch from it stay as they are (allowlist.json, the schema, the assets, detector/ and
+// downloads/).
+//
+// The appeals pages (/allowlist/, /review/<p>/<t>/<id>, /review/new/) take everything they say and check from
+// src/appeal_rules.js. Their script, assets/appeals.js, is that file and site/appeals.js in one function, built here
+// in plain Node the way the endpoint's build inlines the same file. Two settings come from the environment:
+// APPEALS_DEPLOYMENT (the Apps Script deployment id of the endpoint; without it the pages only read Firestore) and
+// TURNSTILE_SITEKEY (public; the real key is the default). These pages need hosting rules that must be added to the
+// private hosting configuration before they go live: the rewrite of /review/** to review/claim.html, the 301 of
+// /review and /review/ to /allowlist/, the CSP and X-Robots-Tag. test/appeals-site.mjs serves the pages under exactly
+// those rules (its hosting()).
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildIndex, loadEntries, validateAll } from "./allowlist.mjs";
-import { CONTENT_TYPES, REASON_LABEL, TYPE_LABEL } from "../src/allowlist.js";
+import { LIST, TEXT } from "../src/appeal_rules.js";
 import { CHANGELOG, compareVersions } from "../src/changelog.js";
 import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
@@ -38,17 +49,50 @@ if (!INK.startsWith('<svg class="art"')) throw Error("site/ink.svg must start wi
 // A page and its stylesheet or script are cached for an hour each. The address carries the file's hash, so a page
 // never meets the other release's file.
 const stamp = (file) => createHash("sha1").update(readFileSync(join(ROOT, "site", file))).digest("hex").slice(0, 8);
-const CSS_V = stamp("site.css"), JS_V = stamp("progress.js"), INSTALL_V = stamp("install.js");
+const CSS_V = stamp("site.css"), JS_V = stamp("progress.js"), INSTALL_V = stamp("install.js"), HEADER_V = stamp("header.js");
+
+// ---- appeals (申诉公示) settings ----
+// Whether search engines may index the board and the appeal pages (owner's answer to question 1: no). It writes the
+// robots <meta>; the private hosting configuration must send the same as X-Robots-Tag.
+export const APPEALS_INDEXABLE = false;
+const APPEALS_ENDPOINT = googleEndpoint(process.env.APPEALS_DEPLOYMENT);
+// Public by design (it is in every page that shows the widget). Cloudflare's test keys are used by the tests.
+const TURNSTILE_SITEKEY = process.env.TURNSTILE_SITEKEY || "0x4AAAAAAGwdWtphMnUBNYKF";
+if (!/^[0-9A-Za-z_-]{10,64}$/.test(TURNSTILE_SITEKEY)) throw Error("TURNSTILE_SITEKEY does not look like a Turnstile site key");
+// The board's own fixed answer to the old extension's allowlist download: empty, dated the day the allowlist ended,
+// so that every old installation, which keeps the newer of its packed and its downloaded list, takes this one.
+export const EMPTY_ALLOWLIST = { format: 1, updated: "2026-12-15", count: 0, entries: [] };
+
+// assets/appeals.js: the shared rules as `R`, then the pages' own script, in one strict function. The rules file has
+// only `export const` and `export function` (its header says so); anything else is refused here rather than
+// shipped half-converted.
+export function appealsBundle() {
+  const rules = readFileSync(join(ROOT, "src", "appeal_rules.js"), "utf8");
+  const names = [...rules.matchAll(/^export (?:const|function) ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
+  const body = rules.replace(/^export (const|function) /gm, "$1 ");
+  if (/^\s*export\b/m.test(body) || /^\s*import\b/m.test(body)) throw Error("src/appeal_rules.js: only `export const` and `export function` can be bundled");
+  const sha = createHash("sha256").update(rules).digest("hex").slice(0, 12);
+  const own = readFileSync(join(ROOT, "site", "appeals.js"), "utf8");
+  const code = `// Built by scripts/site.mjs from src/appeal_rules.js (sha256 ${sha}) and site/appeals.js.\n(function () {\n"use strict";\n` +
+    `const R = (function () {\n${body}\nreturn { ${names.join(", ")} };\n})();\n${own}\n})();\n`;
+  new Function(code); // a syntax error stops the build, not the page
+  return code;
+}
+const APPEALS_JS = appealsBundle();
+const APPEALS_V = createHash("sha1").update(APPEALS_JS).digest("hex").slice(0, 8);
+const appealsScript = (up) => `<script src="${up}assets/appeals.js?v=${APPEALS_V}" defer></script>`;
+const appealsData = () => `data-endpoint="${esc(APPEALS_ENDPOINT)}" data-sitekey="${esc(TURNSTILE_SITEKEY)}"`;
 // The newest published extension release, whatever version main has reached. Desktop releases are published with
 // --latest=false, so "latest" is always an extension release.
 const ZIP = `${GH}/releases/latest/download/zhihuman-chrome.zip`;
 const FIREFOX_ZIP = `${GH}/releases/latest/download/zhihuman-firefox.zip`;
 const CHROME_STORE = "https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio";
-const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
 const [owner, repoName] = REPO.split("/");
 const BASE = process.env.SITE_BASE || `/${repoName}/`;
 const SITE = new URL((process.env.SITE_URL || `https://${owner.toLowerCase()}.github.io${BASE}`).replace(/\/?$/, "/"));
 const CANONICAL = new URL(process.env.CANONICAL_URL || (REPO === "Sibozhu/ZhiHuman" ? "https://zhihuman.web.app/" : SITE.href));
+// A build for another address than the website's own is the old copy: its pages are redirects (see the top).
+const MIRROR = SITE.href !== CANONICAL.href;
 const SCRIPT_FILE = "downloads/zhihuman-zhihu.user.js";
 const DSH_FILE = "downloads/zhihuman-dsh.tgz";
 const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
@@ -61,15 +105,26 @@ const desktopDmg = (arch) => `${GH}/releases/download/desktop-v${desktopVersion}
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
 const arrow = '<span class="arrow" aria-hidden="true">→</span>';
+// Not for screening papers and coursework (owner, 2026-12-16): the home page under the install links, every page's
+// footer, the long notice in the Chrome guide (#academic, before 讨论页 and PDF) and both READMEs under the badges.
+const CAP = '<svg class="cap" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.5 12 4.5l10 5-10 5z"/><path d="M6 11.6v4.6c1.8 1.5 3.9 2.3 6 2.3s4.2-.8 6-2.3v-4.6"/><path d="M22 9.5v5"/></svg>';
+export const ACADEMIC = {
+  short: "人乎不支持用于学术论文和作业的审查，检测结果不能作为认定学术不端的依据。",
+  footer: "检测结果只是阅读参考，请不要把它当作指控任何人的依据，也不要用来审查学术论文和作业。",
+  guide: "<strong>人乎不支持用于学术审查。</strong>论文照样能检测，但人乎是读帖子时的参考，不为审查学术论文、学位论文和作业而做；请不要用结果判断一篇论文或一份作业是不是 AI 写的，也不要据此举报或处分任何人。",
+};
 
-// One navigation for every page, the home page's. The brand links home; applying for the allowlist starts on the
-// allowlist page. 安装 leads to the overview of the ways to install, except on the home page, where those ways are
-// further down the same page. An item is marked on its own page ("page") and on the pages that belong to it
-// ("true"): the install guides under 安装, the how-to-apply page under 白名单.
-const NAV = [["install/", "安装", /^install\/./, "#other-installs"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", "白名单", /^submit\//]];
+// One navigation for every page, the home page's. The brand links home; appealing starts on the board. 安装 leads to
+// the overview of the ways to install, except on the home page, where those ways are further down the same page. An
+// item is marked on its own page ("page") and on the pages that belong to it ("true"): the install guides under 安装,
+// the appeal pages and the form under 申诉公示.
+const NAV = [["install/", "安装", /^install\/./, "#other-installs"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", TEXT.boardTitle, /^(review|submit)\//]];
 const current = (p, path, within) => (p === path ? ' aria-current="page"' : within?.test(path) ? ' aria-current="true"' : "");
-function page({ path, title, description, body, scripts = "", up = "../".repeat(path.split("/").filter(Boolean).length) || "./" }) {
-  const nav = NAV.map(([p, label, within, onHome]) => `<a href="${!path ? onHome ?? (p.startsWith("#") ? p : up + p) : up + p}"${current(p, path, within)}>${label}</a>`).join("");
+// `robots: false` asks search engines not to index the page; `canonical: false` leaves out the canonical address
+// and the sharing tags (the appeal page answers for every appeal's address). `csp: true` is for the pages served
+// with script-src 'self' (the hosting configuration): the header's height comes from assets/header.js, not inline.
+function page({ path, title, description, body, scripts = "", up = "../".repeat(path.split("/").filter(Boolean).length) || "./", robots = true, canonical = path !== "404", csp = false }) {
+  const nav = NAV.map(([p, label, within, onHome]) => `<a href="${!path ? onHome ?? (p.startsWith("#") ? p : up + p) : up + p}"${current(p, path, within)}>${esc(label)}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -77,7 +132,7 @@ function page({ path, title, description, body, scripts = "", up = "../".repeat(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
-${path === "404" ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${new URL(path, CANONICAL).href}">
+${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canonical ? "\n" : "") : ""}${!canonical ? "" : `<link rel="canonical" href="${new URL(path, CANONICAL).href}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="人乎（ZhiHuman）">
 <meta property="og:title" content="${esc(title)}">
@@ -97,15 +152,15 @@ ${path === "404" ? '<meta name="robots" content="noindex">' : `<link rel="canoni
     <nav aria-label="网站导航">${nav}${ext(GH, "GitHub", "gh")}</nav>
   </div>
 </header>
-<script>{const h=document.querySelector("header.top"),s=()=>document.documentElement.style.setProperty("--header-h",h.offsetHeight+"px");s();if(window.ResizeObserver)new ResizeObserver(s).observe(h)}</script>
+${csp ? `<script src="${up}assets/header.js?v=${HEADER_V}"></script>` : HEADER_SCRIPT}
 <main id="main">
 ${body}
 </main>
 <footer class="bottom">
   <div class="wrap">
-    <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
+    <p class="pull">${ACADEMIC.footer}</p>
     <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}<a href="${up}changelog/">更新记录</a>${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
-    <p class="fine">项目网站没有访问统计。</p>
+    <p class="fine">${esc(TEXT.footer)}见<a href="${up}privacy/#appeals">${esc(TEXT.privacyLabel)}</a>。</p>
   </div>
 </footer>
 ${scripts}
@@ -117,6 +172,10 @@ ${scripts}
 function chromeStoreButton() {
   return ext(CHROME_STORE, `从 Chrome 商店安装 ${arrow}`, "btn primary");
 }
+
+// The header's height, for the scroll padding of #anchors (site.css). Inline on most pages, so it runs before the
+// first paint; from assets/header.js, the same file, on the pages whose CSP refuses inline script.
+const HEADER_SCRIPT = `<script>${readFileSync(join(ROOT, "site", "header.js"), "utf8").trim()}</script>`;
 
 const progressScript = (base = "") => `<script src="${base}assets/progress.js?v=${JS_V}" defer></script>`;
 const installScript = (base = "") => `<script src="${base}assets/install.js?v=${INSTALL_V}" defer></script>`;
@@ -193,7 +252,7 @@ function home() {
     scripts: progressScript() + installScript(),
     body: `
 <section class="scene">${INK}<div class="wrap"><span class="eyebrow"><span aria-hidden="true">人 乎　 /　 开 源 文 本 检 测</span><span class="sr">人乎 / 开源文本检测</span></span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div>${phoneHint()}<div class="home-actions">${chromeStoreButton()}<a href="#start" class="btn">开始使用 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">自愿分享 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" id="other-installs" aria-label="平台示例和其他安装方式">
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p><p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">匿名计数 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" id="other-installs" aria-label="平台示例和其他安装方式">
   <div class="product">
     <div>
       <strong>知乎　/　B 站　/　豆瓣</strong>
@@ -226,8 +285,8 @@ function home() {
   </div>
   <div>
     <h2>内容被误报了？</h2>
-    <p>有写作记录等可核对的证据时，可以<a href="submit/">申请核验</a>。审核通过的内容会标为「已核验」。</p>
-    <a href="allowlist/">查看白名单</a>
+    <p>任何人都可以把帖子<a href="review/new/">放上申诉公示</a>，请读者投票：像人写，还是像 AI。人乎不做评价。</p>
+    <a href="allowlist/">查看申诉公示</a>
   </div>
 </section>
 
@@ -244,7 +303,7 @@ function home() {
   <form method="dialog"><button>关闭</button></form>
   <img alt="">
 </dialog>${pulseUrl ? `
-<details id="method" class="wrap insights"><summary>社区数字怎样计算？</summary><p>仅计入分享了统计的浏览器里的有效检测，实际完成的检测比这里多。长文预览与最终结果合计一次，缓存复用不计。活跃设备日按浏览器配置统计，同一配置一天有检测计一日，不能用来推算人数。统计按收件日汇总，可能包含离线补发。数字入库后，本页十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}`,
+<details id="method" class="wrap insights"><summary>社区数字怎样计算？</summary><p>计入的是没有关闭使用统计的 Chrome 版安装里的有效检测，实际完成的检测比这里多（Firefox、油猴等版本不上报，关闭统计的也不计）。长文预览与最终结果合计一次，缓存复用不计。活跃设备日按浏览器配置统计，同一配置一天有检测计一日，不能用来推算人数。统计按收件日汇总，可能包含离线补发。数字入库后，本页十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}`,
   });
 }
 
@@ -364,7 +423,7 @@ ${body}
   <h2 id="next-steps">下一步</h2>
   <nav class="channel-strip" aria-label="下一步">
     <a href="../../#read"><strong>怎么读检测结果 ${arrow}</strong><span>百分比、初步结果和「仅开头」各是什么意思</span></a>
-    <a href="../../submit/"><strong>被误报了 ${arrow}</strong><span>带上能核对的证据，申请核验</span></a>
+    <a href="../../allowlist/"><strong>被误报了 ${arrow}</strong><span>到申诉公示请读者投票</span></a>
     ${ext(`${GH}/issues`, "<strong>反馈问题 ↗</strong><span>到 GitHub 提一个 Issue</span>")}
   </nav>
 </section>`,
@@ -393,6 +452,7 @@ function chromeGuide() {
   </ol>
 
   <p><strong>英文检测暂时关闭。</strong>当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。英文的讨论页和论文会提示这一点，中文的照常检测。</p>
+  <p class="notice academic" id="academic">${CAP}<span>${ACADEMIC.guide}</span></p>
   <h2 id="openreview">讨论页</h2>
   <p>在 OpenReview 的论文页点<strong>检测当前页面</strong>，投稿正文、每份 review、每条回复会分开检测并各自汇总。不足 200 字的发言不检测。</p>
 
@@ -405,7 +465,7 @@ function chromeGuide() {
   <h2 id="bilibili">在 B 站浏览</h2>
   <p>登录 B 站，开启<strong>哔哩哔哩</strong>（B 站）并授权访问主站、个人空间和搜索页。已开启的用户可点<strong>补齐个人空间和搜索页授权</strong>。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
   <h2 id="zhihu">在知乎浏览</h2>
-  <p>在知乎下点<strong>授权专栏文章页</strong>，即可在专栏标题旁查看标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
+  <p>知乎专栏的授权并在<strong>自动标记</strong>的知乎开关里：打开知乎时一并请求，或在专栏文章页第一次点<strong>检测当前页面</strong>时请求，同意后专栏标题旁也会显示标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>关闭侧边栏后继续检测</strong>。</p>
   <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
   <p>「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
@@ -655,170 +715,139 @@ function macosGuide() {
   });
 }
 
-// ---- allowlist ----
-const targetUrl = (e) => ({
-  "zhihu-answer": `https://www.zhihu.com/answer/${e.target}`,
-  "zhihu-article": `https://zhuanlan.zhihu.com/p/${e.target}`,
-  "zhihu-author": `https://www.zhihu.com/people/${e.target}`,
-})[e.type] ?? e.target;
-const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
+// ---- appeals (申诉公示) ----
+// The pages carry no inline script or style (their CSP is script-src 'self', style-src 'self'). What comes from the
+// endpoint or Firestore is filled in by assets/appeals.js with textContent; what is written here is fixed text.
+const vidNote = (up) => TEXT.vidNote.endsWith(TEXT.privacyLabel)
+  ? `${esc(TEXT.vidNote.slice(0, -TEXT.privacyLabel.length))}<a href="${up}privacy/#appeals">${esc(TEXT.privacyLabel)}</a>。`
+  : esc(TEXT.vidNote);
 
-function entryCard(e) {
-  const scope = CONTENT_TYPES.includes(e.type) ? "content" : "author";
-  const search = [e.id, e.title, e.target, e.submitted_by, TYPE_LABEL[e.type]].join(" ").toLowerCase();
-  const rows = [
-    ["依据", esc(REASON_LABEL[e.reason] ?? e.reason)],
-    e.covers_until ? ["覆盖范围", `${esc(e.covers_until)} 及以前发布的内容`] : null,
-    ["证据", `<ul>${e.evidence.map((ev) => `<li>${ext(ev.url, esc(ev.note || hostOf(ev.url)))}</li>`).join("")}</ul>`],
-    e.ownership ? ["身份证明", e.ownership.method === "well-known"
-      ? ext(new URL("/.well-known/aitext-detector.txt", targetUrl(e)).href, "站点 .well-known 文件")
-      : ext(e.ownership.proof_url, "作者主页上的验证文字")] : null,
-    ["提交", `${ext(`https://github.com/${e.submitted_by}`, esc(e.submitted_by))} · ${esc(e.submitted_at)}`],
-    e.revoked ? ["撤销原因", `${esc(e.revoked.date)}：${esc(e.revoked.reason)}`] : null,
-    e.note ? ["备注", esc(e.note)] : null,
-  ].filter(Boolean);
-  return `<li class="entry" id="${esc(e.id)}" data-type="${esc(e.type)}" data-scope="${scope}"${e.revoked ? " data-revoked" : ""} data-search="${esc(search)}">
-  <span class="stamp${e.revoked ? " void" : ""}" aria-hidden="true">${e.revoked ? "已撤销" : "已核验"}</span>
-  <div class="entry-head">
-    <span class="type">${esc(TYPE_LABEL[e.type] ?? e.type)}</span>
-    <a class="anchor" href="#${esc(e.id)}" aria-label="这条记录的链接">#${esc(e.id)}</a>
-  </div>
-  <h3>${ext(targetUrl(e), esc(e.title))}</h3>
-  <dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
-  <p class="files">${ext(`${GH}/blob/main/allowlist/entries/${e.id}.json`, "记录文件")} · ${ext(`${GH}/commits/main/allowlist/entries/${e.id}.json`, "修改历史")}</p>
-</li>`;
-}
-
-// Under an empty list: what a record will look like. Greyed, marked as an example, and linking nowhere.
-function sampleCard() {
-  const rows = [["依据", "发布时间早于大语言模型普及"], ["证据", "2021 年的网页存档快照"], ["提交", "提交人的 GitHub 用户名 · 提交日期"]];
-  return `<figure class="entry sample" data-scope="content" aria-label="示例记录，不是真实记录">
-  <span class="stamp" aria-hidden="true">已核验</span>
-  <div class="entry-head"><span class="type">知乎回答</span><span class="anchor">示例 · 不是真实记录</span></div>
-  <h3>一篇 2021 年发布的知乎回答</h3>
-  <dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
-  <p class="files">记录文件 · 修改历史</p>
-</figure>`;
-}
-
-// How a request is reviewed: the rules of allowlist/README.md (审核和撤销), sentence for sentence (test/allowlist.mjs
-// holds the page to them), with the forms that go with them.
-const REVIEW_ISSUE = `${GH}/issues/new?template=allowlist-review.yml`;
-function reviewSection() {
-  return `<section class="wrap review" id="review">
-  <h2>审核怎么做</h2>
-  <p class="muted">申请和审核都在 GitHub 上公开进行，任何人都可以查看。</p>
-  <dl>
-    <div><dt>只认能核对的证据</dt><dd>2022 年 11 月 30 日以前的存档快照、草稿的版本历史、手稿照片这类陌生人自己能核对的材料，或者作者本人按申请页的方法证明身份。只说“是我写的”、读者觉得像人写，或者检测分数低，都不能作为依据。</dd></div>
-    <div><dt>通常一周内回复</dt><dd>维护者通常在一周内回复申请：收录、请你补充材料，或者说明为什么不收录。</dd></div>
-    <div><dt>随时可以撤回</dt><dd>申请还没处理时，关闭自己提交的 Issue 就算撤回。已经收录的记录，作者本人可以填${ext(REVIEW_ISSUE, "撤回或复核表")}提一个 Issue 撤下。任何人发现记录有问题，都可以提 PR，给它加上 <code>revoked</code>。撤销的记录不会删除，标明“已撤销”和原因，历史保留在网站和 Git 里。</dd></div>
-    <div><dt>可以申请第二人复核</dt><dd>不同意审核结果时，任何人都可以填${ext(REVIEW_ISSUE, "撤回或复核表")}，写明理由。有其他项目成员时，由没有参加第一次审核的成员复核；暂时没有时，会在 Issue 里说明。</dd></div>
-    <div><dt>读者的 👍 只用来排顺序</dt><dd>觉得申请里的内容是人写的读者，可以给申请的 Issue 点 👍。👍 只用来安排审核的先后，不决定是否收录。</dd></div>
-  </dl>
-</section>`;
-}
-
-function allowlistPage(items, index) {
-  const entries = items.map((i) => i.entry).sort((a, b) => (b.submitted_at > a.submitted_at ? 1 : b.submitted_at < a.submitted_at ? -1 : a.id < b.id ? -1 : 1));
-  const revoked = entries.filter((e) => e.revoked).length;
-  const options = Object.entries(TYPE_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+// /allowlist/: the board. Its address stays: the navigation, the link at the foot of the old extension's side panel and its
+// allowlist/#<entry> links all lead here.
+function boardPage() {
   return page({
-    path: "allowlist/", title: "白名单 · 人乎（ZhiHuman）",
-    description: "经过人工核验、有证据表明是人写的内容、作者和网站。扩展遇到它们会显示「已核验」。",
+    path: "allowlist/", title: TEXT.boardPageTitle, robots: APPEALS_INDEXABLE, csp: true,
+    description: TEXT.lede,
+    scripts: appealsScript("../"),
     body: `
-<section class="wrap page-head">
-  <p class="eyebrow">公开档案</p>
-  <h1>白名单</h1>
-  <p class="lead">这些内容有证据表明是人写的。Chrome 扩展和油猴版会把白名单中的内容标为「已核验」。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
-  <div class="aux">
-    <span><b>${index.count}</b>条生效</span>
-${revoked ? `    <span><b>${revoked}</b>条已撤销</span>\n` : ""}    <span><b>${esc(index.updated ?? "暂无")}</b>最近更新</span>
-    <span><b>JSON</b><a href="../allowlist.json">下载名单</a></span>
+<section class="wrap page-head appeals-head">
+  <h1>${esc(TEXT.boardTitle)}</h1>
+  <p class="lead">${esc(TEXT.lede)}</p>
+  <div class="aux">${["claims", "votes", "today"].map((k) => `
+    <span><b data-stat="${k}">—</b>${esc(TEXT.stats[k])}</span>`).join("")}
   </div>
-  <div class="cta"><a class="btn primary" href="../submit/">被误报了？申请核验 ${arrow}</a></div>
+  <div class="cta"><a class="btn primary" href="../review/new/">${esc(TEXT.submitButton)} ${arrow}</a><a class="btn" href="#how">怎么提交申诉</a></div>
 </section>
-<section class="wrap">
-  ${entries.length ? `<form class="filter" role="search" onsubmit="return false">
-    <label class="sr" for="q">搜索</label>
-    <input id="q" type="search" placeholder="搜索标题、网址、作者或 GitHub 用户名" autocomplete="off">
-    <label class="sr" for="t">类型</label>
-    <select id="t"><option value="">全部类型</option>${options}</select>
+<section class="wrap board" id="appeals" data-page="board" ${appealsData()}>
+  <form class="find" data-find novalidate>
+    <label for="find-url">${esc(TEXT.findLabel)}</label>
+    <div class="find-row"><input id="find-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="贴一个知乎、B 站或豆瓣的帖子链接"><button class="btn" type="submit">查找</button></div>
+    <p class="field-note" data-find-note role="status"></p>
   </form>
-  <p id="shown" class="fine" aria-live="polite"></p>
-  <ol class="entries">${entries.map(entryCard).join("\n")}</ol>
-  <p id="none" class="empty" hidden>没有符合条件的记录。</p>` : `<div class="empty"><p>名单里还没有记录。收录以后，每条记录会像下面的示例一样，写明内容链接、依据、证据和提交人，并附上修改历史。</p></div>
-  ${sampleCard()}`}
+  <div class="sorts" role="group" aria-label="排序">${LIST.sorts.map((s) => `<button type="button" data-sort="${s}" aria-pressed="${s === LIST.sort}">${esc(TEXT.sorts[s])}</button>`).join("")}</div>
+  <p class="board-status" data-status role="status"></p>
+  <ol class="claims" data-list></ol>
+  <div class="board-more"><button type="button" class="btn" data-more hidden>${esc(TEXT.more)}</button></div>
+  <p class="fine" data-last hidden>${esc(TEXT.lastPage)}</p>
+  <p class="fine">${esc(TEXT.listNote)}</p>
+  <noscript><p class="empty">申诉列表需要浏览器允许运行脚本。</p></noscript>
 </section>
-${reviewSection()}`,
-    scripts: entries.length ? '<script src="../assets/allowlist.js"></script>' : "",
-  });
-}
-
-// ---- how to apply ----
-function submitPage() {
-  return page({
-    path: "submit/", title: "申请核验 · 人乎（ZhiHuman）",
-    description: "文章被误报为 AI 写作？提交证据，审核通过后收进白名单。",
-    body: `
-<section class="wrap page-head">
-  <p class="eyebrow">白名单</p>
-  <h1>申请核验</h1>
-  <p class="lead">如果你能证明某篇内容是人写的，可以申请核验，通过后收进白名单。名单和每条申请都在 GitHub 上公开，任何人都可以查看和核对。</p>
-</section>
-<section class="wrap paths">
-  <article class="path primary">
-    <span class="tag">推荐 · 不需要会用 Git</span>
-    <h2 class="card-title">填申请表</h2>
-    <p>填好网址和证据，维护者审核后代你添加。在 Chrome 扩展的检测结果下方，可以直接打开预填了网址和标题的申请表。</p>
-    <div>${ext(ISSUE, `打开申请表 ${arrow}`, "btn primary")}</div>
-  </article>
-  <article class="path">
-    <span class="tag">会用 Git</span>
-    <h2 class="card-title">提交 Pull Request</h2>
-    <p>在 <code>allowlist/entries/</code> 里新建一个 JSON 文件。PR 上的自动检查会核对格式、重复记录和身份证明。</p>
-    <div>${ext(`${GH}/blob/main/allowlist/README.md`, `查看文件格式 ${arrow}`, "btn")}</div>
-  </article>
-</section>
-<section class="wrap prose">
-  <h2><span class="n" aria-hidden="true">01</span>可以申请哪些内容</h2>
-  <div class="table">
-  <table>
-    <thead><tr><th>类型</th><th>范围</th><th>谁可以申请</th></tr></thead>
-    <tbody>
-      <tr><td>知乎回答、知乎文章、网页</td><td>一篇具体的内容</td><td>任何人</td></tr>
-      <tr><td>知乎作者</td><td>这位作者在核验日期及以前发布的回答和文章</td><td>作者本人</td></tr>
-      <tr><td>网站</td><td>这个网站或栏目在核验日期及以前发布的文章</td><td>作者或站长本人</td></tr>
-    </tbody>
-  </table>
-  </div>
-  <p>作者和网站类的记录不覆盖之后发布的内容：那些内容照常检测，标记上会附带说明“作者已核验”。</p>
-
-  <h2><span class="n" aria-hidden="true">02</span>什么证据有用</h2>
+<section class="wrap prose appeals-how" id="how">
+  <h2>怎么提交申诉</h2>
+  <p>${esc(TEXT.submitLede)}</p>
   <ul>
-    <li><strong>发布时间早于大语言模型普及：</strong>2022 年 11 月 30 日（ChatGPT 发布）以前的存档快照，比如 ${ext("https://web.archive.org/", "Wayback Machine")}。</li>
-    <li><strong>写作过程记录：</strong>草稿的版本历史、仓库提交记录、手稿照片。</li>
-    <li><strong>作者本人申请：</strong>按下面的方法证明你就是作者。</li>
+    <li><strong>从人乎扩展：</strong>把指针停在列表卡片的检测标记上点「申诉」，或在侧边栏的检测结果下方点「${esc(TEXT.appealButton)}」。扩展会打开提交页，带上帖子链接、从检测正文开头取出的一段摘录和测得的分数；你看过以后点「${esc(TEXT.confirm)}」才会发送。</li>
+    <li><strong>用网站表单：</strong>贴上帖子链接，再从原文里复制一段粘贴进来。</li>
   </ul>
-  <p>证据要能让陌生人自己核对。只说“这是我自己写的”不算证据。</p>
-
-  <h2><span class="n" aria-hidden="true">03</span>证明身份</h2>
-  <p>申请作者或网站类记录时需要证明身份，两种方式任选一种：</p>
-  <ul>
-    <li><strong>自己的域名：</strong>放一个 <code>/.well-known/aitext-detector.txt</code> 文件，里面写一行 <code>github: 你的GitHub用户名</code>。自动检查会读取这个文件。</li>
-    <li><strong>个人主页：</strong>在知乎个人简介或博客的“关于”页上写 <code>aitext-detector:你的GitHub用户名</code>。由维护者人工确认，合并后可以删掉。</li>
-  </ul>
-
-  <h2><span class="n" aria-hidden="true">04</span>审核流程</h2>
-  <ol class="steps">
-    <li><span>提交申请表或 Pull Request。</span></li>
-    <li><span>自动检查格式、重复记录和身份证明。</span></li>
-    <li><span>维护者核对证据，合并即生效。</span></li>
-    <li><span>网站发布新名单后，扩展会在下次同步时读取它。</span></li>
+  <p><a class="btn primary" href="../review/new/">${esc(TEXT.submitButton)} ${arrow}</a></p>
+</section>
+<section class="wrap prose appeals-rules" id="rules">
+  <h2>${esc(TEXT.rulesTitle)}</h2>
+  <ol class="rules">${TEXT.rules.map((r) => `
+    <li>${esc(r)}</li>`).join("")}
   </ol>
-  <p>如果发现某条记录有问题，任何人都可以提 Pull Request 撤销它。撤销的记录保留在名单里，并标明原因。审核标准、回复时间、怎样撤回和申请复核，见白名单页的<a href="../allowlist/#review">审核怎么做</a>。</p>
-  <p class="fine">核验只说明“有证据表明这篇是人写的”，不代表对内容质量或观点的认可。</p>
 </section>`,
   });
+}
+
+// /review/claim.html answers every /review/<p>/<t>/<id>: the address is the appeal's key, read by the script. The
+// title never carries anything of the post.
+function claimPage() {
+  return page({
+    path: "review/claim.html", up: BASE, robots: APPEALS_INDEXABLE, canonical: false, csp: true,
+    title: TEXT.claimPageTitle, description: "读者对一篇帖子的申诉和投票。",
+    scripts: appealsScript(BASE),
+    body: `
+<section class="wrap appeal" id="appeals" data-page="claim" ${appealsData()}>
+  <noscript><p class="empty">申诉页需要浏览器允许运行脚本。</p></noscript>
+</section>`,
+  });
+}
+
+// /review/new/: the website form, and the page the extension's one-click appeal opens (/submit/#d=… forwards here).
+function newAppealPage() {
+  return page({
+    path: "review/new/", title: TEXT.submitPageTitle, robots: APPEALS_INDEXABLE, csp: true,
+    description: TEXT.submitLede,
+    scripts: appealsScript("../../"),
+    body: `
+<section class="wrap page-head appeals-head">
+  <h1>${esc(TEXT.submitButton)}</h1>
+  <p class="lead">${esc(TEXT.submitLede)}</p>
+</section>
+<section class="wrap appeal-new" id="appeals" data-page="new" ${appealsData()}>
+  <p class="notice" data-notice role="status" hidden></p>
+  <div class="handoff" data-handoff hidden>
+    <h2>${esc(TEXT.willSend)}</h2>
+    <div data-preview></div>
+    <p class="fine">${vidNote("../../")}</p>
+    <div class="actions" data-actions><button class="btn primary" type="button" data-confirm>${esc(TEXT.confirm)}</button><button class="btn" type="button" data-cancel>${esc(TEXT.cancel)}</button></div>
+    <p class="field-error" data-error role="status"></p>
+    <div class="ts" data-ts></div>
+  </div>
+  <form class="appeal-form" data-form novalidate>
+    <div class="field">
+      <label for="post-url">${esc(TEXT.urlLabel)}</label>
+      <input id="post-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://www.zhihu.com/question/…/answer/…">
+      <p class="field-note" data-url-note role="status"></p>
+    </div>
+    <div class="field">
+      <div class="field-row"><label for="excerpt">${esc(TEXT.excerptLabel)}</label><span class="count" data-count>${esc(TEXT.charCount.replace("{n}", "0"))}</span></div>
+      <textarea id="excerpt" rows="8" spellcheck="false" placeholder="${esc(TEXT.excerptHint)}"></textarea>
+      <p class="field-note" data-text-note role="status"></p>
+      <p><button class="btn small" type="button" data-strip hidden>${esc(TEXT.strip)}</button></p>
+      <p class="fine">${esc(TEXT.excerptNote)}</p>
+    </div>
+    <p class="fine">${vidNote("../../")}</p>
+    <div class="actions" data-actions><button class="btn primary" type="submit" data-send disabled>${esc(TEXT.send)}</button></div>
+    <p class="field-error" data-error role="status"></p>
+    <div class="ts" data-ts></div>
+  </form>
+  <noscript><p class="empty">提交申诉需要浏览器允许运行脚本。</p></noscript>
+</section>`,
+  });
+}
+
+// /submit/ was the allowlist's GitHub form. The form now lives at /review/new/ (decisions, 实施中定下的); /submit/ only
+// forwards, for old links and older extensions: a one-click appeal (#d=…) or a form link (#u=…) goes on to
+// /review/new/ with the part after # as it is (it never reaches a server, and a hosting redirect would drop it).
+// Anything else goes to how to appeal on the board.
+function submitForward() {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(TEXT.submitPageTitle)}</title>
+<meta name="robots" content="noindex">
+<script src="../assets/submit.js"></script>
+<noscript><meta http-equiv="refresh" content="0; url=../allowlist/#how"></noscript>
+</head>
+<body>
+<p>误报的帖子可以到<a href="../allowlist/#how">申诉公示</a>提交申诉。</p>
+</body>
+</html>
+`;
 }
 
 function notFound() {
@@ -828,6 +857,31 @@ function notFound() {
   <h1>找不到这个页面</h1>
   <p class="lead">链接可能已经失效。可以去<a href="${BASE}">首页</a>、<a href="${BASE}install/">安装</a>或<a href="${BASE}changelog/">更新记录</a>，也可以${ext(`${GH}/issues`, "到 GitHub 反馈失效的链接 ↗")}。</p>
 </section>` });
+}
+
+// A page of the old copy: straight on to the same page of the website, keeping the query and the #anchor (an old
+// extension links allowlist/#<entry>); without script, the refresh goes to the page itself. The 404 page goes home,
+// except for the address of an appeal (/review/<p>/<t>/<id>), which keeps its path.
+function moved(path) {
+  const to = new URL(path === "404" ? "" : path, CANONICAL).href;
+  const go = path === "404"
+    ? `var p=location.pathname.slice(${JSON.stringify(BASE)}.length);location.replace(${JSON.stringify(to)} + (/^review\\/[a-z]+\\/[a-z]+\\/[A-Za-z0-9]+\\/?$/.test(p) ? p : "") + location.search + location.hash)`
+    : `location.replace(${JSON.stringify(to)} + location.search + location.hash)`;
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人乎的网站已经搬到 ${esc(CANONICAL.host)}</title>
+${path === "404" ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${esc(to)}">`}
+<script>${go}</script>
+<meta http-equiv="refresh" content="0; url=${esc(to)}">
+</head>
+<body>
+<p>人乎的网站已经搬到 ${esc(CANONICAL.host)}：<a href="${esc(to)}">${esc(to)}</a></p>
+</body>
+</html>
+`;
 }
 
 // The policy text lives in site/privacy.html; the Chrome Web Store listing links to /privacy/.
@@ -854,7 +908,7 @@ ${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>$
 }
 function privacyPage() {
   return page({
-    path: "privacy/", title: "隐私政策 · 人乎（ZhiHuman）",
+    path: "privacy/", title: "隐私政策 · 人乎（ZhiHuman）", csp: true,
     description: "人乎（ZhiHuman）处理哪些数据、保存在哪里、会连接哪些外部服务。",
     body: `
 <section class="wrap page-head guide-head">
@@ -867,34 +921,29 @@ ${readFileSync(join(ROOT, "site", "privacy.html"), "utf8")}
 }
 
 export function buildSite(out) {
-  const items = loadEntries();
-  const problems = validateAll(items);
-  if (problems.length) throw new Error(`allowlist has ${problems.length} problem(s); run node scripts/allowlist.mjs check`);
-  const index = buildIndex(items);
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "privacy", "changelog", "roadmap", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "changelog", "roadmap", "install", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
   // Nothing refers to this file any more (the drawing is inline). It stays for one release: a stylesheet cached from
   // the previous one still asks for it.
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
-  writeFileSync(join(out, "index.html"), home());
-  writeFileSync(join(out, "roadmap/index.html"), roadmapPage());
-  writeFileSync(join(out, "install/index.html"), installIndex());
-  writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
-  writeFileSync(join(out, "install/firefox/index.html"), firefoxGuide());
-  writeFileSync(join(out, "install/tampermonkey/index.html"), tampermonkeyGuide());
-  writeFileSync(join(out, "install/dsh/index.html"), dshGuide());
-  writeFileSync(join(out, "install/macos/index.html"), macosGuide());
-  writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
-  writeFileSync(join(out, "submit", "index.html"), submitPage());
-  writeFileSync(join(out, "privacy", "index.html"), privacyPage());
-  writeFileSync(join(out, "changelog", "index.html"), changelogPage());
-  writeFileSync(join(out, "404.html"), notFound());
-  writeFileSync(join(out, "allowlist.json"), JSON.stringify(index));
+  const pages = [["", home], ["roadmap/", roadmapPage], ["install/", installIndex], ["install/chrome/", chromeGuide], ["install/firefox/", firefoxGuide],
+    ["install/tampermonkey/", tampermonkeyGuide], ["install/dsh/", dshGuide], ["install/macos/", macosGuide],
+    ["allowlist/", boardPage], ["review/new/", newAppealPage], ["submit/", submitForward], ["privacy/", privacyPage], ["changelog/", changelogPage]];
+  for (const [path, render] of pages) writeFileSync(join(out, path, "index.html"), MIRROR ? moved(path) : render());
+  // Every appeal's address is answered by this one page (the hosting rewrite of /review/**). The old copy has none:
+  // its 404 page sends an appeal's address on.
+  if (!MIRROR) writeFileSync(join(out, "review", "claim.html"), claimPage());
+  writeFileSync(join(out, "404.html"), MIRROR ? moved("404") : notFound());
+  writeFileSync(join(out, "allowlist.json"), JSON.stringify(EMPTY_ALLOWLIST));
+  // Installed copies and the hosting checks still ask for the schema of the old list.
   copyFileSync(join(ROOT, "allowlist", "schema.json"), join(out, "allowlist", "schema.json"));
   copyFileSync(join(ROOT, "site", "site.css"), join(out, "assets", "site.css"));
-  copyFileSync(join(ROOT, "site", "allowlist.js"), join(out, "assets", "allowlist.js"));
+  copyFileSync(join(ROOT, "site", "grain.svg"), join(out, "assets", "grain.svg"));
+  writeFileSync(join(out, "assets", "appeals.js"), APPEALS_JS);
+  copyFileSync(join(ROOT, "site", "submit.js"), join(out, "assets", "submit.js"));
   copyFileSync(join(ROOT, "site", "install.js"), join(out, "assets", "install.js"));
+  copyFileSync(join(ROOT, "site", "header.js"), join(out, "assets", "header.js"));
   copyFileSync(join(ROOT, "site", "progress.js"), join(out, "assets", "progress.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));
   copyFileSync(join(DOCS, "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
@@ -906,12 +955,11 @@ export function buildSite(out) {
       if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
     }
   }
-  return index;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = resolve(process.argv[2] ?? join(ROOT, "_site"));
-  const index = buildSite(out);
+  buildSite(out);
   if (out === DOCS) syncRoadmapDocs(ROOT, GH, CANONICAL.href);
-  console.log(`site written to ${out} (${index.count} allowlist entries)`);
+  console.log(`site written to ${out}${MIRROR ? " (the GitHub Pages copy)" : APPEALS_ENDPOINT ? "" : " (no APPEALS_DEPLOYMENT: the appeals pages only read Firestore)"}`);
 }

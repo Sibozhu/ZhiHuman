@@ -1,4 +1,5 @@
-# Publishes the project website and the latest allowlist.json to GitHub Pages.
+# Publishes the old GitHub Pages address: pages that redirect to zhihuman.web.app, and the files installed copies
+# still fetch from it (allowlist.json, detector/, downloads/). The website itself is published separately.
 # One-time setup by a repository admin: Settings -> Pages -> Source: GitHub Actions.
 name: Deploy website
 
@@ -8,9 +9,7 @@ on:
     paths:
       - "allowlist/**"
       - "site/**"
-      - "scripts/allowlist.mjs"
       - "scripts/site.mjs"
-      - "src/allowlist.js"
       - "docs/**"
       - "static/icons/**"
       - "package.json"
@@ -34,7 +33,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node scripts/allowlist.mjs check
       - run: node scripts/site.mjs _site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

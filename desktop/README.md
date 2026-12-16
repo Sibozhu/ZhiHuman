@@ -2,7 +2,7 @@
 
 菜单栏里的小组件，在任何应用里检测文字的 AI 写作信号。检测用的是和浏览器扩展相同的模型与推理代码，全部在这台电脑上完成，文字不会上传。
 
-只想安装使用，看下面的「安装」和「用法」就够了；[项目网站上的指南](https://sibozhu.github.io/ZhiHuman/install/macos/)内容相同，步骤更细。
+只想安装使用，看下面的「安装」和「用法」就够了；[项目网站上的指南](https://zhihuman.web.app/install/macos/)内容相同，步骤更细。
 
 ## 安装
 
@@ -10,7 +10,7 @@
 
 需要 macOS 13 或更新版本，Apple 芯片和 Intel 的 Mac 都可以。
 
-安装包在[项目网站指南的「下载」一节](https://sibozhu.github.io/ZhiHuman/install/macos/#download)，那里说明了怎么看这台 Mac 该下哪一个（Apple 芯片版或 Intel 版）。
+安装包在[项目网站指南的「下载」一节](https://zhihuman.web.app/install/macos/#download)，那里说明了怎么看这台 Mac 该下哪一个（Apple 芯片版或 Intel 版）。
 
 双击下载的 `.dmg`，把窗口里的「人乎」拖到旁边的「应用程序」文件夹。所有版本都在 [GitHub 的发布页](https://github.com/Sibozhu/ZhiHuman/releases)，桌面版的标签以 `desktop-v` 开头。
 

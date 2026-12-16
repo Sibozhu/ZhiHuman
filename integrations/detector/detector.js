@@ -1,5 +1,4 @@
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "../../src/language.js";
-import { createMatcher } from "../../src/allowlist.js";
 import { makeChunks } from "../../src/chunk.js";
 import { initFeed } from "../../src/feed.js";
 import { sentenceLevel, summarizeChunk } from "../../src/score_summary.js";
@@ -10,7 +9,7 @@ const zhihu = new URLSearchParams(location.search).get("mode") === "zhihu";
 const el = (id) => document.getElementById(id);
 const prepare = el("prepare"), progress = el("progress"), modelStatus = el("model-status");
 const form = el("paste"), check = el("check"), scoreStatus = el("score-status"), results = el("results");
-let worker, thresholds, job, seq = 0, allowlist, forceBackend, noHalf = false;
+let worker, thresholds, job, seq = 0, forceBackend, noHalf = false;
 
 el("browse").hidden = !zhihu;
 form.hidden = zhihu;
@@ -24,8 +23,6 @@ const feed = initFeed({
   postToWorker: (message) => worker.postMessage(message),
   chunkStats: (result) => summarizeChunk(result, thresholds.token, thresholds.strong),
   thresholds: () => thresholds,
-  allowlist: () => allowlist,
-  allowLink: (id) => new URL(`../allowlist/#${encodeURIComponent(id)}`, location.href).href,
 });
 
 if (zhihu && window.parent !== window) {
@@ -59,12 +56,6 @@ function resetModel(message) {
 prepare.addEventListener("click", async () => {
   prepare.disabled = true;
   modelStatus.textContent = "正在准备模型…";
-  if (zhihu) {
-    try {
-      const response = await fetch("../allowlist.json", { credentials: "omit" });
-      if (response.ok) allowlist = createMatcher(await response.json());
-    } catch { /* The reviewed list is optional when offline. */ }
-  }
   try {
     worker = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
     worker.addEventListener("message", ({ data }) => onWorkerMessage(data));

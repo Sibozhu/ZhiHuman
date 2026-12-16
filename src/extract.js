@@ -1,6 +1,6 @@
 // Injected into the page on demand. Returns the text to analyse; nothing leaves the browser.
 import { Readability } from "@mozilla/readability";
-import { ANSWER_CARDS, FEED_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
+import { ANSWER_CARDS, FEED_CARDS, cardIdentity, cardMeta, questionRoute } from "./zhihu_cards.js";
 import { occurrences, rangeAt, strip, textIndex } from "./text_ranges.js";
 import { looksLikePdf } from "./pdf_url.js";
 import { doubanTarget, doubanTextFilter } from "./douban.js";
@@ -154,7 +154,14 @@ function extractText() {
   if (host === "zhihu.com" || host.endsWith(".zhihu.com")) {
     const route = questionRoute(location.pathname);
     if (route) {
-      const answers = document.querySelectorAll(ANSWER_CARDS).length;
+      const cards = [...document.querySelectorAll(ANSWER_CARDS)], answers = cards.length;
+      // An answer's own address (/question/<q>/answer/<a>) is that one answer, also with 「更多回答」 listed below it:
+      // read whole, like a page with one answer, so that the panel shows its result and appeal entry. Not while it is
+      // folded (阅读全文): then it is the list, as before.
+      const id = route === "answer" ? /\/answer\/(\d+)/.exec(location.pathname)?.[1] : null;
+      const own = id ? cards.find((c) => String(cardIdentity(c)?.id) === id) : null;
+      const body = own?.querySelector(".RichContent-inner .RichText, .RichContent-inner, [itemprop=\"text\"], .RichText.ztext");
+      if (body && !own.querySelector(".RichContent.is-collapsed, .ContentItem-more")) { markRoot(body); return { ...base, source: "zhihu", paragraphs: linesFromLive(body) }; }
       if (route === "question" || answers > 1) return { ...base, source: "zhihu", list: answers, listKind: "question", paragraphs: [] };
     }
     // A list page (home feed, search, topic): many collapsed cards, each handled by the title badges instead.
