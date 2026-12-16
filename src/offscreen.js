@@ -22,7 +22,7 @@ import { ext } from "./ext.js";
 const outgoing = outbox(endpoint);
 function record(source, chars, pct, manual = false) {
   try {
-    if (source === "clear") outgoing.clear();
+    if (source === "clear") { outgoing.clear(); forgetCovers(); }
     recordLocal(source, chars, new Date(), manual);
     if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual);
     if (endpoint) schedulePulse();
@@ -241,6 +241,7 @@ const biliFeed = initFeed({
     // Results belong to the model and thresholds of the version that made them.
     load: () => { const s = stored(BILI_KNOWN); return s?.v === VERSION ? s.all : {}; },
     save: (all) => store(BILI_KNOWN, { v: VERSION, all }),
+    clear: () => drop(BILI_KNOWN),
     ttlMs: 14 * 86400e3, statusTtlMs: 86400e3, max: 400,
   },
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: biliAppeal, offer, onActivity: touch,
@@ -250,6 +251,9 @@ const biliFeed = initFeed({
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
 });
+
+// Clearing the footprint also forgets the B 站 cover results kept on this computer, with their subtitle excerpts.
+function forgetCovers() { biliFeed.forget(); }
 
 // Douban allows one public review read at a time across tabs, with the same gate as Bilibili and no burst.
 const DOUBAN_PAUSE = "douban-pause";

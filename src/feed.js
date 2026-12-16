@@ -453,5 +453,12 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: `${name}-panel-ready` }).catch(() => {});
   }).catch(() => {});
 
-  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, recheckAppeals, get pending() { return queue.length + rest.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
+  // 「清空记录」 in the footprint: what is remembered (with the excerpts kept beside the results) is forgotten here and
+  // in storage. A page that asks again is told nothing is known, and its text is read and scored anew.
+  function forget() {
+    if (!known) return;
+    known.clear(); unsaved.clear();
+    if (remember.clear) remember.clear(); else remember.save({});
+  }
+  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, recheckAppeals, forget, get pending() { return queue.length + rest.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
 }

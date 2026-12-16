@@ -1,8 +1,9 @@
 // Two things the owner set on 2026-12-16, checked in the built website and in a real browser (offline):
 //
 // 1. /privacy/ by the minimum principle: 「一眼看懂」 first (one sentence a point), then each section in a sentence or
-//    two, the full details behind 「细节」 (closed until opened); no version history, nothing about when batches
-//    leave beyond the rhythm; every anchor other pages and the extension link to still there.
+//    two, the details behind 「细节」 (closed until opened, and at most 6,000 characters with all of them open); the
+//    Limited Use statement in sight; no version history, nothing about when batches leave beyond the rhythm; every
+//    anchor other pages and the extension link to still there.
 // 2. 「不用于学术审查」 in four places: the home page under the install links (to install/chrome/#academic), every
 //    page's footer, the long notice in the Chrome guide before 讨论页 and PDF, and both READMEs under the badges.
 import assert from "node:assert/strict";
@@ -46,12 +47,13 @@ await test("privacy: 「一眼看懂」 comes first, 6–7 points of one sentenc
   }
   const all = points.map(text);
   const want = [
-    [/检测在本机/, /正文不会上传/],
-    [/使用统计默认开启/, /第一次检测后半小时/, /每天最多一批/, /检测次数、字数和分数分布/, /为了了解人乎用得怎么样/, /「关闭」/],
-    [/帖子信息默认关闭/, /单独同意/, /标题、作者/, /指纹/, /设置里关掉/],
-    [/申诉公示是公开的/, /Cloudflare/, /Google/],
+    [/检测在本机/, /正文不会上传（申诉时你确认发出的一段摘录除外）/],
+    [/使用统计默认开启/, /开始使用约半小时后攒满 5 次检测发第一批、之后每天最多一批/, /检测次数、字数和分数分布/, /为了了解人乎用得怎么样/, /「关闭」/],
+    [/帖子信息默认关闭/, /单独同意/, /标题、作者/, /指纹/, /让人乎知道你刷到过哪些帖子/, /设置里关掉/],
+    [/申诉公示是公开的/, /帖子链接、摘录、分数、申诉次数和票数所有人都能看到/, /Cloudflare/, /Google/],
     [/Hugging Face/, /ModelScope/],
-    [/删除/, /siboz1995@gmail\.com（不公开）/, /GitHub Issues（公开）/],
+    // Exactly what the side panel can delete, and uninstalling for the rest (the details say how).
+    [/检测足迹、待发数据和模型可以在侧边栏删除，卸载扩展会删除全部/, /siboz1995@gmail\.com（不公开）/, /GitHub Issues（公开）/],
   ];
   want.forEach((res, i) => { for (const re of res) assert.match(all[i], re, `point ${i + 1}: ${re}`); });
 });
@@ -68,13 +70,27 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
     if (id === "stats") { assert.match(part, /^<h2 id="stats">使用统计与帖子信息<\/h2>\s*<p>[^]*?<\/p>\s*$/, "the two sharing items share one opening"); continue; }
     const m = /^<h[23] id="[a-z]+">[^<]+<\/h[23]>\s*((?:<p>[\s\S]*?<\/p>\s*){1,2})<details>\s*<summary>细节<\/summary>[\s\S]*<\/details>\s*$/.exec(part);
     assert.ok(m, `${id}: a sentence or two, then 细节`);
-    assert.ok(text(m[1]).split("。").length - 1 <= 3, `${id}: short: ${text(m[1])}`);
+    // One or two sentences: at most two 。, and nothing after the last one.
+    const opening = text(m[1]).replace(/\s+/g, " ");
+    assert.ok(opening.endsWith("。") && (opening.match(/。/g) ?? []).length <= 2, `${id}: one or two sentences: ${opening}`);
   }
+  // The appeals section opens with what is public, the same as its point above.
+  const appeals = /<h2 id="appeals">[^<]+<\/h2>\s*<p>([\s\S]*?)<\/p>/.exec(POLICY)[1];
+  assert.match(text(appeals), /帖子链接、摘录、分数、申诉次数和票数公开显示/);
+  // The Limited Use statement is in plain sight: the first sentence of 删除和联系, not behind its 「细节」.
+  const contact = /<h2 id="contact">[^<]+<\/h2>\s*<p>([\s\S]*?)<\/p>\s*<details>/.exec(POLICY)[1];
+  assert.match(text(contact), /^扩展对通过 Chrome API 获取的用户数据的使用遵守 Chrome 网上应用店用户数据政策及有限使用要求，这些数据只用于本页列出的检测、展示和统计功能。/);
+  assert.ok(contact.includes('href="https://developer.chrome.com/docs/webstore/program-policies/limited-use"'));
+  // Every party data goes to, the feedback form among them (src/sidepanel.js: a 飞书 form, prefilled).
+  const parties = /<strong>会收到数据的其他方。<\/strong>([^\n]*)<\/p>/.exec(POLICY)?.[1] ?? "";
+  for (const s of ["Google", "Cloudflare", "Hugging Face", "魔搭", "B 站", "豆瓣", "PDF 所在网站", "「反馈问题或建议」", "飞书", "版本、浏览器和运行方式"]) assert.ok(parties.includes(s), `parties: ${s}`);
+  const panel = readFileSync(join(ROOT, "src", "sidepanel.js"), "utf8");
+  assert.ok(panel.includes('"https://my.feishu.cn/share/base/form/') && /"版本": __VERSION__, "浏览器":[^\n]*"运行方式"/.test(panel), "what the page says of the form is what the panel does");
   assert.deepEqual(ids, ["local", "stats", "usage", "posts", "appeals", "models", "userscript", "macos", "contact"]);
   assert.equal((POLICY.match(/<details\b/g) ?? []).length, 8);
   assert.ok(!/<details[^>]*\sopen\b/.test(POLICY), "none opened in the source");
   // What a store's privacy policy must say is still there, inside.
-  for (const s of ["保存多久", "长期保存", "14 天", "Google LLC（美国）", "Cloudflare, Inc.（美国）", "卸载扩展", "不再记录", "有限使用", "mailto:siboz1995@gmail.com", "https://github.com/Sibozhu/ZhiHuman/issues"]) assert.ok(POLICY.includes(s), s);
+  for (const s of ["保存多久", "长期保存", "14 天", "25 小时", "卸载扩展会删除它在本机保存的全部数据", "B 站封面的本机检测结果和摘录", "Google LLC（美国）", "Cloudflare, Inc.（美国）", "卸载扩展", "不再记录", "有限使用", "mailto:siboz1995@gmail.com", "https://github.com/Sibozhu/ZhiHuman/issues"]) assert.ok(POLICY.includes(s), s);
 });
 
 await test("privacy: no version history, no timing beyond the rhythm, the side panel's names", () => {
@@ -187,10 +203,18 @@ try {
       }
       assert.ok(await page.$eval("ul.glance", (u) => u.checkVisibility()), "the points are shown");
       assert.equal(await fits(page), true, `${width}: no sideways scroll`);
+      assert.ok(await page.$eval('#contact + p a[href$="/limited-use"]', (a) => a.checkVisibility()), "the Limited Use statement is shown with everything closed");
+      // Short also when every 「细节」 is open: well under the 8,300 characters of the page it replaced.
+      const closed = await page.$eval("main", (m) => m.innerText.length);
+      await page.$$eval("main details", (ds) => ds.forEach((d) => { d.open = true; }));
+      const opened = await page.$eval("main", (m) => m.innerText.length);
+      assert.ok(closed < 2000 && opened <= 6000, `${width}: ${closed} characters shown, ${opened} with every 「细节」 open`);
+      assert.equal(await fits(page), true, `${width}: no sideways scroll, opened`);
+      await page.$$eval("main details", (ds) => ds.forEach((d) => { d.open = false; }));
       // Tab to the first 「细节」 and open it with Enter, close it with Space.
       await page.$eval("#local + p + details > summary", (s) => s.focus());
       await page.keyboard.press("Enter");
-      assert.equal(await page.$eval("#local + p + details", (d) => d.open && d.querySelector("h3").checkVisibility()), true, "Enter opens it");
+      assert.equal(await page.$eval("#local + p + details", (d) => d.open && d.querySelector("ul").checkVisibility()), true, "Enter opens it");
       await page.keyboard.press("Space");
       assert.equal(await page.$eval("#local + p + details", (d) => d.open), false, "Space closes it");
       await page.close();

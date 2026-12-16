@@ -255,6 +255,24 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   bc.say({ type: "peek", keys: ["bili:BV1xx411c7mD"] });
   await later();
   assert.deepEqual([bc.of("known").length, bc.of("appeal-offer").length], [1, 1], "after a restart too");
+  // 「清空记录」 in the footprint: the results and their excerpts are forgotten, in memory and in storage (with a
+  // `clear` the stored record is removed; without one an empty one is saved).
+  const kept2 = JSON.parse(JSON.stringify(saved));
+  let cleared = 0;
+  const wiped = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember: { ...remember, load: () => kept2, clear: () => { cleared++; } } });
+  wiped.feed.forget();
+  assert.equal(cleared, 1, "the stored record is removed");
+  const wp = wiped.page("bili-feed");
+  wp.say({ type: "peek", keys: ["bili:BV1xx411c7mD"] });
+  await later();
+  assert.deepEqual([wp.of("known").length, wp.of("unknown").length, wp.of("appeal-offer").length], [0, 1, 0], "forgotten: nothing known, no excerpt to offer");
+  b2.feed.forget();
+  assert.deepEqual(saved, {}, "without `clear`: an empty record is saved");
+  const bc2 = b2.page("bili-feed");
+  bc2.say({ type: "peek", keys: ["bili:BV1xx411c7mD"] });
+  await later();
+  assert.deepEqual([bc2.of("known").length, bc2.of("appeal-offer").length], [0, 0], "and the host that remembered it knows nothing of it");
+  saved = kept2;
   // A remembered entry from before (no excerpt) or a damaged one offers nothing, as before.
   saved["bili:BV1xx411c7mD"].x = { text: "x".repeat(R.LIMITS.excerptChars + 1), sc: "head" };
   saved["bili:BV1yy411c7mD"] = { result: saved["bili:BV1xx411c7mD"].result, at: Date.now() };
