@@ -73,7 +73,16 @@ async function launch({ held }) {
     await page.goto(url);
     return page;
   };
-  return { browser, id, extension: (await browser.extensions()).get(id), open, done: async () => { await browser.close(); rmSync(scratch, { recursive: true, force: true }); } };
+  // The extension updated in place: the same folder loaded again under a higher version (Chrome reports "update").
+  const update = async () => {
+    const next = JSON.parse(readFileSync(path));
+    next.version = next.version.replace(/\d+$/, (n) => String(Number(n) + 1));
+    writeFileSync(path, JSON.stringify(next));
+    assert.equal(await browser.installExtension(scratch), id);
+    return next.version;
+  };
+  const worker = async () => (await browser.waitForTarget((t) => t.type() === "service_worker" && t.url() === `chrome-extension://${id}/background.js`)).worker();
+  return { browser, id, extension: (await browser.extensions()).get(id), open, update, worker, done: async () => { await browser.close(); rmSync(scratch, { recursive: true, force: true }); } };
 }
 
 // 1. The switch: the link is gone, switching 知乎 on asks for both sites, and a refusal leaves www.zhihu.com working.
@@ -139,16 +148,18 @@ async function launch({ held }) {
 
 // 2. A reader who never touched the switch opens the panel with the toolbar icon on a column article (which also lets
 // the panel see and read that one page): one sentence says 「检测当前页面」 asks; it asks once.
-async function besideArticle(held) {
+// `fixed`: a panel that cannot ask for optional sites (as in the Firefox build, where optionalSites is false).
+async function besideArticle(held, { fixed = false } = {}) {
   const { id, open, extension, done } = await launch({ held });
   const article = await open(articleUrl, articleHtml);
   await extension.triggerAction(article); // the toolbar icon: the real side panel, beside the article
   const panel = await (await article.browser().waitForTarget((t) => t.url() === `chrome-extension://${id}/sidepanel.html`)).asPage();
   const errors = []; panel.on("pageerror", (e) => errors.push(e.message));
   await panel.evaluateOnNewDocument(prompt);
+  if (fixed) await panel.evaluateOnNewDocument(() => Object.defineProperty(chrome.scripting, "registerContentScripts", { value: undefined }));
   await panel.setViewport({ width: 360, height: 700 });
   await panel.reload();
-  await panel.waitForSelector(hint, { timeout: 5000 });
+  if (!fixed) await panel.waitForSelector(hint, { timeout: 5000 });
   await panel.waitForSelector("#model-box[hidden]");
   return { article, panel, errors, done };
 }
@@ -208,5 +219,43 @@ const hint = "#column-hint:not([hidden])";
     assert.equal((await said(panel)).log.length, 1, "granted: no second request");
     assert.deepEqual(errors, []);
     console.log("A reader who accepts has the article checked in that click and its title badged.");
+  } finally { await done(); }
+}
+
+// 3. A build whose panel cannot ask for optional sites (Firefox: optionalSites is false, and the sentence is removed):
+// 「检测当前页面」 on a column article asks for nothing and checks the page. Before the fix, a missing sentence read as
+// one on screen, and the click asked for both 知乎 sites.
+{
+  const { panel, errors, done } = await besideArticle(false, { fixed: true });
+  try {
+    assert.equal(await panel.$("#column-hint"), null, "no sentence where nothing can be asked");
+    await panel.click("#btn-page");
+    await panel.waitForFunction(() => window.__zhAiDetect?.job?.results?.some(Boolean), { timeout: 10000 });
+    assert.equal(await panel.evaluate(() => window.__zhAiDetect.job.title), "专栏文章");
+    assert.deepEqual((await said(panel)).log, [], "no permission request");
+    assert.deepEqual(errors, []);
+    console.log("Where the panel cannot ask for optional sites, 「检测当前页面」 on a column article asks for nothing.");
+  } finally { await done(); }
+}
+
+// 4. An update drops the scripts an extension registered itself. Where 知乎专栏 access is held, the background
+// registers the column script again at once: badges on column articles without opening the side panel. Without the
+// access, nothing is registered.
+for (const held of [true, false]) {
+  const { open, update, worker, done } = await launch({ held });
+  try {
+    const scripts = async () => (await worker()).evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id));
+    assert.deepEqual(await scripts(), [], "nothing registered before the panel ever opened");
+    await update();
+    const deadline = Date.now() + 5000;
+    while (held && !(await scripts()).length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, held ? 0 : 1000));
+    assert.deepEqual(await scripts(), held ? ["zhihu-column"] : [], held ? "registered again on update" : "no access: nothing registered");
+    if (held) {
+      const article = await open(articleUrl, articleHtml);
+      await article.waitForSelector(".Post-Title .zhai-badge", { timeout: 10000 });
+    }
+    console.log(held ? "After an update, the column script is registered again by the background, and articles get their badge with the panel closed."
+      : "After an update without 知乎专栏 access, nothing is registered.");
   } finally { await done(); }
 }

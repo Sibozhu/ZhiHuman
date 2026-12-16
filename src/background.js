@@ -1,6 +1,7 @@
 import { ext } from "./ext.js";
 import { badgeFor, getSeen, news, setSeen } from "./changelog.js";
 import { openTarget } from "./appeal_offer.js";
+import { restoreColumn } from "./zhihu_column.js";
 
 // Chrome opens the panel through the sidePanel API; Firefox has no such API and shows the same
 // page in a sidebar instead. Chrome's call names the window, Firefox's acts on the active window,
@@ -97,6 +98,14 @@ ext.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") ext.tabs.create({ url: ext.runtime.getURL("welcome.html") });
   mark(reason === "install" ? async () => { if ((await getSeen()) === null) await setSeen(VERSION); } : undefined);
 });
+// An update drops the 知乎专栏 script the side panel registered (src/zhihu_column.js): where the access is still
+// held, it is registered again here, without waiting for the panel to be opened. Chrome only: Firefox declares no
+// optional 知乎 site.
+if (!__FIREFOX__ && ext.scripting?.registerContentScripts) {
+  ext.runtime.onInstalled.addListener(({ reason }) => {
+    if (reason === "update") restoreColumn(ext).catch((e) => console.warn("registering the 知乎专栏 script failed", e));
+  });
+}
 ext.runtime.onStartup.addListener(() => mark()); // the mark does not survive a restart of the browser by itself
 // The panel has recorded it; clearing here does not depend on reading that back.
 ext.runtime.onMessage.addListener((m) => { if (m?.type === "news-seen") marking = marking.then(clearMark); });

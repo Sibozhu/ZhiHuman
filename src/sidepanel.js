@@ -12,6 +12,7 @@ import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.
 import { createAppealsStore } from "./appeals_store.js";
 import { appealOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
+import { COLUMN_ID, COLUMN_ORIGINS, COLUMN_PAGES, restoreColumn } from "./zhihu_column.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
 import { doubanReviewUrl, publicUrl, route, isDoubanWork, isDoubanPage } from "./douban.js";
@@ -928,11 +929,8 @@ function locateFromEvent(e) {
 // sites in that click; a reader who never touches the switch (it is on by default) is asked once, by the click on
 // 「检测当前页面」 on a column article. A declined request leaves www.zhihu.com working and the switch on, and
 // switching 知乎 off takes nothing away: the column badges then follow the switch, like those on www.zhihu.com.
-const columnId = "zhihu-column", columnIds = [columnId];
-const columnOrigins = ["https://zhuanlan.zhihu.com/*"], columnPages = ["https://zhuanlan.zhihu.com/p/*"];
-const zhihuOrigins = { origins: ["https://www.zhihu.com/*", ...columnOrigins] };
+const zhihuOrigins = { origins: ["https://www.zhihu.com/*", ...COLUMN_ORIGINS] };
 const optionalSites = !__FIREFOX__ && !!ext.scripting?.registerContentScripts;
-const columnScript = { id: columnId, matches: columnPages, js: ["zhihu_feed.js"], css: ["zhihu_feed.css"], runAt: "document_idle" };
 let columnReady = false, onColumnPage = false;
 // Badges on column articles wherever the access is there, however it was given (also from Chrome's own menu), and
 // none where it was taken away. One check at a time: two at once would register the script twice.
@@ -940,20 +938,18 @@ let columnSync = Promise.resolve();
 const syncColumn = () => (columnSync = columnSync.then(checkColumn, checkColumn));
 async function checkColumn() {
   try {
-    const registered = (await ext.scripting.getRegisteredContentScripts({ ids: columnIds })).length > 0;
-    const granted = await ext.permissions.contains({ origins: columnOrigins });
-    if (granted && !registered) {
-      await ext.scripting.registerContentScripts([columnScript]);
+    const { granted, registered, added } = await restoreColumn(ext);
+    if (added) {
       // Open articles get their badges too, without reloading the reader's page.
-      for (const tab of await ext.tabs.query({ url: columnPages })) {
+      for (const tab of await ext.tabs.query({ url: COLUMN_PAGES })) {
         const target = { tabId: tab.id };
         await ext.scripting.insertCSS({ target, files: ["zhihu_feed.css"] }).catch(() => {});
         await ext.scripting.executeScript({ target, files: ["zhihu_feed.js"] }).catch(() => {});
       }
     }
     if (registered && !granted) {
-      await ext.scripting.unregisterContentScripts({ ids: columnIds });
-      for (const tab of await ext.tabs.query({ url: columnPages })) {
+      await ext.scripting.unregisterContentScripts({ ids: [COLUMN_ID] });
+      for (const tab of await ext.tabs.query({ url: COLUMN_PAGES })) {
         ext.tabs.sendMessage(tab.id, { type: "column-stop" }).catch(() => {});
       }
     }
@@ -1001,7 +997,9 @@ textClear.addEventListener("click", () => { els.text.value = ""; showInput(); el
 els.page.addEventListener("click", () => {
   showInput();
   // On a column article whose access was never asked for, the sentence under the button says this click asks.
-  if (!els.text.value.trim() && !$("column-hint")?.hidden) { askColumn().finally(() => analysePage()); return; }
+  // Only where the panel can ask at all (Chrome; the hint is removed elsewhere) and the sentence is there to be read.
+  const hint = $("column-hint");
+  if (optionalSites && hint && !hint.hidden && !els.text.value.trim()) { askColumn().finally(() => analysePage()); return; }
   if (!els.text.value.trim()) { analysePage(); return; }
   const run = beginRun();
   analyse({ paragraphs: els.text.value.split(/\n+/), title: "粘贴的文本", source: "paste", tabId: null }, run);
