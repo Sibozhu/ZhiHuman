@@ -26,7 +26,7 @@ $("extension-name").textContent = extensionName;
 
 const DEFAULT_CHUNK = 800;
 const platforms = [
-  { id: "feed", name: "知乎", icon: "知", note: "回答 · 文章", extra: "column-access", action: "授权专栏文章页" },
+  { id: "feed", name: "知乎", icon: "知", note: "回答 · 文章" },
   { id: "bili", name: "哔哩哔哩", icon: "哔", note: "需要登录 B 站并授权。", extra: "bili-extend", action: "补齐个人空间和搜索页授权" },
   { id: "douban", name: "豆瓣", icon: "豆", note: "作品评论、笔记和社区长文。" },
 ];
@@ -923,6 +923,70 @@ function locateFromEvent(e) {
   return true;
 }
 
+// 知乎专栏 (zhuanlan.zhihu.com) is not a required site: adding it would make Chrome disable the extension on update
+// until each reader accepted it. Its access belongs to the 知乎 switch instead. Switching 知乎 on asks for both 知乎
+// sites in that click; a reader who never touches the switch (it is on by default) is asked once, by the click on
+// 「检测当前页面」 on a column article. A declined request leaves www.zhihu.com working and the switch on, and
+// switching 知乎 off takes nothing away: the column badges then follow the switch, like those on www.zhihu.com.
+const columnId = "zhihu-column", columnIds = [columnId];
+const columnOrigins = ["https://zhuanlan.zhihu.com/*"], columnPages = ["https://zhuanlan.zhihu.com/p/*"];
+const zhihuOrigins = { origins: ["https://www.zhihu.com/*", ...columnOrigins] };
+const optionalSites = !__FIREFOX__ && !!ext.scripting?.registerContentScripts;
+const columnScript = { id: columnId, matches: columnPages, js: ["zhihu_feed.js"], css: ["zhihu_feed.css"], runAt: "document_idle" };
+let columnReady = false, onColumnPage = false;
+// Badges on column articles wherever the access is there, however it was given (also from Chrome's own menu), and
+// none where it was taken away. One check at a time: two at once would register the script twice.
+let columnSync = Promise.resolve();
+const syncColumn = () => (columnSync = columnSync.then(checkColumn, checkColumn));
+async function checkColumn() {
+  try {
+    const registered = (await ext.scripting.getRegisteredContentScripts({ ids: columnIds })).length > 0;
+    const granted = await ext.permissions.contains({ origins: columnOrigins });
+    if (granted && !registered) {
+      await ext.scripting.registerContentScripts([columnScript]);
+      // Open articles get their badges too, without reloading the reader's page.
+      for (const tab of await ext.tabs.query({ url: columnPages })) {
+        const target = { tabId: tab.id };
+        await ext.scripting.insertCSS({ target, files: ["zhihu_feed.css"] }).catch(() => {});
+        await ext.scripting.executeScript({ target, files: ["zhihu_feed.js"] }).catch(() => {});
+      }
+    }
+    if (registered && !granted) {
+      await ext.scripting.unregisterContentScripts({ ids: columnIds });
+      for (const tab of await ext.tabs.query({ url: columnPages })) {
+        ext.tabs.sendMessage(tab.id, { type: "column-stop" }).catch(() => {});
+      }
+    }
+    columnReady = granted;
+  } catch { columnReady = false; }
+  $("feed-note").textContent = columnReady ? "回答 · 文章 · 专栏" : "回答 · 文章";
+  renderColumnHint();
+}
+// Asks for both 知乎 sites. It must be called inside the reader's click: the request goes out before anything is
+// awaited. Resolves once the answer is applied; a refusal is remembered, so that 「检测当前页面」 asks only once.
+async function askColumn() {
+  try { localStorage.setItem("column-offer", "0"); } catch { /* storage unavailable */ }
+  renderColumnHint();
+  let granted = false;
+  try { granted = await ext.permissions.request(zhihuOrigins); } catch (e) { console.warn("知乎专栏 access not requested", e); }
+  await syncColumn();
+  return granted;
+}
+// The one sentence under the button, on a column article whose access is still to be asked for. Without that access
+// the panel sees the article's address only after the toolbar icon was clicked on it (the way the panel is opened
+// there); elsewhere 「检测当前页面」 asks nothing and says to click the icon, as before. "column-offer" is "0" once
+// asked, and also where an earlier version's card for 知乎专栏 was dismissed.
+function renderColumnHint() {
+  const hint = $("column-hint"); if (!hint) return;
+  let asked = false; try { asked = localStorage.getItem("column-offer") === "0"; } catch { /* storage unavailable */ }
+  hint.hidden = !optionalSites || !onColumnPage || !els.feed.checked || columnReady || asked || !!els.text.value.trim();
+}
+if (optionalSites) {
+  ext.permissions.onRemoved?.addListener(syncColumn);
+  ext.permissions.onAdded?.addListener(syncColumn);
+  void syncColumn();
+} else $("column-hint")?.remove();
+
 // One button: with text in the box it scores that text, with the box empty it scores the page.
 const textCount = $("text-count"), textClear = $("btn-text-clear");
 function showInput() {
@@ -930,11 +994,14 @@ function showInput() {
   els.page.textContent = has ? "检测这段文字" : "检测当前页面";
   textCount.textContent = has ? `${countTextChars(els.text.value)} 字` : "";
   textClear.hidden = !has;
+  renderColumnHint();
 }
 els.text.addEventListener("input", showInput);
 textClear.addEventListener("click", () => { els.text.value = ""; showInput(); els.text.focus(); });
 els.page.addEventListener("click", () => {
   showInput();
+  // On a column article whose access was never asked for, the sentence under the button says this click asks.
+  if (!els.text.value.trim() && !$("column-hint")?.hidden) { askColumn().finally(() => analysePage()); return; }
   if (!els.text.value.trim()) { analysePage(); return; }
   const run = beginRun();
   analyse({ paragraphs: els.text.value.split(/\n+/), title: "粘贴的文本", source: "paste", tabId: null }, run);
@@ -1076,49 +1143,6 @@ if (REMOTE) {
   }).catch(() => showModel(MODEL_PROMPT));
 }
 
-// The optional column origin belongs to the Zhihu switch. A declined
-// permission never disables the already-authorized www.zhihu.com feed.
-const column = $("column-access");
-const columnId = "zhihu-column", columnIds = [columnId];
-const columnOrigins = ["https://zhuanlan.zhihu.com/*"], columnPages = ["https://zhuanlan.zhihu.com/p/*"];
-const optionalSites = !__FIREFOX__ && !!ext.scripting?.registerContentScripts;
-let columnReady = false;
-async function syncColumn() {
-  if (!optionalSites) return;
-  column.disabled = true;
-  try {
-    const registered = (await ext.scripting.getRegisteredContentScripts({ ids: columnIds })).length > 0;
-    columnReady = registered && await ext.permissions.contains({ origins: columnOrigins });
-    if (registered && !columnReady) {
-      await ext.scripting.unregisterContentScripts({ ids: columnIds });
-      for (const tab of await ext.tabs.query({ url: columnPages })) {
-        ext.tabs.sendMessage(tab.id, { type: "column-stop" }).catch(() => {});
-      }
-    }
-    $("feed-note").textContent = columnReady ? "回答 · 文章 · 专栏" : "回答 · 文章";
-  } catch { columnReady = false; }
-  finally { column.disabled = false; column.hidden = columnReady || !els.feed.checked; }
-}
-if (optionalSites) {
-  column.addEventListener("click", async () => {
-    column.disabled = true;
-    try {
-      if (await ext.permissions.request({ origins: columnOrigins })) {
-        await ext.scripting.registerContentScripts([{ id: columnId, matches: columnPages, js: ["zhihu_feed.js"], css: ["zhihu_feed.css"], runAt: "document_idle" }]);
-        // Apply to open articles too, without reloading a reader's page.
-        for (const tab of await ext.tabs.query({ url: columnPages })) {
-          const target = { tabId: tab.id };
-          await ext.scripting.insertCSS({ target, files: ["zhihu_feed.css"] }).catch(() => {});
-          await ext.scripting.executeScript({ target, files: ["zhihu_feed.js"] }).catch(() => {});
-        }
-      }
-    } catch (e) { column.textContent = "授权未完成，点此重试"; column.title = String(e.message); }
-    finally { await syncColumn(); offerPlatform(); }
-  });
-  ext.permissions.onRemoved?.addListener(syncColumn);
-  void syncColumn().then(offerPlatform);
-}
-
 // ---- zhihu list badges ----
 let feedOn = true; try { feedOn = localStorage.getItem("feed") !== "0"; } catch { /* storage unavailable */ }
 if (els.feed) els.feed.checked = feedOn;
@@ -1148,12 +1172,13 @@ const syncBg = () => {
   const enabled = platforms.filter(({ id }) => $("opt-" + id)?.checked);
   $("active-sites").textContent = enabled.map(({ name }) => name === "哔哩哔哩" ? "B 站" : name.replace("电影", "")).join(" · ") || "已关闭";
   if (els.feedBg) els.feedBg.disabled = !enabled.length;
-  column.hidden = !optionalSites || !feedOn || columnReady;
 };
 if (els.feedBg) { els.feedBg.checked = feedBg; syncBg(); }
 els.feed?.addEventListener("change", () => {
   feedOn = els.feed.checked;
-  offerPlatform();
+  // Switched on: ask for 知乎专栏 together with www.zhihu.com, inside this click. Declining keeps the switch on.
+  if (feedOn && optionalSites) void askColumn();
+  renderColumnHint();
   syncBg();
   try { localStorage.setItem("feed", feedOn ? "1" : "0"); } catch { /* storage unavailable */ }
   toEngine({ t: "settings" });
@@ -1194,28 +1219,26 @@ async function reconcileBili() {
 // reader who has a Bilibili page in front of them is asked once instead, and one click switches them on.
 const biliOffer = $("bili-offer");
 let offerSeq = 0;
+// The page in front also decides the sentence about 知乎专栏 under 「检测当前页面」.
 async function offerPlatform() {
   if (!biliOffer?.isConnected || !optionalSites) return;
   const seq = ++offerSeq;
   biliOffer.hidden = true;
   try {
     const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
-    if (seq !== offerSeq || !$("news").hidden) return;
-    const article = tab?.url?.startsWith("https://zhuanlan.zhihu.com/p/");
-    if (article) {
-      if (!feedOn || columnReady || column.disabled || localStorage.getItem("column-offer") === "0") return;
-    } else if (biliEl.checked || localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0"
+    if (seq !== offerSeq) return;
+    onColumnPage = !!tab?.url?.startsWith("https://zhuanlan.zhihu.com/p/");
+    renderColumnHint();
+    if (!$("news").hidden || biliEl.checked || localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0"
         || !BILI_SITES.some(site => tab?.url?.startsWith(site.slice(0, -1)))) return;
-    biliOffer.dataset.site = article ? "column" : "bili";
-    $("offer-copy").textContent = article ? "授权访问知乎专栏，在文章标题旁显示检测结果。"
-      : "在视频封面显示字幕检测结果，需要登录 B 站并授权。";
+    $("offer-copy").textContent = "在视频封面显示字幕检测结果，需要登录 B 站并授权。";
     biliOffer.hidden = false;
   } catch { /* the active tab may have closed */ }
 }
 if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) { $("bili-row").remove(); biliExtend.remove(); biliOffer?.remove(); }
 else if (biliEl) {
-  $("btn-bili-on").addEventListener("click", () => { biliOffer.hidden = true; (biliOffer.dataset.site === "column" ? column : biliEl).click(); }); // the switch's own handler asks for the permission, inside this click
-  $("btn-bili-no").addEventListener("click", () => { biliOffer.hidden = true; try { localStorage.setItem(biliOffer.dataset.site + "-offer", "0"); } catch { /* storage unavailable */ } });
+  $("btn-bili-on").addEventListener("click", () => { biliOffer.hidden = true; biliEl.click(); }); // the switch's own handler asks for the permission, inside this click
+  $("btn-bili-no").addEventListener("click", () => { biliOffer.hidden = true; try { localStorage.setItem("bili-offer", "0"); } catch { /* storage unavailable */ } });
   ext.runtime?.onMessage?.addListener((m) => { if (m?.type === "action-clicked") setTimeout(offerPlatform, 300); });
   ext.tabs?.onActivated?.addListener(() => { offerPlatform(); });
   ext.tabs?.onUpdated?.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === "complete")) offerPlatform(); });

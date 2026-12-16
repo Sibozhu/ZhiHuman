@@ -148,7 +148,7 @@ Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman 
 
 ## Browse Zhihu answers
 
-In Chrome, open **自动标记** (Automatic badges) and select **授权专栏文章页** under Zhihu to enable badges next to column titles. Long answers show a preview before the score for the analyzed portion arrives.
+In Chrome, access to Zhihu columns is part of the Zhihu switch under **自动标记** (Automatic badges): switching Zhihu on asks for it, and so does the first click on **检测当前页面** on a column article; once allowed, badges also appear next to column titles. Long answers show a preview before the score for the analyzed portion arrives.
 
 The Chrome extension and Tampermonkey show a badge per Zhihu answer. The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
 

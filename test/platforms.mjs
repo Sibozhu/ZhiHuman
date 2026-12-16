@@ -42,10 +42,9 @@ try {
   await panel.bringToFront();
   assert.ok(Object.values(await switches()).every(v => !v));
   await panel.click("#platforms");
-  assert.equal(await panel.$eval("#column-access", e => e.hidden), true);
+  // No separate link for 知乎专栏: switching 知乎 on asks for it (granted here, so Chrome shows no prompt).
+  assert.equal(await panel.$("#column-access"), null);
   await panel.click("#opt-feed");
-  await panel.waitForSelector("#column-access:not([disabled])", { visible: true });
-  await panel.click("#column-access");
   await article.waitForSelector(".Post-Title .zhai-badge", { timeout: 5000 });
   await panel.click("#opt-bili");
   await panel.waitForFunction(() => document.querySelector("#active-sites").textContent.includes("B 站"), { timeout: 5000 });
