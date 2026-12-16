@@ -44,7 +44,7 @@ export function fields(r, build) {
   for (const [key, def] of Object.entries(site.extra)) rows.push([def.name, extra(def, r.x?.[key])]);
   add("检测分数", r.s + "%");
   add("检测的字数", r.c);
-  add("全文字数", r.total, "未发送（只在检测了开头部分、并且知道全文多长时才有）");
+  add("全文字数", r.total, "未发送");
   add("句子数", r.sents, "未发送");
   add("检测范围", pick(SCOPE, r.scope));
   add("你当时所在的页面", pick(WHERE, r.where));
@@ -107,7 +107,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
   // version cannot draw (a damaged queue, another version's) still gets a line, and can be deleted.
   function row({ r, build, sentOut }) {
     const box = make("details", "", "post"), head = make("summary"), line = make("p");
-    const remove = make("button", sentOut ? "从本机删除（可能已经送达）" : "删除这条", "link");
+    const remove = make("button", sentOut ? "删除（可能已送达）" : "删除这条", "link");
     const waits = () => (sentOut ? [make("small", "已发出，等待确认")] : []);
     let key = null;
     try {
@@ -131,7 +131,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     return box;
   }
   const part = (focused) => (!focused ? null : focused.tagName === "SUMMARY" ? "summary" : focused.tagName === "A" ? "a" : "button");
-  const none = make("span", "现在没有等待发送的记录。自动检测完一个帖子后，它会出现在这里。"), more = make("button", "", "link");
+  const none = make("span", "暂无待发送的记录。"), more = make("button", "", "link");
   more.onclick = () => {
     const from = shown;
     shown += PAGE;
@@ -206,15 +206,17 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     let q = null;
     try { q = JSON.parse(localStorage.getItem(QUEUE)); } catch { /* damaged queue */ }
     if (!q || typeof q !== "object") q = null;
-    const pending = q?.pending?.detections || 0;
+    // A batch sent out and not yet confirmed is still waiting: its detections are counted with the rest, or they
+    // would vanish from the line between sending and the answer.
+    const pending = (Number(q?.pending?.detections) || 0) + (Number(q?.batch?.detections) || 0);
     // The queue is deleted by switching off and by clearing the footprint, and what it knew of earlier
     // deliveries goes with it: "none yet" is said of the time since then only.
-    const state = (q?.confirmed ? "上次送达 " + when(q.confirmed) + (q.received ? "，" + q.received + " 次。" : "。") : "开启或上次清空以来，还没有发送过。") +
-      (unreachable(q) ? "统计服务暂时连不上，每天再试一次。" : "") +
-      (q?.batch ? "有 " + q.batch.detections + " 次已发出、等待确认，" + when(q.next) + " 后重试。" : "") +
-      "待发 " + pending + " 次" + (q?.batch ? "。" : pending < 5 ? "，满 5 次后发送。" : "，最早 " + when(q.next) + " 发送。");
+    const state = (q?.confirmed ? "上次送达 " + when(q.confirmed) : "还没有发送过") + "，待发 " + pending + " 次" +
+      (pending < 5 && !q?.batch ? "，满 5 次才发送" : "") +
+      // The privacy page promises that the settings say so while the collector cannot be reached.
+      (unreachable(q) ? "，暂时连不上统计服务" : "") + "。";
     progress.textContent = state;
-    el("shared-state").textContent = on ? "基础统计已开启。" + state : "没有分享任何统计，以上数字只在这台设备上。";
+    el("shared-state").textContent = on ? "使用统计已开启，" + state : "没有分享统计，以上数字只在本机。";
     if (!cloud) return;
     const sharingPosts = posting(), asking = on && postsChoice() === null && !noticed;
     if (asking && ask.hidden) moved();
@@ -225,10 +227,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     el("waiting").hidden = !sharingPosts;
     if (!sharingPosts) return;
     const items = waiting(q);
-    // After "conflict" the collector holds the batch as it first arrived, with post records that were no longer on
-    // this computer when it was confirmed: no number is known for it.
-    note.textContent = "待发 " + items.length + " 条" + (q?.receivedMore ? "，上一批已送达；其中有在确认前已不在这台设备上的帖子记录，它们可能已经送到" :
-      q?.receivedPosts != null ? "，上一批送达 " + q.receivedPosts + " 条" : "") + "。在检测足迹里能逐条查看和删除。";
+    note.textContent = "待发 " + items.length + " 条，可在检测足迹里查看和删除。";
     el("waiting-count").textContent = items.length + " 条";
     el("waiting-clear").hidden = !items.length;
     list(items);
@@ -253,7 +252,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     el("waiting-clear").onclick = () => {
       let q = null;
       try { q = JSON.parse(localStorage.getItem(QUEUE)); } catch { /* damaged queue */ }
-      if (!confirm("删除这台设备上全部 " + waiting(q).length + " 条待发送的帖子信息？已发出的可能已经送达。基础统计不受影响，此操作无法撤销。")) return;
+      if (!confirm("删除本机全部 " + waiting(q).length + " 条待发送的帖子信息？")) return;
       discardPosts();
       refresh();
       el("waiting-title").focus();

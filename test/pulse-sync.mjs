@@ -310,11 +310,11 @@ try {
     const press = async () => { await panel.click("#sync-now-btn"); await panel.waitForFunction(() => !document.querySelector("#sync-now-btn").disabled && document.querySelector("#sync-now-state").textContent !== "正在发送…"); };
     assert.equal(await panel.$eval("#sync-now-btn", b => b.textContent), "立即同步");
     assert.equal(await panel.$eval("#sync-now", e => e.parentElement.id), "community", "in the statistics settings");
-    assert.match(await panel.$eval("#sync-now-about", e => e.textContent), /^测试版专用.*至少要有 5 次检测；帖子信息只在你同意分享时才带上。.*换一个新的随机安装编号.*批次号/);
+    assert.match(await panel.$eval("#sync-now-about", e => e.textContent), /^测试版专用：立刻发出待发的统计（至少 5 次检测），遇到当天已发过会换一个安装编号重发；下面列出每批的批次号和回答。$/);
     assert.deepEqual(await rows(), []);
     put(3);
     await press();
-    assert.equal(await state(), "待发 3 次检测，还差 2 次才能发送（统计服务要求一批至少 5 次）。");
+    assert.equal(await state(), "还差 2 次检测才能发送（一批至少 5 次）。");
     assert.equal(bodies.length, 0);
     put(6);
     await press();
@@ -324,7 +324,7 @@ try {
     assert.equal(list.length, 1);
     assert.equal(list[0][0], bodies[0].id);
     assert.match(list[0][1], /批次号 [0-9a-f-]{36} · 6 次检测 · 已送达$/);
-    assert.match(await panel.$eval("#share-progress", e => e.textContent), /^上次送达 .*，6 次。/, "the settings say it was delivered");
+    assert.match(await panel.$eval("#share-progress", e => e.textContent), /^上次送达 [^，]+，待发 0 次，满 5 次才发送。$/, "the settings say it was delivered");
     // The same day again: limited, a new installation id, delivered.
     put(5);
     await press();

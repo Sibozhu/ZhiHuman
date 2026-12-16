@@ -64,11 +64,11 @@ export function mountActivity(clear, sharingAvailable = false) {
       row.append(label, track, fmt(n));
       return row;
     }));
-    if (!used.length) el("sources").textContent = "完成检测后，这里会列出它们来自哪里。";
+    if (!used.length) el("sources").textContent = "还没有检测记录。";
     const {manual = 0, automatic = 0} = data;
     text("foot-mode", data.total ? "主动 " + fmt(manual) + " 次 · 自动 " + fmt(automatic) + " 次" +
       (manual + automatic < data.total ? "（更早的记录没有区分）" : "") : "");
-    text("foot-reuse", "另有 " + fmt(data.reuse) + " 次直接用了缓存里的结果，没有重新检测。");
+    text("foot-reuse", "另有 " + fmt(data.reuse) + " 次复用了已有结果。");
   }
   function refresh() {
     clearTimeout(timer);
@@ -87,8 +87,8 @@ export function mountActivity(clear, sharingAvailable = false) {
   el("foot-back").onclick = () => show(false);
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !detail.hidden) show(false); });
   el("foot-clear").onclick = () => {
-    const scope = sharingAvailable ? "所有来源的本机检测足迹和待发送统计" : "所有来源的本机检测足迹";
-    if (confirm("清空" + scope + "？清空后会重新计数，此操作无法撤销。")) clear();
+    // Clearing deletes the whole outgoing queue, the post records waiting in it with the counts.
+    if (confirm(sharingAvailable ? "清空本机检测足迹和全部待发送的内容？" : "清空本机检测足迹？")) clear();
   };
   window.addEventListener("storage", e => {
     if (e.key === ACTIVITY && !pending) pending = setTimeout(() => { pending = null; render(); }, 500);

@@ -77,6 +77,15 @@ try {
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, false]);
     await panel.click("#btn-settings");
     assert.equal(await visible(panel, "#community"), false);
+    // What goes out, in one line: nothing about statistics in a build that sends none.
+    assert.equal(await text(panel, "#foot-net"), "联网只用于下载模型、每天更新一次被申诉帖子的名单，以及读取你要检测的 PDF、B 站字幕和豆瓣正文。详情");
+    await panel.click("#btn-back");
+    await panel.click("#activity");
+    const cleared = [];
+    panel.once("dialog", d => { cleared.push(d.message()); d.dismiss(); });
+    await panel.click("#foot-clear");
+    assert.deepEqual(cleared, ["清空本机检测足迹？"]);
+    await panel.click("#foot-back");
     await panel.evaluate(() => { for (const k of ["share-cloud-v4", "share-counts-v3", "share-posts-v1"]) localStorage.setItem(k, "1"); });
     await panel.reload();
     await panel.waitForFunction(() => document.querySelector("#btn-page"));
@@ -140,7 +149,7 @@ try {
   // there. The question about posts is a separate matter and is not on screen with it: it comes the next time the
   // panel opens. "知道了", then "不用".
   await open(release, async (panel, note) => {
-    assert.match(note, /^使用统计默认开启/); assert.match(note, /不含账号、正文和网址.*可以关闭。检测过的帖子信息默认不分享/);
+    assert.equal(note, "使用统计已开启：人乎每天最多发一批检测次数、字数、活跃天数和分数分布，用来了解使用量、显示官网累计数字，不含账号、正文、网址和帖子。可以在侧边栏关闭。详情");
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [true, false], "one card at a time");
     const tops = () => panel.evaluate(() => ["header", "#stats-note", "#btn-page", "#note-off"].map(s => document.querySelector(s).getBoundingClientRect()).map((r, i) => i === 3 ? r.bottom : r.top));
     const [head, card, main, end] = await tops();
@@ -151,10 +160,13 @@ try {
     await panel.evaluate(() => { document.querySelector("#summary").hidden = true; document.querySelector("#chunks").replaceChildren(); });
     assert.deepEqual(await stored(panel), [null, null, null, null], "nothing is written by looking");
     assert.equal(await panel.$eval("#stats-note h2", e => e.textContent), "使用统计已开启");
-    assert.match(await text(panel, "#stats-note p"), /^每天最多一次，人乎会把检测次数（其中主动检测几次）、字数、活跃天数和分数分布发给人乎的统计服务，它运行在 Google 的云服务上。.*不含账号、正文和网址，也不含帖子。每批带一个随机批次号和这个安装的随机编号，只用来认出重复发来的同一批、限制每个安装一天一批。开始计数后至少过一天才发第一批。点“关闭”就不再发送，并删除本机待发的数字和随机编号/);
+    // What is sent and what for, in one sentence (the store asks for both on the card itself); the rest is on the
+    // privacy page behind 「详情」.
+    assert.equal(await text(panel, "#stats-note p"), "人乎每天最多发一批检测次数、字数、活跃天数和分数分布，用来了解使用量、显示官网累计数字，不含账号、正文、网址和帖子。详情");
     assert.equal(/匿名/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "a batch with an installation number is not called anonymous");
     assert.deepEqual(await panel.$$eval("#stats-note button", els => els.map(e => e.textContent)), ["知道了", "关闭"]);
-    assert.deepEqual(await panel.$$eval("a.stats-what", els => els.map(e => /privacy\/#stats$/.test(e.href))), [true, true, true]);
+    assert.deepEqual(await panel.$$eval("a.stats-what", els => els.map(e => [e.parentElement.closest("[id]").id, e.textContent, /privacy\/#stats$/.test(e.href)])),
+      [["stats-note", "详情", true], ["posts-ask", "详情", true], ["share-counts-about", "详情", true], ["share-posts-about", "详情", true]]);
     await shot(panel, "panel-cards.png");
     // 320 px wide, and in the dark: nothing runs off the side.
     await panel.setViewport({ width: 320, height: 760 });
@@ -166,21 +178,31 @@ try {
     // The settings say the same: the first switch on, the second off and free to use.
     await panel.click("#btn-settings");
     assert.equal(await text(panel, "#community h3"), "使用统计与帖子信息");
+    // 怎么读这个结果: with statistics on by default, the line about the network says they go out too, and the first
+    // line speaks of the text checked, not of all page text (titles and authors go out with post records).
+    assert.deepEqual(await panel.$$eval("#how + ul > li:nth-child(-n+2)", els => els.map(e => e.textContent)),
+      ["检测全部在本机完成，正文不会上传。", "除了发送使用统计，联网只用于下载模型、每天更新一次被申诉帖子的名单，以及读取你要检测的 PDF、B 站字幕和豆瓣正文。详情"]);
+    assert.match(await panel.$eval("#foot-net a", e => e.href), /^https:\/\/zhihuman\.web\.app\/privacy\/$/);
+    assert.equal(await text(panel, "#foot-train"), "当前模型：laya-multilingual-zh-ai-detector-023，训练数据来自知乎、论文等，其他文体未经独立验证；英文检测暂时关闭。");
     assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[true, false], [false, false]]);
-    assert.match(await text(panel, "#community"), /分享基础统计\s*默认开启。.*分享检测过的帖子信息\s*默认关闭，需先开启基础统计。/s);
-    assert.match(await text(panel, "#share-posts-about"), /自动检测过的帖子。主要几项是：.*一个不能还原出正文的指纹（手里有同一段文字的人能算出同样的指纹）.*人乎不读取你的登录账号；如果被检测的是你自己发的帖子，作者一栏就是你。记录长期保存，会按作者汇总（只有维护者能看到）。它和基础统计同一批发出，那一批带着这个安装的随机编号；统计服务不把这个编号和帖子记录存在一起，所以已经送达的无法按人撤回。/);
+    assert.match(await text(panel, "#community"), /分享使用统计\s*默认开启：.*分享检测过的帖子信息\s*默认关闭，需先开启使用统计；/s);
+    assert.equal(/基础统计/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "one name for the counts");
+    assert.equal(await text(panel, "#share-counts-about"), "默认开启：每天最多发一批检测次数、字数、活跃天数和分数分布，用来了解使用量，不含账号、正文、网址和帖子。详情");
+    // The second place where post records are agreed to says what the question says: the reader's own acts, the
+    // fingerprint, and what it is for.
+    assert.equal(await text(panel, "#share-posts-about"), "默认关闭，需先开启使用统计；开启后每天那批会带上自动检测过的帖子的标题、作者、赞评等数字、检测分数和你是否展开或点开过，不含正文（只有无法还原的指纹），用来按内容和作者分析 AI 写作信号。详情");
     assert.equal(/公开帖子|不含你的账号|不带安装编号/.test(await text(panel, "#community")), false);
     assert.deepEqual([await visible(panel, "#share-progress"), await visible(panel, "#posts-progress")], [true, false]);
-    assert.match(await text(panel, "#share-progress"), /还没有发送过。待发 0 次，满 5 次后发送。/);
+    assert.equal(await text(panel, "#share-progress"), "还没有发送过，待发 0 次，满 5 次才发送。");
     // Only the switch and its title switch it. The long explanation is text to read: a click in it changes nothing.
-    assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [[...e.labels].map(l => l.textContent), document.getElementById(e.getAttribute("aria-describedby")).closest("label")])), [[["分享基础统计"], null], [["分享检测过的帖子信息"], null]]);
+    assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [[...e.labels].map(l => l.textContent), document.getElementById(e.getAttribute("aria-describedby")).closest("label")])), [[["分享使用统计"], null], [["分享检测过的帖子信息"], null]]);
     for (const about of ["#share-counts-about", "#share-posts-about"]) {
       await panel.click(about, { offset: { x: 30, y: 30 } });
       assert.deepEqual([await stored(panel), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => e.checked))], [[null, null, null, null], [true, false]], `a click on the words of ${about} is not a choice`);
     }
     // Nor does a click in the empty part of the row, between the title and the switch. A screen reader names each
     // switch by its title, as before.
-    for (const [sw, name] of [["#share-counts", "分享基础统计"], ["#share-posts", "分享检测过的帖子信息"]]) {
+    for (const [sw, name] of [["#share-counts", "分享使用统计"], ["#share-posts", "分享检测过的帖子信息"]]) {
       const [gx, gy, width] = await panel.$eval(sw, e => { const t = (e.labels[0].querySelector("span") ?? e.labels[0]).getBoundingClientRect(), s = e.getBoundingClientRect(); return [(t.right + s.left) / 2, s.top + s.height / 2, s.left - t.right]; });
       assert.ok(width > 40, `there is a gap to click in (${width} px)`);
       await press(panel, gx, gy);
@@ -206,9 +228,8 @@ try {
     // The next time the panel opens, the question is there.
     await reopen(panel);
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, true]);
-    assert.equal(await panel.$eval("#posts-ask h2", e => e.textContent), "再多分享一点：检测过的帖子？");
-    assert.match(await text(panel, "#posts-ask p"), /^基础统计已经开启，这一项是额外的，默认不分享。同意后，每天那一批里会带上自动检测过的帖子。主要几项是：.*一个不能还原出正文的指纹（手里有同一段文字的人能算出同样的指纹），以及你有没有展开或点开它。完整清单见“具体发什么”。/);
-    assert.match(await text(panel, "#posts-ask p:nth-of-type(2)"), /^记录长期保存，发出后无法按人撤回，会按作者汇总（只有维护者能看到）。它和基础统计同一批发出，那一批带着这个安装的随机编号；统计服务不把这个编号和帖子记录存在一起。不含正文，无痕窗口里的不记。人乎不读取你的登录账号；如果被检测的是你自己发的帖子，作者一栏就是你。这等于让人乎知道你的浏览器里出现过哪些帖子，介意就选“不用”。/);
+    assert.equal(await panel.$eval("#posts-ask h2", e => e.textContent), "也分享检测过的帖子信息？");
+    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["同意后，每天那批统计会带上自动检测过的帖子：标题、作者、赞评等数字、检测分数和你是否展开或点开过，不含正文（只有一个无法还原的指纹）。用来按内容和作者分析 AI 写作信号、改进模型，也等于让人乎知道你刷到过哪些帖子；可随时在设置里关掉。详情"]);
     assert.equal(/公开帖子|不含你的账号/.test(await text(panel, "#posts-ask")), false);
     assert.deepEqual(await panel.$$eval("#posts-ask button", els => els.map(e => [e.textContent, e.className])), [["分享帖子信息", ""], ["不用", ""]], "neither answer is the highlighted one");
     assert.equal(await fits(panel), true);
@@ -221,7 +242,7 @@ try {
     // In the settings: post records on, then the counts off, which takes post records and everything waiting with it.
     await panel.click("#btn-settings");
     await panel.click("#share-posts");
-    assert.deepEqual([await store(panel, "share-posts-v1"), await visible(panel, "#posts-progress"), await text(panel, "#posts-progress")], ["1", true, "待发 0 条。在检测足迹里能逐条查看和删除。"]);
+    assert.deepEqual([await store(panel, "share-posts-v1"), await visible(panel, "#posts-progress"), await text(panel, "#posts-progress")], ["1", true, "待发 0 条，可在检测足迹里查看和删除。"]);
     await shot(panel, "panel-settings.png");
     await panel.click("#share-counts");
     assert.deepEqual(await stored(panel), ["0", "0", "1", null]);
@@ -238,11 +259,11 @@ try {
     await panel.waitForFunction(() => document.querySelector("#btn-page"));
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, false], "neither is shown again");
     await panel.click("#activity");
-    assert.deepEqual([await text(panel, "#shared-state"), await visible(panel, "#waiting")], ["没有分享任何统计，以上数字只在这台设备上。", false]);
+    assert.deepEqual([await text(panel, "#shared-state"), await visible(panel, "#waiting")], ["没有分享统计，以上数字只在本机。", false]);
     // "Only on this device" stands next to the heading while nothing is counted for sending, and not otherwise.
     assert.equal(await visible(panel, "#foot-local"), true);
     await panel.evaluate(() => { localStorage.setItem("share-cloud-v4", "1"); dispatchEvent(new StorageEvent("storage", { key: "share-cloud-v4" })); });
-    assert.deepEqual([await visible(panel, "#foot-local"), (await text(panel, "#shared-state")).slice(0, 8)], [false, "基础统计已开启。"]);
+    assert.deepEqual([await visible(panel, "#foot-local"), (await text(panel, "#shared-state")).slice(0, 8)], [false, "使用统计已开启，"]);
   });
   console.log("ok - store build: counts on and said so once, first thing; the posts question on its own the next time, unhighlighted; explanations do not switch; off deletes; keyboard, 320 px, no Google host permission");
 
@@ -363,6 +384,12 @@ try {
     await pause(200);
     assert.deepEqual((await state()).slice(0, 2), [false, "0"], "the switch was clicked (access was refused here)");
     assert.equal((await state())[3], 1);
+    // A result: the note under it. The current model (laya3) is not the one the spot check found to flag human prose
+    // and reporting (RBT3), so the note does not say it does.
+    await panel.type("#text", "乙".repeat(240));
+    await panel.click("#btn-page");
+    await panel.waitForFunction(() => document.body.dataset.state === "done" && document.querySelector("#sum-scope").textContent, { timeout: 15000 });
+    assert.equal(await text(panel, "#sum-scope"), "有 AI 信号不等于 AI 写的，结果请谨慎看待。");
   });
   console.log("ok - store build, model downloaded: a double click on 知道了 or 关闭 (300 to 700 px) switches nothing below the card, opens nothing and asks for no permission");
 
@@ -410,7 +437,7 @@ try {
       ["检测日期（UTC）", date], ["版本和模型", `${version} · laya-test-023 · 阈值 0.5 / 0.4 / 0.8`]]);
     assert.deepEqual(await rows(3), [["平台", "B 站"], ["类型", "视频"], ["帖子编号", "BV1xx411c7mD"], ["标题", "未读到"], ["作者昵称", "未读到"], ["作者主页编号", "未读到"], ["发布时间", "未读到"],
       ["点赞", "未读到"], ["评论", "未读到"], ["收藏", "未读到"], ["分享", "未读到"], ["播放", "未读到"], ["弹幕", "未读到"], ["投币", "未读到"], ["时长（秒）", "未读到"], ["分区", "未读到"], ["字幕来源", "未读到"],
-      ["检测分数", "3%"], ["检测的字数", "600"], ["全文字数", "未发送（只在检测了开头部分、并且知道全文多长时才有）"], ["句子数", "未发送"], ["检测范围", "全文"], ["你当时所在的页面", "帖子自己的页面"], ["你的操作", "没有记录"], ["正文指纹", "cd".repeat(12)],
+      ["检测分数", "3%"], ["检测的字数", "600"], ["全文字数", "未发送"], ["句子数", "未发送"], ["检测范围", "全文"], ["你当时所在的页面", "帖子自己的页面"], ["你的操作", "没有记录"], ["正文指纹", "cd".repeat(12)],
       ["检测日期（UTC）", date], ["版本和模型", "0.23.1 · laya-test-023 · 阈值 0.5 / 0.4 / 0.8"]]);
     assert.deepEqual((await rows(1)).filter(([k]) => ["有用", "没用", "回应", "评分（星）", "所属作品", "你的操作"].includes(k)), [["有用", "1203"], ["回应", "未读到"], ["没用", "未读到"], ["评分（星）", "4"], ["所属作品", "未读到"], ["你的操作", "折叠着检测，没有展开"]]);
     // Opened by keyboard; a redraw (the queue is written all the time) keeps what the reader opened.
@@ -442,7 +469,8 @@ try {
     await shot(panel, "panel-waiting-320-dark.png");
     await panel.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
     await panel.setViewport({ width: 360, height: 760 });
-    assert.match(await text(panel, "#shared-state"), /基础统计已开启。上次送达 .*，12 次。有 6 次已发出、等待确认，.* 后重试。待发 31 次。/);
+    // The 6 in the batch that went out and is not confirmed yet are still waiting: 31 + 6.
+    assert.match(await text(panel, "#shared-state"), /^使用统计已开启，上次送达 [^，]+，待发 37 次。$/);
     assert.equal(await panel.$$eval("#foot-week > div", els => els.length), 7);
     // One record deleted: gone from this computer, the others stay.
     assert.deepEqual(await panel.$$eval("#waiting-list .post:nth-of-type(2) p > *", els => els.map(e => [e.textContent, e.tagName, e.getAttribute("href")])), [["打开这个帖子", "A", "https://www.zhihu.com/answer/111"], ["删除这条", "BUTTON", null]]);
@@ -459,45 +487,53 @@ try {
     assert.deepEqual((await focus()).slice(0, 2), [20, "SUMMARY"]);
     // The one in the batch that is waiting. Its button and the note above the list say what deleting it can and
     // cannot do: it may have arrived already. The batch keeps its id and its counts and goes without records.
-    assert.match(await text(panel, "#waiting > .hint"), /标着“已发出，等待确认”的可能已经送达：删除只去掉这台设备上的这一份，已经送达的收不回来。$/);
-    assert.deepEqual(await panel.$$eval("#waiting-list .post:nth-of-type(-n+2) p button", els => els.map(e => e.textContent)), ["从本机删除（可能已经送达）", "删除这条"]);
+    assert.equal(await text(panel, "#waiting > .hint"), "要发送的就是下面这些，点开可查看全部内容或删除。");
+    assert.deepEqual(await panel.$$eval("#waiting-list .post:nth-of-type(-n+2) p button", els => els.map(e => e.textContent)), ["删除（可能已送达）", "删除这条"]);
     await panel.click("#waiting-list .post:nth-of-type(1) > summary");
     await panel.click("#waiting-list .post:nth-of-type(1) p button");
     q = await queue(panel);
     assert.deepEqual([q.batch.schema, q.batch.posts, q.batch.builds, q.batch.id, q.batch.detections, q.pending.posts.length], [4, undefined, undefined, uuid(11), 6, 25]);
+    // 清空记录 deletes the whole queue, post records included, and says so.
+    const clearing = [];
+    panel.once("dialog", d => { clearing.push(d.message()); d.dismiss(); });
+    await panel.click("#foot-clear");
+    assert.deepEqual([clearing, (await queue(panel)).pending.posts.length], [["清空本机检测足迹和全部待发送的内容？"], 25]);
     // All of them: asked first, as for 清空记录 next to it. "取消" deletes nothing.
     const asked = [];
     panel.once("dialog", d => { asked.push(d.message()); d.dismiss(); });
     await panel.click("#waiting-clear");
-    assert.deepEqual([asked, (await queue(panel)).pending.posts.length], [["删除这台设备上全部 25 条待发送的帖子信息？已发出的可能已经送达。基础统计不受影响，此操作无法撤销。"], 25]);
+    assert.deepEqual([asked, (await queue(panel)).pending.posts.length], [["删除本机全部 25 条待发送的帖子信息？"], 25]);
     panel.once("dialog", d => d.accept());
     await panel.focus("#waiting-clear");
     await panel.keyboard.press("Enter");
     assert.equal(await panel.evaluate(() => document.activeElement.id), "waiting-title", "focus is not dropped when the button goes away");
     q = await queue(panel);
     assert.deepEqual([q.pending.posts, q.pending.builds, q.pending.detections, await text(panel, "#waiting h2"), await visible(panel, "#waiting-clear")], [undefined, undefined, 31, "待发送的帖子信息 0 条", false]);
-    assert.match(await text(panel, "#waiting-list"), /^现在没有等待发送的记录。/);
+    assert.equal(await text(panel, "#waiting-list"), "暂无待发送的记录。");
     // Switching post records off removes every record from this computer, wherever it was waiting.
     await put(panel, waiting);
     assert.equal((await heads()).length, 27, "how many are shown survives a redraw");
     await panel.click("#shared-settings");
-    assert.deepEqual([await visible(panel, "#settings"), await text(panel, "#posts-progress")], [true, "待发 27 条，上一批送达 3 条。在检测足迹里能逐条查看和删除。"]);
-    // The collector answered "conflict": it holds the batch as it first arrived, so no number is given, and the
-    // line says that records deleted here before the confirmation may be there.
-    await put(panel, { ...waiting, receivedPosts: undefined, receivedMore: true });
-    assert.equal(await text(panel, "#posts-progress"), "待发 27 条，上一批已送达；其中有在确认前已不在这台设备上的帖子记录，它们可能已经送到。在检测足迹里能逐条查看和删除。");
-    // The number the collector gave for the last batch, also when it stored none of it.
-    await put(panel, { ...waiting, receivedPosts: 0 });
-    assert.equal(await text(panel, "#posts-progress"), "待发 27 条，上一批送达 0 条。在检测足迹里能逐条查看和删除。");
-    // The collector's host cannot be reached from this network: said in the status line, with the slower pace.
+    assert.deepEqual([await visible(panel, "#settings"), await text(panel, "#posts-progress")], [true, "待发 27 条，可在检测足迹里查看和删除。"]);
+    // What the collector said of the last batch (how many it kept, or "conflict") is not the reader's business here:
+    // the line stays the same.
+    for (const last of [{ receivedPosts: undefined, receivedMore: true }, { receivedPosts: 0 }]) {
+      await put(panel, { ...waiting, ...last });
+      assert.equal(await text(panel, "#posts-progress"), "待发 27 条，可在检测足迹里查看和删除。");
+    }
+    // The collector's host cannot be reached from this network: said in the status line, as the privacy page
+    // promises.
     await put(panel, { ...waiting, unreached: 2 });
-    assert.match(await text(panel, "#share-progress"), /^上次送达 .*，12 次。统计服务暂时连不上，每天再试一次。有 6 次已发出、等待确认，/);
+    assert.match(await text(panel, "#share-progress"), /^上次送达 [^，]+，待发 36 次，暂时连不上统计服务。$/);
     await put(panel, { ...waiting, unreached: 1 });
     assert.equal(/连不上/.test(await text(panel, "#share-progress")), false);
     // A queue that was emptied (switched off and on, or the footprint cleared) knows nothing of earlier
     // deliveries: the line speaks of the time since, not of "never".
     await put(panel, { next: Date.now() + 86400000, pending: { detections: 2, manual: 0, chars: 600, activeDays: 1, scores: Array(101).fill(0) } });
-    assert.equal(await text(panel, "#share-progress"), "开启或上次清空以来，还没有发送过。待发 2 次，满 5 次后发送。");
+    assert.equal(await text(panel, "#share-progress"), "还没有发送过，待发 2 次，满 5 次才发送。");
+    // A batch on its way counts as waiting, and a batch is under way whatever the number: no "满 5 次" then.
+    await put(panel, { next: Date.now() + 86400000, batch: { schema: 4, id: uuid(12), install: uuid(10), detections: 5, manual: 0, activeDays: 1, chars: 1500, scores: Array(101).fill(0) }, pending: { detections: 2, manual: 0, chars: 600, activeDays: 1, scores: Array(101).fill(0) } });
+    assert.equal(await text(panel, "#share-progress"), "还没有发送过，待发 7 次。");
     // Switching post records off in the panel removes every record at once. (Click and reading in one step, so
     // that the model host, which removes them as well when it hears of the switch, cannot be the one that did it.)
     await put(panel, waiting);
@@ -549,7 +585,7 @@ try {
     await reopen(panel);
     await panel.click("#btn-settings");
     assert.deepEqual([await visible(panel, "#community"), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), await text(panel, "#posts-progress")],
-      [true, [[true, false], [true, false]], "待发 6 条。在检测足迹里能逐条查看和删除。"], "the switches are there whatever the queue holds");
+      [true, [[true, false], [true, false]], "待发 6 条，可在检测足迹里查看和删除。"], "the switches are there whatever the queue holds");
     await panel.click("#btn-back");
     await panel.click("#activity");
     const lines = () => panel.$$eval("#waiting-list .post", els => els.map(e => [e.querySelector("summary").textContent, [...e.querySelectorAll("button")].map(b => b.textContent).join()]));

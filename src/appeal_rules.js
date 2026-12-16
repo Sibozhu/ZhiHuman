@@ -197,10 +197,10 @@ export const TEXT = {
   charCount: "{n} / 300 字",
   // The extension.
   appealed: "有人申诉",
-  appealedTip: "有读者认为这篇被误报，点开看申诉和投票（人乎不对申诉做评价）",
+  appealedTip: "看读者的申诉和投票",
   appealButton: "认为误报？去申诉",
   appealGoTip: "打开人乎网站的提交页：先给你看将要发送的帖子链接、开头一段摘录和分数，你确认后才会发送",
-  noExcerpt: "这篇的文字无法自动生成摘录，可以到网站表单提交",
+  noExcerpt: "认为误报？到网站表单申诉",
 };
 
 // What each error code of the endpoint (and of the checks below) says. `already`, `notfound` and `quota` say

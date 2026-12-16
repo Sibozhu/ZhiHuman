@@ -554,9 +554,9 @@ assert.equal(R.TEXT.lede, "觉得人乎把一篇帖子误判成了 AI？可以�
 assert.equal(R.TEXT.turnstileError, "人机验证暂时不可用，请稍后再试。");
 assert.equal(R.TEXT.boardPageTitle, "申诉公示 · 人乎（ZhiHuman）");
 assert.equal(R.TEXT.claimPageTitle, "申诉 · 人乎（ZhiHuman）");
-assert.equal(R.TEXT.appealedTip, "有读者认为这篇被误报，点开看申诉和投票（人乎不对申诉做评价）");
+assert.equal(R.TEXT.appealedTip, "看读者的申诉和投票");
 assert.equal(R.TEXT.appealButton, "认为误报？去申诉");
-assert.equal(R.TEXT.noExcerpt, "这篇的文字无法自动生成摘录，可以到网站表单提交");
+assert.equal(R.TEXT.noExcerpt, "认为误报？到网站表单申诉");
 assert.deepEqual(R.TEXT.picks, { h: "像人写", a: "像 AI" });
 assert.deepEqual(R.TEXT.sorts, { few: "票数最少", new: "最新", most: "票数最多" });
 assert.equal(R.TEXT.rules.length, 7);

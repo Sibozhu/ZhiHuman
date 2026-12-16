@@ -207,9 +207,9 @@ try {
   console.log("Detail badges recognise local folded bodies, wait for unloaded text, and enforce the 200-character threshold.");
 
   await visit(list);
-  await waitForNotice("检测标记显示在豆瓣的每条短评和长评旁");
+  await waitForNotice("结果标在每条短评和长评旁");
   await visit(privateGroup);
-  await waitForNotice("当前无法确认主帖公开");
+  await waitForNotice("无法确认这个主帖公开");
   await page.$eval("#topic-text", (el) => getSelection().selectAllChildren(el));
   await panel.click("#btn-page");
   await waitForResult("页面选中的文字");
@@ -225,7 +225,7 @@ try {
   await panel.waitForSelector("#appeal-go:not([hidden])", { timeout: 5000 });
   assert.equal(await panel.evaluate(() => window.__zhAiDetect.job.url), music);
   await page.goto(list);
-  await waitForNotice("检测标记显示在豆瓣的每条短评和长评旁");
+  await waitForNotice("结果标在每条短评和长评旁");
   console.log("With automatic detection on, a Douban review page is scored in the panel by itself, with its appeal entry; a list page only says where its marks are.");
 } finally {
   await browser.close();

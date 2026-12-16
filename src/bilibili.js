@@ -113,9 +113,9 @@ async function defaultFetchJson(url, credentials = "include") {
 
 // What the side panel says when there is nothing to score.
 export function subtitleProblem(r) {
-  if (r.status === "login") return "B站只向已登录的用户提供字幕。请在这个标签页登录 B站,然后再点「检测当前页面」。";
-  if (r.status === "none") return "这个视频没有字幕:既没有 UP 主上传的字幕,也没有 B站 AI 字幕,无法检测。";
-  if (r.status === "translated") return "这个视频说的不是中文,它的中文字幕是 B站用 AI 翻译的。机器翻译的文字本身就是 AI 写的,检测它看不出作者有没有用 AI,所以不检测。";
+  if (r.status === "login") return "B 站只给登录用户提供字幕，请登录后再检测。";
+  if (r.status === "none") return "这个视频没有字幕，无法检测。";
+  if (r.status === "translated") return "这个视频的中文字幕是机器翻译的，检测它没有意义，已跳过。";
   if (r.status === "foreign") return `这个视频只有${r.languages?.length ? `「${r.languages.join("」「")}」` : "外语"}字幕。人乎目前只检测中文。`;
   if (r.status === "error") return `读取 B站字幕失败:${r.message}`;
   return null;

@@ -81,7 +81,7 @@ export function syncer(url, send = fetch, now = Date.now, report = () => {}) {
 export function answer(e) {
   const r = e.reply;
   if (r === undefined) return "发送中…";
-  if (r.failed) return "没有收到回复（网络不通或超时），批次留在本机，之后照常重试";
+  if (r.failed) return "没有收到回复，之后自动重试";
   if (r.http) return "HTTP " + r.http + "：不是统计服务的回答";
   if (r.id === e.id) return "已送达" + (e.posts ? "，帖子记录收下 " + (Number.isInteger(r.received) ? r.received : e.posts) + " 条" : "");
   if (r.error === "conflict") return "conflict：统计服务已有这一批，算作已送达";
@@ -102,8 +102,7 @@ export function mountSyncNow({ url, section, send = fetch }) {
   const box = make("div", "", { id: "sync-now" });
   box.style.marginTop = "12px";
   const button = make("button", "立即同步", { id: "sync-now-btn", type: "button" });
-  const about = make("p", "测试版专用：把现在待发的统计立刻打成一批发出，不等每天一批的时间。一批至少要有 " + MIN +
-    " 次检测；帖子信息只在你同意分享时才带上。统计服务说这个安装今天已经发过时，换一个新的随机安装编号再发同一批。下面列出这次打开侧边栏以来发出的批次号和统计服务的回答，维护者可以凭批次号在后台找到并撤回。", { className: "hint", id: "sync-now-about" });
+  const about = make("p", "测试版专用：立刻发出待发的统计（至少 " + MIN + " 次检测），遇到当天已发过会换一个安装编号重发；下面列出每批的批次号和回答。", { className: "hint", id: "sync-now-about" });
   const state = make("p", "", { className: "hint", id: "sync-now-state" });
   state.setAttribute("role", "status");
   const list = make("ol", "", { id: "sync-now-log" });
@@ -136,9 +135,9 @@ export function mountSyncNow({ url, section, send = fetch }) {
     state.textContent = "正在发送…";
     try {
       const r = await go(), last = r.sent.at(-1);
-      state.textContent = r.state === "off" ? "基础统计已关闭，没有可发送的。" :
-        r.state === "few" ? "待发 " + (MIN - r.need) + " 次检测，还差 " + r.need + " 次才能发送（统计服务要求一批至少 " + MIN + " 次）。" :
-        !last ? "没有发出请求：等待的数据凑不成一批（太久没送达的一批已放弃，或这个版本读不懂已清掉），见上面的待发状态。" :
+      state.textContent = r.state === "off" ? "使用统计已关闭，没有可发送的。" :
+        r.state === "few" ? "还差 " + r.need + " 次检测才能发送（一批至少 " + MIN + " 次）。" :
+        !last ? "没有可发送的一批，见上面的待发状态。" :
         "发出 " + r.sent.length + " 次请求，" + (done(last) ? "最后一批已送达。" : "最后一批没有送达，见下面的回答。");
     } catch (e) {
       state.textContent = "同步失败：" + (e?.message || e);

@@ -205,7 +205,7 @@ function bilibili(url, { login, seen = [] }) {
   r = await read("https://www.bilibili.com/video/BV1ee411c7Fo/");
   assert.equal(r.status, "foreign"); assert.match(subtitleProblem(r), /「English \(auto\)」「English」字幕/);
   r = await read("https://www.bilibili.com/video/BV1hh411c7Mt/");
-  assert.equal(r.status, "translated"); assert.match(subtitleProblem(r), /B站用 AI 翻译/);
+  assert.equal(r.status, "translated"); assert.match(subtitleProblem(r), /中文字幕是机器翻译的/);
   r = await read("https://www.bilibili.com/video/BV1jj411c7Tl/");
   assert.equal(r.status, "ok"); assert.equal(r.lan, "zh-Hans"); assert.equal(r.spoken, "other");
   r = await read("https://www.bilibili.com/video/BV1zz411c7Zz/");
@@ -295,13 +295,13 @@ try {
   assert.ok(out.input.notes.some((n) => n.includes("UP 主上传")));
   assert.ok(!out.input.notes.some((n) => n.includes("翻译")));
   out = await detect("https://www.bilibili.com/video/BV1cc411c7Tr/");
-  assert.ok(out.input.notes.some((n) => n.startsWith("如果视频里说的不是中文")));
+  assert.ok(out.input.notes.some((n) => n.startsWith("如果视频说的不是中文")));
   out = await detect("https://www.bilibili.com/video/BV1jj411c7Tl/");
   assert.deepEqual(out.input.paragraphs, textOf(cues));
-  assert.ok(out.input.notes.some((n) => n.startsWith("B站识别出视频里说的不是中文")));
+  assert.ok(out.input.notes.some((n) => n === "这条字幕是翻译，结果反映的是译文。"));
   out = await detect("https://www.bilibili.com/video/BV1hh411c7Mt/");
   assert.equal(out.state, "done");
-  assert.match(out.status, /^这个视频说的不是中文,它的中文字幕是 B站用 AI 翻译的/);
+  assert.equal(out.status, "这个视频的中文字幕是机器翻译的，检测它没有意义，已跳过。");
   ok("an uploaded Chinese track is read before the AI one, with a note when it may be or is a translation; Bilibili's machine translation is not scored");
 
   out = await detect("https://www.bilibili.com/video/BV1ff411c7Mp/?p=2");
@@ -313,12 +313,12 @@ try {
   out = await detect("https://www.bilibili.com/video/BV1gg411c7Lg/");
   const n = out.input.paragraphs.join("").length;
   assert.ok(n <= 20000 && n > 18000, `${n} characters`);
-  assert.ok(out.input.notes.some((x) => /^字幕很长,只检测了前 \d+:\d\d(:\d\d)?/.test(x)), out.input.notes.join(" | "));
+  assert.ok(out.input.notes.some((x) => /^只检测了前 \d+:\d\d(:\d\d)? 的字幕。$/.test(x)), out.input.notes.join(" | "));
   ok("a long video is read up to about 20000 characters, with a note saying how far");
 
   out = await detect("https://www.bilibili.com/video/BV1dd411c7No/");
   assert.equal(out.state, "done");
-  assert.equal(out.status, "这个视频没有字幕:既没有 UP 主上传的字幕,也没有 B站 AI 字幕,无法检测。");
+  assert.equal(out.status, "这个视频没有字幕，无法检测。");
   out = await detect("https://www.bilibili.com/video/BV1ee411c7Fo/");
   assert.equal(out.state, "error");
   assert.equal(out.status, "这个视频只有「English (auto)」「English」字幕。人乎目前只检测中文。");
@@ -327,7 +327,7 @@ try {
   state.login = false;
   out = await detect("https://www.bilibili.com/video/BV1aa411c7Ai/");
   assert.equal(out.state, "error");
-  assert.equal(out.status, "B站只向已登录的用户提供字幕。请在这个标签页登录 B站,然后再点「检测当前页面」。");
+  assert.equal(out.status, "B 站只给登录用户提供字幕，请登录后再检测。");
   state.login = true;
   ok("no subtitles, other languages only, a missing video and a logged-out reader each get their own message");
 

@@ -196,7 +196,7 @@ try {
     { key: "answer:201", who: `${answers[0].name} 的回答`, pct: scores[0], seen: TEXT.appealed, go: TEXT.appealButton, shown: true },
     { key: "answer:202", who: `${answers[1].name} 的回答`, pct: scores[1], seen: null, go: TEXT.appealButton, shown: true },
   ]);
-  assert.match(await panel.$eval("#status", (s) => s.textContent), /这是知乎问题页，已加载 3 条回答/);
+  assert.match(await panel.$eval("#status", (s) => s.textContent), /^已加载 3 条回答，结果标在各回答的作者信息旁/);
   // The page reports its answers after every change it sees (a click on a badge, a node added): the rows that did not
   // change are not drawn again, and the keyboard stays on the entry it was on.
   await panel.focus("#answer-list li:nth-child(2) button.appeal");

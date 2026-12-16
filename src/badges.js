@@ -36,7 +36,7 @@ export function paintLabel(node, label) {
 // page itself, so the page's own scripts neither see nor redirect it. It changes nothing about the score.
 // The words are the shared module's (src/appeal_rules.js TEXT.appealed, TEXT.appealedTip; a test holds them equal).
 export const APPEALED = "有人申诉";
-export const APPEALED_TIP = "有读者认为这篇被误报，点开看申诉和投票（人乎不对申诉做评价）";
+export const APPEALED_TIP = "看读者的申诉和投票";
 export function appealLink(doc, link, className) {
   const a = doc.createElement("span");
   a.className = className; a.setAttribute("role", "link"); a.tabIndex = 0;
