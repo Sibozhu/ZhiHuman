@@ -217,6 +217,15 @@ const feed = initFeed({
 // ---- Bilibili cover badges ----
 // Off until the reader turns it on in the side panel, which is also when the content script is registered.
 const biliOn = () => flag("bili-feed", false);
+// After an update the background registers the script again where the switch is on (restoreCovers in
+// src/bilibili_sites.js). The switch lives in this origin's localStorage, which the background cannot read: it asks
+// here, and the answer is the side panel's own test (reconcileBili).
+ext.runtime.onMessage.addListener((m, sender, respond) => {
+  if (m?.type !== "bili-switch" || sender.tab) return;
+  let on = false;
+  try { on = localStorage.getItem("bili-feed") === "1"; } catch { /* storage unavailable */ }
+  respond(on);
+});
 const biliReason = () => (!modelOk ? "model" : !biliOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
 const BILI_TIPS = { get model() { return TIPS.model; }, panel: TIPS.panel, off: "「平台自动标记」中的哔哩哔哩已关闭。" };
 const BILI_KNOWN = "bili-known", BILI_PAUSE = "bili-pause";

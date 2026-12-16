@@ -20,3 +20,15 @@ export async function registerCovers(scripting, matches) {
   else if (added.length || old.matches.length !== matches.length) await scripting.updateContentScripts([config]);
   return added;
 }
+
+// Chrome forgets the script registered above when the extension updates. The background registers it again then
+// (src/background.js), so cover badges do not wait for the side panel to be opened: for the sites still held, and
+// only where the switch is on. Access stays when the switch is turned off, and a script registered then would put
+// 「未开启」 on every cover. `switchedOn` reads the switch (it lives in the extension pages' localStorage); it is
+// asked only when a site is held. Resolves to { sites, on, registered }.
+export async function restoreCovers(api, switchedOn) {
+  const sites = await grantedSites(api.permissions);
+  const on = sites.length > 0 && await switchedOn() === true;
+  if (on) await registerCovers(api.scripting, sites);
+  return { sites, on, registered: on };
+}

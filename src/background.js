@@ -2,6 +2,7 @@ import { ext } from "./ext.js";
 import { badgeFor, getSeen, news, setSeen } from "./changelog.js";
 import { openTarget } from "./appeal_offer.js";
 import { restoreColumn } from "./zhihu_column.js";
+import { restoreCovers } from "./bilibili_sites.js";
 
 // Chrome opens the panel through the sidePanel API; Firefox has no such API and shows the same
 // page in a sidebar instead. Chrome's call names the window, Firefox's acts on the active window,
@@ -98,12 +99,16 @@ ext.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") ext.tabs.create({ url: ext.runtime.getURL("welcome.html") });
   mark(reason === "install" ? async () => { if ((await getSeen()) === null) await setSeen(VERSION); } : undefined);
 });
-// An update drops the 知乎专栏 script the side panel registered (src/zhihu_column.js): where the access is still
-// held, it is registered again here, without waiting for the panel to be opened. Chrome only: Firefox declares no
-// optional 知乎 site.
+// An update drops the scripts the side panel registered: the 知乎专栏 one (src/zhihu_column.js), where the access is
+// still held, and the B 站 cover one (src/bilibili_sites.js), for the sites still held where the switch is on. Both
+// are registered again here, without waiting for the panel to be opened. The switch is read by the hidden page,
+// which is started for it only when a B 站 site is held. Chrome only: Firefox declares no optional site.
 if (!__FIREFOX__ && ext.scripting?.registerContentScripts) {
+  const biliSwitch = async () => { await ensureHost(); return ext.runtime.sendMessage({ type: "bili-switch" }); };
   ext.runtime.onInstalled.addListener(({ reason }) => {
-    if (reason === "update") restoreColumn(ext).catch((e) => console.warn("registering the 知乎专栏 script failed", e));
+    if (reason !== "update") return;
+    restoreColumn(ext).catch((e) => console.warn("registering the 知乎专栏 script failed", e));
+    restoreCovers(ext, biliSwitch).catch((e) => console.warn("registering the B 站 cover script failed", e));
   });
 }
 ext.runtime.onStartup.addListener(() => mark()); // the mark does not survive a restart of the browser by itself
