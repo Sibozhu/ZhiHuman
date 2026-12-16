@@ -39,17 +39,15 @@ for (const gallery of document.querySelectorAll(".gallery")) {
   select(tabs[0]);
 }
 
-// The three totals on the first screen follow the collector while the page is being looked at: asked every ten
-// seconds at first, every thirty after five minutes, not at all in a background tab. A change counts up to the new
-// value. When the collector cannot be reached the page keeps what it has and says from when; installing and the
-// examples below do not depend on it.
+// The first figures come with the HTML. Refresh only while someone can see the counters.
+// Poll start to start, never overlap slow responses and leave a gap even on a slow connection.
 const pulse = document.querySelector("[data-pulse]");
 if (pulse) {
   const status = pulse.querySelector("[data-status]");
   const method = document.getElementById("method");
-  function openMethod() { if (method) method.open = true; }
-  pulse.querySelector(".caption").addEventListener("click", openMethod);
-  if (location.hash === "#method") openMethod();
+  function openMethod() { if (method && location.hash === "#method") method.open = true; }
+  openMethod();
+  window.addEventListener("hashchange", openMethod);
 
   const plain = (n) => n.toLocaleString("zh-CN");
   const fields = [
@@ -59,46 +57,41 @@ if (pulse) {
   ];
   const valid = (t) => !!t && fields.every(([key]) => Number.isSafeInteger(t[key]) && t[key] >= 0);
   let built = null;
-  try { built = JSON.parse(pulse.dataset.snapshot || "null"); } catch { /* start from a dash */ }
+  try { built = JSON.parse(pulse.dataset.snapshot || "null"); } catch { /* no snapshot */ }
   if (!valid(built) || !/^\d{4}-\d{2}-\d{2}$/.test(built.at)) built = null;
-  let shown = built, live = false, frame = 0;
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  function show(next) {
-    const from = shown;
-    shown = next;
-    cancelAnimationFrame(frame);
-    const write = (at) => { for (const [key, node, format] of fields) node.textContent = format(at(key)); };
-    if (!from || calm.matches || document.hidden || fields.every(([key]) => from[key] === next[key])) { write((key) => next[key]); return; }
-    const began = performance.now();
-    (function step(time) {
-      const t = Math.max(0, Math.min(1, (time - began) / 900)), eased = 1 - (1 - t) ** 3;
-      write((key) => Math.round(from[key] + (next[key] - from[key]) * eased));
-      if (t < 1) frame = requestAnimationFrame(step);
-    })(began);
-  }
-  function say(ok) {
-    status.classList.toggle("live", ok);
-    status.removeAttribute("title");
-    if (ok) status.textContent = "实时";
-    else if (live) status.textContent = "显示上次结果，稍后自动重试";
-    else if (built) {
-      // Short enough to stay on the label's line on a phone.
-      status.textContent = "显示 " + Number(built.at.slice(5, 7)) + " 月 " + Number(built.at.slice(8, 10)) + " 日的数字";
-      status.title = "暂时连不上统计服务，稍后自动重试";
+
+  // Apply a single validated batch in the same frame. Totals may also decrease after a correction.
+  function show(totals) {
+    for (const [key, node, format] of fields) {
+      const value = format(totals[key]);
+      if (node.textContent === value) continue;
+      node.style.setProperty("--digits", value.length);
+      node.textContent = value;
     }
-    else status.textContent = "暂时无法读取，稍后自动重试";
   }
+  let lastRead = 0;
+  function say(ok) {
+    const date = built ? Number(built.at.slice(5, 7)) + " 月 " + Number(built.at.slice(8, 10)) + " 日" : "";
+    const text = ok ? "实时" : lastRead ? "上次读取 " + new Date(lastRead).toLocaleTimeString("zh-CN", { hour12: false })
+      : date ? date + " 快照" : "稍后重试";
+    if (status.textContent === text) return;
+    status.classList.toggle("live", ok);
+    status.textContent = text;
+    status.title = ok ? "跟随已收到的统计更新，插件分批上报" : "暂时连不上统计服务，稍后自动重试";
+  }
+
   const opened = Date.now();
-  let busy = false, timer = 0, failures = 0;
-  function plan() {
+  let timer, busy = false, visible = !window.IntersectionObserver, failures = 0, next = 0;
+  function schedule() {
     clearTimeout(timer);
-    if (document.hidden) return;
-    const base = failures ? Math.min(60000, 10000 * 2 ** failures) : Date.now() - opened < 300000 ? 10000 : 30000;
-    timer = setTimeout(refresh, base * (0.9 + Math.random() * 0.2));
+    if (busy || document.hidden || !visible) return;
+    const wait = next - Date.now();
+    if (wait > 0) timer = setTimeout(schedule, wait);
+    else refresh();
   }
   async function refresh() {
-    if (busy || document.hidden) return;
     busy = true;
+    const start = Date.now();
     try {
       const response = await fetch(pulse.dataset.pulse, {
         cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
@@ -108,13 +101,27 @@ if (pulse) {
       const totals = await response.json();
       if (!valid(totals)) throw Error();
       show(totals);
-      live = true; failures = 0;
+      lastRead = Date.now();
+      failures = 0;
       say(true);
+      const interval = start - opened < 300000 ? 800 : 2400;
+      next = Math.max(lastRead + 200, start + interval * (0.9 + Math.random() * 0.2));
     } catch {
       failures++;
       say(false);
-    } finally { busy = false; plan(); }
+      next = Date.now() + Math.min(60000, 5000 * 2 ** failures);
+    } finally {
+      busy = false;
+      schedule();
+    }
   }
-  document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else refresh(); });
-  refresh();
+  document.addEventListener("visibilitychange", schedule);
+  window.addEventListener("pageshow", schedule);
+  if (window.IntersectionObserver) {
+    new IntersectionObserver((entries) => {
+      visible = entries.at(-1).isIntersecting;
+      schedule();
+    }).observe(pulse.querySelector("[data-count]"));
+  }
+  schedule();
 }
