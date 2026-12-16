@@ -20,7 +20,7 @@ try {
   } finally { globalThis.fetch = fetch; }
   const home = join(site, "index.html");
   assert.match(readFileSync(home, "utf8"), /data-count[^>]*>235</);
-  for (const font of ["allura", "notoserifsc"]) {
+  for (const font of ["caveat", "notoserifsc"]) {
     assert.match(readFileSync(join(site, "assets", font + "-OFL.txt"), "utf8"), /SIL OPEN FONT LICENSE/);
   }
   const page = await browser.newPage();
@@ -48,7 +48,8 @@ try {
   await page.goto(pathToFileURL(home).href);
   await page.evaluate(() => document.fonts.ready);
   assert.deepEqual(await page.evaluate(() => Array.from(document.fonts, f => f.status)), ["loaded", "loaded"]);
-  for (const [width, height] of [[320,568], [390,844], [844,390], [768,1024], [1280,720], [1440,900]]) {
+  assert.match(await page.$eval(".purpose .pen", n => getComputedStyle(n).fontFamily), /Caveat/);
+  for (const [width, height] of [[320,568], [390,844], [568,320], [844,390], [768,1024], [1024,600], [1280,720], [1440,900]]) {
     await page.setViewport({ width, height, hasTouch: width < 700, isMobile: width < 700 });
     assert.ok(await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
@@ -56,7 +57,12 @@ try {
         const node = document.querySelector(selector);
         return node.scrollWidth <= node.clientWidth && node.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight));
       };
-      return fits("#hero-title") && fits(".purpose") && box("#hero-title").top < innerHeight / 2 && box(".figures").bottom < innerHeight &&
+      const line = box(".purpose .pen");
+      const stroke = box(".purpose svg");
+      const button = box(document.querySelector(".take").offsetWidth ? ".take button" : ".get-extension");
+      return line.left >= 0 && line.right <= innerWidth && line.top >= box("#hero-title").bottom &&
+        stroke.width > 0 && stroke.bottom < button.top && line.bottom < button.top &&
+        fits("#hero-title") && fits(".purpose") && box("#hero-title").top < innerHeight / 2 && box(".figures").bottom < innerHeight &&
         (box(".purpose").bottom < box(".figures").top || box(".purpose").right <= box(".figures").left) &&
         box(".landscape").height >= innerHeight - box(".top").height - 1 &&
         box("#install").top >= innerHeight - 1 && box(".intro .desc").top >= innerHeight &&

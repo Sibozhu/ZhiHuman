@@ -116,7 +116,7 @@ export const ACADEMIC = {
 // home page only. The other pages deliberately allow no fonts in their CSP.
 const wordmarkFonts = [
   ["Noto Serif SC Wordmark", "notoserifsc", 700],
-  ["Allura", "allura", 400],
+  ["Caveat", "caveat", 400],
 ];
 const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
   const data = readFileSync(join(ROOT, "site", "fonts", file + ".woff2")).toString("base64");
@@ -280,7 +280,7 @@ function home() {
   <div class="summit">
     <div class="identity">
       <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
-      <p class="purpose" lang="en">No Time for AI Slop ...</p>
+      <p class="purpose" lang="en"><span class="pen"><span class="accent">No Time<svg viewBox="0 0 166 16" preserveAspectRatio="none" aria-hidden="true"><path d="M2 11.4C31.8 3.9 115.4 -2.4 160 3.6C163.9 4 165 5.2 162.7 5.7C110.8 2.2 45 8.7 6.8 14.7C3.9 15.4 -1.7 12.8 2 11.4Z"/><path d="M33 14.8Q76 5 137.5 7Q78 8.2 36.6 16Z" opacity=".8"/></svg></span> for AI Slop<span class="ellipsis"> ...</span></span></p>
       <div class="go">
         <a class="btn primary get-extension" href="${CHROME_STORE}" target="_blank" rel="noopener">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="12" r="4.4"/><path d="M12 7.6h9.5M15.8 14.2 11 22.4M8.2 14.2 3.4 6"/></svg>
