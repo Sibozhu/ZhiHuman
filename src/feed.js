@@ -134,19 +134,40 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // Shared jobs can pause when every reader leaves. Keep the computed chunks by fingerprint, without their text.
   const paused = new Map();
   let lastFirst = -Infinity, restTimer = null;
-  // `remember` ({ load, save, ttlMs, max }) keeps summaries by key across restarts of the host, so a page can ask
-  // what is already known before it fetches a text again. Entries: { result, at } or { status, at } (nothing to score).
-  const known = remember ? new Map(Object.entries(remember.load() ?? {})) : null;
+  // `remember` ({ load, put, clear, statusTtlMs }) keeps summaries by key across restarts of the host, so a page can
+  // ask what is already known before it fetches a text again. Entries: { result, at } or { status, at } (nothing to
+  // score). No cap and no expiry here: the host clears the store (src/cover_store.js). `load()` may answer later (a
+  // promise): what pages send meanwhile waits for it, in order, so that nothing is read or scored again for want of it.
+  const known = remember ? new Map() : null;
+  let backlog = null, forgotten = 0;
+  if (remember) {
+    const fill = (all, when) => {
+      if (when !== forgotten || !all || typeof all !== "object") return; // cleared while it was being read
+      for (const [key, entry] of Object.entries(all)) if (!known.has(key)) known.set(key, entry);
+    };
+    const drain = () => {
+      const list = backlog ?? [];
+      backlog = null;
+      for (const run of list) { try { run(); } catch { /* one page's message */ } }
+    };
+    let loaded = null;
+    try { loaded = remember.load(); } catch { loaded = null; }
+    if (typeof loaded?.then === "function") {
+      backlog = [];
+      const when = forgotten;
+      loaded.then((all) => fill(all, when), () => {}).finally(drain);
+    } else fill(loaded, forgotten);
+  }
   // What was learned for a private window is kept beside it and never saved: it is gone when the host stops.
   const unsaved = new Map();
-  const fresh = (e) => (e && Date.now() - e.at < (e.status ? remember.statusTtlMs : remember.ttlMs) ? e : null);
+  // Nothing to score (no subtitles yet) is asked again after a while; a result stands until the store is cleared.
+  const fresh = (e) => (e && (!e.status || Date.now() - e.at < remember.statusTtlMs) ? e : null);
   const recall = (key) => fresh(unsaved.get(key)) ?? fresh(known?.get(key));
   function keep(key, entry, quiet) {
     if (!known) return;
-    const into = quiet ? unsaved : known;
-    unsaved.delete(key); into.delete(key); into.set(key, { ...entry, at: Date.now() });
-    while (into.size > remember.max) into.delete(into.keys().next().value);
-    if (!quiet) remember.save(Object.fromEntries(known));
+    const into = quiet ? unsaved : known, kept = { ...entry, at: Date.now() };
+    unsaved.delete(key); into.delete(key); into.set(key, kept);
+    if (!quiet) { try { remember.put(key, kept); } catch { /* kept in memory */ } }
   }
 
   function summarise(results) {
@@ -332,6 +353,10 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     const load = ++loads, quiet = port.sender?.tab?.incognito === true; // for the speed records: which page load, and none for private windows
     send(port, { type: "hello", ...settings(), posts: isEnabled() && sharesPosts(port), ...gate?.hello(port) });
     port.onMessage.addListener((m) => {
+      if (backlog) backlog.push(() => { if (ports.has(port)) onPage(m); });
+      else onPage(m);
+    });
+    function onPage(m) {
       // What the page shows about a post whose result it has just been sent. It makes a record only together
       // with the facts kept for that result, once: a cache hit, a first-part result or a private window has none.
       if (m?.type === "post") {
@@ -439,7 +464,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       } else if (detail) queue.unshift(job);
       else queue.push(job);
       next();
-    });
+    }
     port.onDisconnect.addListener(() => {
       ports.delete(port); facts.delete(port); shown.delete(port); gate?.disconnect(port); onStats?.(port.sender?.tab?.id, null);
       withdraw(port);
@@ -453,12 +478,14 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: `${name}-panel-ready` }).catch(() => {});
   }).catch(() => {});
 
-  // 「清空记录」 in the footprint: what is remembered (with the excerpts kept beside the results) is forgotten here and
-  // in storage. A page that asks again is told nothing is known, and its text is read and scored anew.
+  // 「清空记录」 in the footprint, a confirmed batch of the statistics, the daily clear (src/cover_store.js): what is
+  // remembered (with the excerpts kept beside the results) is forgotten here and in storage. A page that asks again
+  // is told nothing is known, and its text is read and scored anew.
   function forget() {
     if (!known) return;
+    forgotten++;
     known.clear(); unsaved.clear();
-    if (remember.clear) remember.clear(); else remember.save({});
+    try { remember.clear(); } catch { /* forgotten in memory */ }
   }
   return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, recheckAppeals, forget, get pending() { return queue.length + rest.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
 }

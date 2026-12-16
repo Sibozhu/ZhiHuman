@@ -10,10 +10,11 @@ const long = (c) => Array.from({ length: 12 }, () => `${c}这是一段用来测�
 const short = (c) => [`${c}这是一段用来测试的中文字幕,讲的是图书馆每天早上开门以后的事情。`.repeat(14)];
 
 function setup({ staged = true, stored = {} } = {}) {
-  const posted = [], timings = [], usage = [], saved = []; let enabled = true;
+  // `saved`: what the store holds after each write, as the host would read it at its next start.
+  const posted = [], timings = [], usage = [], saved = [], kept = structuredClone(stored); let enabled = true;
   const feed = initFeed({ name: "bili-feed", jobPrefix: "bili:", staged, restDelayMs: 0, ensureWorker: async () => {}, postToWorker: (m) => posted.push(m), bilingual: true,
     chunkStats: (r) => ({ chars: r.chars, weakChars: r.weak, strongChars: 0, sents: 1, flagged: r.weak ? 1 : 0, strong: 0 }), thresholds: () => ({ ai: 0.5, token: 0.4, strong: 0.8 }),
-    isEnabled: () => enabled, onUsage: n => usage.push(n), onTiming: (t) => timings.push(t), remember: { load: () => structuredClone(stored), save: (all) => { saved.push(structuredClone(all)); }, ttlMs: 1e9, statusTtlMs: 1e9, max: 50 } });
+    isEnabled: () => enabled, onUsage: n => usage.push(n), onTiming: (t) => timings.push(t), remember: { load: () => structuredClone(stored), put: (key, entry) => { delete kept[key]; kept[key] = entry; saved.push(structuredClone(kept)); }, clear: () => {}, statusTtlMs: 1e9 } });
   const connect = (incognito = false) => { const sent = []; let listener = null, gone = null;
     onConnect({ name: "bili-feed", sender: { tab: { id: 1, incognito } }, postMessage: (m) => sent.push(m), onMessage: { addListener: (fn) => { listener = fn; } }, onDisconnect: { addListener: (fn) => { gone = fn; } } });
     return { sent, say: (m) => listener(m), close: () => gone(), results: () => sent.filter((m) => m.type === "result") }; };
@@ -186,5 +187,42 @@ function setup({ staged = true, stored = {} } = {}) {
   p.say({ type: "score", key: "bili:a", paragraphs: long("a"), meta: {} }); await tick(); assert.equal(h.posted.at(-1).chunks.length, 3); h.work(); await tick();
   assert.deepEqual(p.results().map((m) => !!m.partial), [false]); assert.equal(h.timings[0].partMs, undefined);
   ok("a feed that is not staged scores a text in one turn");
+}
+{ // The store answers later (IndexedDB, src/cover_store.js): what a page sends meanwhile waits for it, in order, and is
+  // answered from it; nothing is read or scored again for want of it. No cap and no expiry of a result; a video with
+  // nothing to score is asked again after a day (statusTtlMs). Cleared while it was being read: none of it is believed.
+  const realNow = Date.now;
+  let clock = realNow(), resolve;
+  Date.now = () => clock;
+  try {
+    const DAY = 86400e3, many = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`bili:v${i}`, { result: { pct: i % 100, level: "clear" }, used: 900, at: clock - 400 * DAY }]));
+    many["bili:mute"] = { status: "nosubs", at: clock - DAY / 2 };
+    const puts = [];
+    const make = () => initFeed({ name: "bili-feed", jobPrefix: "bili:", staged: true, restDelayMs: 0, ensureWorker: async () => {}, postToWorker: () => {}, bilingual: true,
+      chunkStats: () => ({ chars: 1, weakChars: 0, strongChars: 0, sents: 1, flagged: 0, strong: 0 }), thresholds: () => ({ ai: 0.5, token: 0.4, strong: 0.8 }), isEnabled: () => true,
+      remember: { load: () => new Promise((r) => { resolve = r; }), put: (k, e) => puts.push([k, e]), clear: () => {}, statusTtlMs: DAY } });
+    const connect = () => { const sent = []; let listener = null;
+      onConnect({ name: "bili-feed", sender: { tab: { id: 1, incognito: false } }, postMessage: (m) => sent.push(m), onMessage: { addListener: (fn) => { listener = fn; } }, onDisconnect: { addListener: () => {} } });
+      return { sent, say: (m) => listener(m) }; };
+    const feed = make(), p = connect();
+    p.say({ type: "peek", keys: ["bili:v0", "bili:v999", "bili:mute", "bili:new"] });
+    p.say({ type: "note", key: "bili:new", status: "nosubs" });
+    await tick();
+    assert.deepEqual(p.sent.filter((m) => m.type !== "hello"), [], "nothing is answered before the store is read");
+    resolve(structuredClone(many)); await tick(); await tick();
+    assert.deepEqual(p.sent.filter((m) => m.type !== "hello").map((m) => `${m.key}:${m.type}`), ["bili:v0:known", "bili:v999:known", "bili:mute:known", "bili:new:unknown"], "then in order, from what was read: all thousand of it, 400 days old");
+    assert.deepEqual(puts.map(([k]) => k), ["bili:new"], "the note after the peek is written");
+    clock += DAY / 2 + 1;
+    p.say({ type: "peek", keys: ["bili:mute", "bili:v500"] });
+    assert.deepEqual(p.sent.slice(-2).map((m) => `${m.key}:${m.type}`), ["bili:mute:unknown", "bili:v500:known"], "nothing to score is asked again after a day; a result stands");
+    feed.forget();
+    // Cleared while the store was being read: what it gives is not believed.
+    const again = make(), q = connect();
+    again.forget();
+    resolve(structuredClone(many)); await tick(); await tick();
+    q.say({ type: "peek", keys: ["bili:v0"] });
+    assert.equal(q.sent.at(-1).type, "unknown", "cleared during the read");
+  } finally { Date.now = realNow; }
+  ok("an IndexedDB store: pages wait for it in order; no cap, no expiry of results, a day for nothing to score; a clear during the read wins");
 }
 console.log(`\n${passed} passed`);

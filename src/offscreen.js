@@ -1,5 +1,6 @@
 import { record as recordLocal, SOURCES } from "./activity.js";
 import { QUEUE, SHARE, POSTS, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
+import { coverStore, OLD_KEY } from "./cover_store.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
@@ -28,7 +29,7 @@ function record(source, chars, pct, manual = false) {
     if (endpoint) schedulePulse();
   } catch { /* Statistics must not interrupt inference. */ }
 }
-let scheduled, sending = 0;
+let scheduled, sending = 0, flushNow = null;
 function schedulePulse() {
   const when = dueAt(JSON.parse(localStorage.getItem(QUEUE)));
   if (when === scheduled) return;
@@ -44,8 +45,9 @@ if (endpoint) {
     sending++;
     const done = outgoing.flush();
     try { schedulePulse(); } catch { /* an unreadable queue is cleared by flush itself */ }
-    return done.finally(() => { sending--; schedulePulse(); }).catch(() => {});
+    return done.finally(() => { sending--; schedulePulse(); checkCovers(); }).catch(() => {});
   };
+  flushNow = flush;
   ext.runtime.onMessage.addListener((m,sender)=>{
     if(m?.type==="pulse-due" && !sender.tab) {
       scheduled=undefined;
@@ -62,6 +64,8 @@ if (endpoint) {
     }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
     if (!e.key || [SHARE,POSTS,QUEUE].includes(e.key)) schedulePulse();
+    // A batch the side panel's 立即同步 had confirmed, or the switch turned off: the cover results may be due to go.
+    if (!e.key || e.key === SHARE || e.key === QUEUE) checkCovers();
   });
   // Nothing of the retired comparison experiment outlives the update: not its consent, not its reports.
   forgetOld();
@@ -227,23 +231,38 @@ ext.runtime.onMessage.addListener((m, sender, respond) => {
 });
 const biliReason = () => (!modelOk ? "model" : !biliOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
 const BILI_TIPS = { get model() { return TIPS.model; }, panel: TIPS.panel, off: "「平台自动标记」中的哔哩哔哩已关闭。" };
-const BILI_KNOWN = "bili-known", BILI_PAUSE = "bili-pause";
+const BILI_PAUSE = "bili-pause";
 // A record that cannot be written over is not left behind either: an old one would be believed at the next start.
 const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage unavailable */ } };
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
+// The cover results are kept in IndexedDB, by this page alone (src/cover_store.js); earlier builds kept them in
+// localStorage, where they are dropped. They go after each batch the collector confirmed, or once a day for a reader
+// who sends none. A write that fails clears them; for want of space (a full disk) the statistics also go now, as far
+// as the collector takes them (the owner, 2026-12-16): the first batch still waits for its half hour, and the
+// collector still answers "limited" within a day of the last one, which sets the next try.
+drop(OLD_KEY);
+const covers = coverStore({
+  version: VERSION,
+  state: () => ({ sending: !!endpoint && sharing(), confirmed: stored(QUEUE)?.confirmed ?? null }),
+  failed: (full) => { forgetCovers(); if (full) hurry(); },
+});
+let hurried = -Infinity;
+function hurry() {
+  if (!flushNow || Date.now() - hurried < 3600e3) return; // at most once an hour, whatever keeps failing
+  hurried = Date.now();
+  try { if (outgoing.hurry()) flushNow(); } catch { /* the batch goes at its time */ }
+}
+function checkCovers() { try { if (covers.due()) forgetCovers(); } catch { /* checked again later */ } }
+setInterval(checkCovers, 15 * 60000);
 const biliFeed = initFeed({
   ...postRecords("bili"),
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
   onUsage: (chars, pct) => record(chars ? "bili" : "reuse", chars, pct),
   gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
-  remember: {
-    // Results belong to the model and thresholds of the version that made them.
-    load: () => { const s = stored(BILI_KNOWN); return s?.v === VERSION ? s.all : {}; },
-    save: (all) => store(BILI_KNOWN, { v: VERSION, all }),
-    clear: () => drop(BILI_KNOWN),
-    ttlMs: 14 * 86400e3, statusTtlMs: 86400e3, max: 400,
-  },
+  // Results belong to the model and thresholds of the version that made them (the store starts over for each
+  // version). A video with nothing to score yet (no subtitles) is looked at again after a day.
+  remember: { load: covers.load, put: covers.put, clear: covers.clear, statusTtlMs: 86400e3 },
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: biliAppeal, offer, onActivity: touch,
   isEnabled: () => biliReason() == null, disabledReason: biliReason, disabledTip: () => BILI_TIPS[biliReason()] ?? null,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
@@ -252,7 +271,8 @@ const biliFeed = initFeed({
   thresholds: () => thresholds ?? {},
 });
 
-// Clearing the footprint also forgets the B 站 cover results kept on this computer, with their subtitle excerpts.
+// Clearing the footprint also forgets the B 站 cover results kept on this computer, with their subtitle excerpts; so
+// do the rules above.
 function forgetCovers() { biliFeed.forget(); }
 
 // Douban allows one public review read at a time across tabs, with the same gate as Bilibili and no burst.

@@ -93,15 +93,31 @@ try {
   assert.equal(await panel.$$eval("#week span", cells => cells.length), 7);
   await panel.evaluate(() => localStorage.setItem("outbox-v3", "pending"));
   // The B 站 cover results the model host keeps on this computer, each with a subtitle excerpt for a one-click appeal.
-  await panel.evaluate(() => localStorage.setItem("bili-known", JSON.stringify({ v: "x", all: { "bili:BV1xx411c7mD": { result: { pct: 10 }, x: { text: "一段字幕摘录", sc: "head" }, at: Date.now() } } })));
+  // They are in IndexedDB (src/cover_store.js); one is put there beside what the host keeps.
+  const covers = (write) => panel.evaluate(async (write) => {
+    const db = await new Promise((res, rej) => {
+      const r = indexedDB.open("zh-covers", 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore("entries"); r.result.createObjectStore("meta"); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    const tx = db.transaction("entries", write ? "readwrite" : "readonly"), store = tx.objectStore("entries");
+    if (write) store.put({ result: { pct: 10 }, x: { text: "一段字幕摘录", sc: "head" }, at: Date.now() }, "bili:BV1xx411c7mD");
+    const n = await new Promise((res) => { const r = store.count(); r.onsuccess = () => res(r.result); });
+    db.close();
+    return n;
+  }, write);
+  assert.equal(await covers(true), 1);
   panel.once("dialog", d => d.dismiss());
   await panel.click("#foot-clear");
-  assert.ok(await panel.evaluate(() => !!localStorage.getItem("activity-v1") && !!localStorage.getItem("bili-known")));
+  assert.ok(await panel.evaluate(() => !!localStorage.getItem("activity-v1")));
+  assert.equal(await covers(false), 1, "not cleared when the reader says no");
   panel.once("dialog", d => d.accept());
   await panel.click("#foot-clear");
   // 「清空记录」 clears the footprint, what waits to be sent, and the B 站 cover results with their excerpts.
-  await panel.waitForFunction(() => !localStorage.getItem("activity-v1") && !localStorage.getItem("outbox-v3") && !localStorage.getItem("bili-known")
+  await panel.waitForFunction(() => !localStorage.getItem("activity-v1") && !localStorage.getItem("outbox-v3")
     && document.querySelector("#foot-count").textContent === "0", { timeout: 5000 });
+  for (let i = 0; i < 50 && await covers(false); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await covers(false), 0, "the cover results are cleared too");
   await panel.click("#foot-back");
   const job = await panel.evaluate(() => window.__zhAiDetect.job.id);
   console.log("A fresh installation starts with highlights off for article analysis and background Zhihu scoring.");

@@ -119,7 +119,7 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
 { // B 站: a result the host already knew (peek) is told too. 豆瓣: by the review's address, any host, any scope.
   const saved = {};
   const h = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed("bili:video:BV1xx411c7mD"), appealPost: biliAppeal,
-    remember: { load: () => saved, save: () => {}, ttlMs: 1e9, statusTtlMs: 1e9, max: 10 } });
+    remember: { load: () => saved, put: () => {}, clear: () => {}, statusTtlMs: 1e9 } });
   const a = h.page("bili-feed");
   a.say({ type: "score", key: "bili:BV1xx411c7mD", paragraphs: text("甲"), meta: { url: "https://www.bilibili.com/video/BV1xx411c7mD/" } });
   await h.run();
@@ -232,7 +232,7 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   // from a cover scored before, also after the host restarted) offers the same: the excerpt taken when it was scored
   // is kept with the remembered result, on this device only, and never sent to a page (the owner's decision of 12-15).
   let saved = {};
-  const remember = { load: () => saved, save: (all) => { saved = JSON.parse(JSON.stringify(all)); }, ttlMs: 1e9, statusTtlMs: 1e9, max: 10 };
+  const remember = { load: () => saved, put: (key, entry) => { saved = { ...saved, [key]: JSON.parse(JSON.stringify(entry)) }; }, clear: () => { saved = {}; }, statusTtlMs: 1e9 };
   const b = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember });
   const ba = b.page("bili-feed");
   ba.say({ type: "score", key: "bili:BV1xx411c7mD", paragraphs: body("癸"), meta: { url: "https://www.bilibili.com/video/BV1xx411c7mD/" }, sc: "head" });
@@ -255,8 +255,8 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   bc.say({ type: "peek", keys: ["bili:BV1xx411c7mD"] });
   await later();
   assert.deepEqual([bc.of("known").length, bc.of("appeal-offer").length], [1, 1], "after a restart too");
-  // 「清空记录」 in the footprint: the results and their excerpts are forgotten, in memory and in storage (with a
-  // `clear` the stored record is removed; without one an empty one is saved).
+  // 「清空记录」 in the footprint (and the store's own clearing, src/cover_store.js): the results and their excerpts are
+  // forgotten, in memory and in storage.
   const kept2 = JSON.parse(JSON.stringify(saved));
   let cleared = 0;
   const wiped = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember: { ...remember, load: () => kept2, clear: () => { cleared++; } } });
@@ -267,7 +267,7 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   await later();
   assert.deepEqual([wp.of("known").length, wp.of("unknown").length, wp.of("appeal-offer").length], [0, 1, 0], "forgotten: nothing known, no excerpt to offer");
   b2.feed.forget();
-  assert.deepEqual(saved, {}, "without `clear`: an empty record is saved");
+  assert.deepEqual(saved, {}, "the store is cleared");
   const bc2 = b2.page("bili-feed");
   bc2.say({ type: "peek", keys: ["bili:BV1xx411c7mD"] });
   await later();

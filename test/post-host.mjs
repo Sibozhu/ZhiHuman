@@ -149,7 +149,7 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
 
 { // B 站: a video is read by one tab. A second tab that asks for the same video rides along and gets no facts.
   const BV = "BV1xx411c7mD", page = (more = {}) => ({ p: "bili", t: "video", id: BV, title: "在家做面包", n: { view: 120000, like: 0 }, x: { subtitle: "asr" }, scope: "full", where: "list", ...more });
-  const h = setup({ name: "bili-feed", platform: "bili", remember: { load: () => ({}), save: () => {}, ttlMs: 1e9, statusTtlMs: 1e9, max: 50 } });
+  const h = setup({ name: "bili-feed", platform: "bili", remember: { load: () => ({}), put: () => {}, clear: () => {}, statusTtlMs: 1e9 } });
   const reader = h.connect(), rider = h.connect(), text = short("v");
   reader.say({ type: "score", key: `bili:${BV}`, paragraphs: text, meta: {} }); await tick();
   rider.say({ type: "score", key: `bili:${BV}`, paragraphs: text, meta: {} }); await h.finish();
