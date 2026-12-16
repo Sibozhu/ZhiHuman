@@ -10,7 +10,7 @@ if (collector && process.env.PULSE_TEST==="1") throw Error("Use only one collect
 // Statistics in a build, none unless asked for:
 //   PULSE_DEPLOYMENT=<id>  the daily counts go to this collector unless the reader switches them off, and the
 //                          reader may also choose to share records of detected posts (the store build has it)
-//   PULSE_QUICK=1          first batch after a minute instead of a day: test builds only, never packaged for a store
+//   PULSE_QUICK=1          first batch after a minute instead of half an hour: test builds only, never packaged for a store
 //   PULSE_SYNC=1           a 立即同步 button in the statistics settings (src/sync_now.js): sends what is waiting now,
 //                          and under a new installation id when this one already sent today. Test builds only: no
 //                          other build has any of its code, and packaging and the store check refuse it

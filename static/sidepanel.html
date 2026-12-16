@@ -15,7 +15,7 @@
 
 <section id="stats-note" class="ask" hidden>
   <h2>使用统计已开启</h2>
-  <p>人乎每天最多发一批检测次数、字数、活跃天数和分数分布，用来了解使用量、显示官网累计数字，不含账号、正文、网址和帖子。<a id="share-what" class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+  <p>帮我们了解人乎用得怎么样：每天最多发一次检测次数、字数和分数分布等数字，不含账号、正文和网址。不想分享，点「关闭」就好。<a id="share-what" class="link stats-what" target="_blank" rel="noopener">详情</a></p>
   <div class="row"><button id="note-ok" class="primary">知道了</button><button id="note-off">关闭</button></div>
 </section>
 
@@ -103,7 +103,7 @@
 </button>
 <section id="posts-ask" class="ask" hidden>
   <h2>也分享检测过的帖子信息？</h2>
-  <p>同意后，每天那批统计会带上自动检测过的帖子：标题、作者、赞评等数字、检测分数和你是否展开或点开过，不含正文（只有一个无法还原的指纹）。用来按内容和作者分析 AI 写作信号、改进模型，也等于让人乎知道你刷到过哪些帖子；可随时在设置里关掉。<a id="posts-what" class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+  <p>愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。<a id="posts-what" class="link stats-what" target="_blank" rel="noopener">详情</a></p>
   <div class="row"><button id="posts-yes">分享帖子信息</button><button id="posts-no">不用</button></div>
 </section>
 <button id="platforms" type="button"><span>自动标记</span><span id="active-sites"></span><span aria-hidden="true">›</span></button>
@@ -128,7 +128,7 @@
   </details>
   <section id="shared" hidden><h2>分享给人乎的统计</h2><p id="shared-state" class="hint"></p><button id="shared-settings" class="link">在设置里更改</button></section>
   <section id="waiting" hidden>
-    <h2 id="waiting-title" tabindex="-1">待发送的帖子信息 <span id="waiting-count" class="muted"></span></h2>
+    <h2 id="waiting-title" tabindex="-1">待发送的帖子信息</h2>
     <p class="hint">要发送的就是下面这些，点开可查看全部内容或删除。</p>
     <div id="waiting-list"></div>
     <button id="waiting-clear" class="link" hidden>全部删除</button>
@@ -147,11 +147,11 @@
 <section id="community" hidden>
 <h3>使用统计与帖子信息</h3>
 <div class="sw"><label for="share-counts">分享使用统计</label><input type="checkbox" class="tog" id="share-counts" aria-describedby="share-counts-about" disabled></div>
-<p id="share-counts-about" class="hint">默认开启：每天最多发一批检测次数、字数、活跃天数和分数分布，用来了解使用量，不含账号、正文、网址和帖子。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+<p id="share-counts-about" class="hint">帮我们了解人乎用得怎么样：每天最多发一次检测次数、字数和分数分布等数字，不含账号、正文和网址。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
 <p id="share-progress" class="hint" hidden></p>
 <div id="posts-row">
 <div class="sw"><label for="share-posts">分享检测过的帖子信息</label><input type="checkbox" class="tog" id="share-posts" aria-describedby="share-posts-about" disabled></div>
-<p id="share-posts-about" class="hint">默认关闭，需先开启使用统计；开启后每天那批会带上自动检测过的帖子的标题、作者、赞评等数字、检测分数和你是否展开或点开过，不含正文（只有无法还原的指纹），用来按内容和作者分析 AI 写作信号。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+<p id="share-posts-about" class="hint">愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过；不含正文，只留一个无法还原的指纹。默认关闭。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
 <p id="posts-progress" class="hint" hidden></p>
 </div>
 </section>

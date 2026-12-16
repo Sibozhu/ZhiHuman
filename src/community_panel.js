@@ -6,7 +6,6 @@ import { mountSyncNow } from "./sync_now.js";
 
 const el = id => document.getElementById(id);
 const make = (tag, text = "", cls = "") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
-const when = t => new Date(t).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const date = s => new Date(s * 1000).toLocaleString("zh-CN", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const SCOPE = { full: "全文", head: "开头部分", excerpt: "折叠时的摘要" };
 // The page the reader was on when the post was scored, not where each number was read.
@@ -165,7 +164,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     next.forEach((node, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] ?? null); });
     if (items.length) none.remove(); else if (!none.isConnected) box.prepend(none);
     if (items.length > shown) {
-      more.textContent = "再显示 " + Math.min(PAGE, items.length - shown) + " 条（还有 " + (items.length - shown) + " 条）";
+      more.textContent = "显示更多";
       if (!more.isConnected) box.append(more);
     } else more.remove();
     if (!active || document.activeElement === active) return;
@@ -200,23 +199,18 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     if (telling) noticed = true;
     el("stats-note").hidden = !telling && !leaving;
     share.checked = on;
-    progress.hidden = !on;
     // "Only on this device" is true of the footprint page while nothing of it is counted for sending.
     el("foot-local").hidden = on;
     let q = null;
     try { q = JSON.parse(localStorage.getItem(QUEUE)); } catch { /* damaged queue */ }
     if (!q || typeof q !== "object") q = null;
-    // A batch sent out and not yet confirmed is still waiting: its detections are counted with the rest, or they
-    // would vanish from the line between sending and the answer.
-    const pending = (Number(q?.pending?.detections) || 0) + (Number(q?.batch?.detections) || 0);
-    // The queue is deleted by switching off and by clearing the footprint, and what it knew of earlier
-    // deliveries goes with it: "none yet" is said of the time since then only.
-    const state = (q?.confirmed ? "上次送达 " + when(q.confirmed) : "还没有发送过") + "，待发 " + pending + " 次" +
-      (pending < 5 && !q?.batch ? "，满 5 次才发送" : "") +
-      // The privacy page promises that the settings say so while the collector cannot be reached.
-      (unreachable(q) ? "，暂时连不上统计服务" : "") + "。";
-    progress.textContent = state;
-    el("shared-state").textContent = on ? "使用统计已开启，" + state : "没有分享统计，以上数字只在本机。";
+    // Nothing about when batches leave or how much is waiting (the owner, 2026-12-16): the line under the switch is
+    // there only for a problem the reader should know of. The privacy page promises that the settings say so while
+    // the collector cannot be reached.
+    const problem = on && unreachable(q) ? "暂时连不上统计服务。" : "";
+    progress.textContent = problem;
+    progress.hidden = !problem;
+    el("shared-state").textContent = !on ? "没有分享统计，以上数字只在本机。" : problem ? "使用统计已开启，" + problem : "使用统计已开启，谢谢支持。";
     if (!cloud) return;
     const sharingPosts = posting(), asking = on && postsChoice() === null && !noticed;
     if (asking && ask.hidden) moved();
@@ -227,8 +221,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     el("waiting").hidden = !sharingPosts;
     if (!sharingPosts) return;
     const items = waiting(q);
-    note.textContent = "待发 " + items.length + " 条，可在检测足迹里查看和删除。";
-    el("waiting-count").textContent = items.length + " 条";
+    note.textContent = "要发送的帖子信息可以在检测足迹里查看和删除。";
     el("waiting-clear").hidden = !items.length;
     list(items);
   }
@@ -250,9 +243,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     el("posts-no").onclick = () => decidePosts(false);
     posts.onchange = () => decidePosts(posts.checked);
     el("waiting-clear").onclick = () => {
-      let q = null;
-      try { q = JSON.parse(localStorage.getItem(QUEUE)); } catch { /* damaged queue */ }
-      if (!confirm("删除本机全部 " + waiting(q).length + " 条待发送的帖子信息？")) return;
+      if (!confirm("删除本机全部待发送的帖子信息？")) return;
       discardPosts();
       refresh();
       el("waiting-title").focus();

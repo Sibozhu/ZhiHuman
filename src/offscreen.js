@@ -1,5 +1,5 @@
 import { record as recordLocal, SOURCES } from "./activity.js";
-import { QUEUE, SHARE, POSTS, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
+import { QUEUE, SHARE, POSTS, MIN_DETECTIONS, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
@@ -31,7 +31,7 @@ function record(source, chars, pct, manual = false) {
 let scheduled, sending = 0;
 function schedulePulse() {
   const q = JSON.parse(localStorage.getItem(QUEUE));
-  const when = sharing() && (q?.batch || q?.pending?.detections >= 5) ? q.next : null;
+  const when = sharing() && (q?.batch || q?.pending?.detections >= MIN_DETECTIONS) ? q.next : null;
   if (when === scheduled) return;
   scheduled = when;
   ext.runtime.sendMessage({type:"pulse-schedule",when}).then(ok=>{

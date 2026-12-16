@@ -1,7 +1,7 @@
 // The loopback trial (PULSE_TEST=1): the daily counts against a local gateway. It has no post records.
 import assert from "node:assert/strict";
 globalThis.__PULSE_TEST__ = true;
-const { outbox, DAY, SHARE, QUEUE, POSTS, sharing, posting } = await import("../src/community.js");
+const { outbox, DAY, SHARE, QUEUE, POSTS, sharing, posting, MIN_DETECTIONS } = await import("../src/community.js");
 
 const mem = new Map();
 globalThis.localStorage = { getItem:k => mem.get(k), setItem:(k,v) => mem.set(k,v), removeItem:k => mem.delete(k) };
@@ -22,9 +22,12 @@ const now=()=>time;
   mem.delete(SHARE);
   assert.ok(sharing(), "on until switched off");
   for (const score of [0,10,99,100]) client.add(200,score);
-  time += 2*DAY;
+  // The first batch half an hour after the first counted detection, not sooner.
+  assert.equal(JSON.parse(mem.get(QUEUE)).next-time,30*60000);
+  time += 30*60000-1;
   await client.flush();
   assert.equal(calls.length,0);
+  time += 2*DAY-30*60000+1;
   client.add(400,10,true);
   // Post records belong to the cloud collector only: here the switch does nothing and nothing is kept.
   mem.set(POSTS,"1");
@@ -55,9 +58,11 @@ const ack=async (_url,{body})=>{
   delivered.push(batch);
   return Response.json({id:batch.id});
 };
+// One detection is a batch.
+assert.equal(MIN_DETECTIONS,1);
 for(let i=0;i<4;i++){
   const client=outbox("local",ack,now);
-  for(let j=0;j<5;j++) client.add(300,35);
+  client.add(300,35);
   const deadline=JSON.parse(mem.get(QUEUE)).next;
   time=deadline-1;
   await client.flush();
@@ -66,7 +71,7 @@ for(let i=0;i<4;i++){
   time++;
   await Promise.all([restored.flush(),restored.flush()]);
   assert.equal(delivered.length,i+1);
-  assert.equal(delivered[i].detections,5);
+  assert.equal(delivered[i].detections,1);
   // The next window opens a day and a random part of six hours after a delivery, never at a fixed hour.
   delays.push(JSON.parse(mem.get(QUEUE)).next-time);
 }

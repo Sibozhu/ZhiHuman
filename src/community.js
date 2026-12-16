@@ -5,7 +5,7 @@ import { day } from "./activity.js";
 export const cloud = typeof __PULSE_URL__ !== "undefined" && __PULSE_URL__ || "";
 const LOOPBACK = "http://127.0.0.1:8787/v1/counts";
 export const endpoint = typeof __PULSE_TEST__ !== "undefined" && __PULSE_TEST__ ? LOOPBACK : cloud;
-// Test builds send the first batch after a minute instead of a day.
+// The first batch leaves half an hour after the first counted detection (test builds: a minute), later ones a day apart.
 const QUICK = typeof __PULSE_QUICK__ !== "undefined" && __PULSE_QUICK__ === true;
 export const SHARE = cloud ? "share-cloud-v4" : "share-counts-v3";
 export const QUEUE = cloud ? "outbox-cloud-v4" : "outbox-v3";
@@ -19,6 +19,10 @@ export const NOTICE = "stats-notice-v1";
 // are removed, and nothing is read from them.
 const RETIRED = ["post-comparison-v1", "automatic-detail-v1"];
 export const DAY = 86400000;
+export const FIRST = QUICK ? 60000 : 30 * 60000;
+// The fewest detections a batch holds: one. The collector used to refuse fewer than five; it must be deployed with
+// the minimum of one before an extension that sends a single detection, or such a batch is refused as invalid.
+export const MIN_DETECTIONS = 1;
 // After a delivery the next batch is due a day and a random part of six hours later, so that batches do not leave
 // at the same hour every day. The collector takes one batch a day from an installation: never sooner than a day and
 // half a minute.
@@ -42,8 +46,8 @@ const stored = (key) => {
 };
 // true or false once the reader has switched it, null before that.
 export const choice = () => stored(SHARE);
-// The counts are shared unless the reader said no. Nothing leaves sooner than a day after the first detection that
-// was counted (see `add`), and switching them off deletes what was waiting and the installation's random number.
+// The counts are shared unless the reader said no. Nothing leaves sooner than half an hour after the first detection
+// that was counted (see `add`), and switching them off deletes what was waiting and the installation's random number.
 export const sharing = () => !!endpoint && choice() !== false;
 export const postsChoice = () => stored(POSTS);
 export const posting = () => !!cloud && sharing() && postsChoice() === true;
@@ -137,7 +141,7 @@ export function outbox(url, send = fetch, now = Date.now) {
   function add(chars, score, manual = false) {
     if (!canSend() || !Number.isSafeInteger(chars) || chars < 1 || !Number.isInteger(score) || score < 0 || score > 100) return;
     const time = now(), today = day(new Date(time));
-    const q = read() ?? { next: time + (QUICK ? 60000 : DAY + Math.floor(Math.random() * 3600000)), pending: empty() };
+    const q = read() ?? { next: time + FIRST, pending: empty() };
     // Any other day than the last one counted, so a date left behind by a wrong clock does not stop the count.
     const a = q.pending, fresh = q.last !== today;
     if (a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars || chars > LIMITS.each ||
@@ -226,7 +230,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (changed) save(q);
     if (time < q.next) return;
     if (!q.batch) {
-      if (q.pending.detections < 5) return;
+      if (q.pending.detections < MIN_DETECTIONS) return;
       if (google) {
         q.install ??= crypto.randomUUID();
         const {detections,manual,activeDays,chars,scores}=q.pending;

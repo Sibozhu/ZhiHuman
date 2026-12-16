@@ -1,5 +1,5 @@
-// 「立即同步」: test builds only (PULSE_SYNC=1). A store build sends at most one batch a day, the first a day after
-// counting starts; a maintainer who has just run a test playbook wants the data on the admin dashboard now. Nothing
+// 「立即同步」: test builds only (PULSE_SYNC=1). A store build sends at most one batch a day, the first half an hour
+// after counting starts; a maintainer who has just run a test playbook wants the data on the admin dashboard now. Nothing
 // of this file is in a build without the flag: the only call to it is a statement labelled PULSE_SYNC, which
 // build.mjs drops (esbuild's dropLabels), and with it this module. test/pulse-sync.mjs checks the built bundle.
 //
@@ -7,11 +7,11 @@
 // answer. All it does is make the queue due now, and when the collector answers "limited" (this installation sent
 // a batch today), give the installation a new random id and send the same batch again. The collector keys its
 // daily limit by the installation id and recognises a batch by its id and contents, so the batch keeps its id.
-import { QUEUE, outbox, sharing } from "./community.js";
+import { QUEUE, MIN_DETECTIONS, outbox, sharing } from "./community.js";
 
 const ON = typeof __PULSE_SYNC__ !== "undefined" && __PULSE_SYNC__ === true;
 // The collector refuses a batch of fewer detections (src/community.js waits for as many).
-export const MIN = 5;
+export const MIN = MIN_DETECTIONS;
 // Batches sent from this panel since it opened, kept for the panel's session (a reload keeps them).
 export const LOG = "pulse-sync-log-v1";
 // At most this many requests per click: the batch already waiting, the one frozen from what is pending, and one
@@ -102,7 +102,7 @@ export function mountSyncNow({ url, section, send = fetch }) {
   const box = make("div", "", { id: "sync-now" });
   box.style.marginTop = "12px";
   const button = make("button", "立即同步", { id: "sync-now-btn", type: "button" });
-  const about = make("p", "测试版专用：立刻发出待发的统计（至少 " + MIN + " 次检测），遇到当天已发过会换一个安装编号重发；下面列出每批的批次号和回答。", { className: "hint", id: "sync-now-about" });
+  const about = make("p", "测试版专用：立刻发出待发的统计，遇到当天已发过会换一个安装编号重发；下面列出每批的批次号和回答。", { className: "hint", id: "sync-now-about" });
   const state = make("p", "", { className: "hint", id: "sync-now-state" });
   state.setAttribute("role", "status");
   const list = make("ol", "", { id: "sync-now-log" });
@@ -136,8 +136,8 @@ export function mountSyncNow({ url, section, send = fetch }) {
     try {
       const r = await go(), last = r.sent.at(-1);
       state.textContent = r.state === "off" ? "使用统计已关闭，没有可发送的。" :
-        r.state === "few" ? "还差 " + r.need + " 次检测才能发送（一批至少 " + MIN + " 次）。" :
-        !last ? "没有可发送的一批，见上面的待发状态。" :
+        r.state === "few" ? "还没有可发送的检测。" :
+        !last ? "没有可发送的一批。" :
         "发出 " + r.sent.length + " 次请求，" + (done(last) ? "最后一批已送达。" : "最后一批没有送达，见下面的回答。");
     } catch (e) {
       state.textContent = "同步失败：" + (e?.message || e);

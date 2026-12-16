@@ -1,5 +1,5 @@
-// The cloud collector path of the statistics outbox: the counts are on until switched off and never leave within
-// a day, switching them off deletes everything, post records need their own yes and are withdrawn without losing
+// The cloud collector path of the statistics outbox: the counts are on until switched off, the first batch leaves
+// half an hour after the first counted detection and later ones a day apart, switching them off deletes everything, post records need their own yes and are withdrawn without losing
 // or double-counting the batch they were in, and a build without a collector does nothing. The collector is a
 // stand-in that enforces the real one's format.
 import assert from "node:assert/strict";
@@ -37,7 +37,7 @@ function collector(replies = [], skip = () => false) {
     const keys = Object.keys(b).sort().join();
     const ok = b.schema === 4 ? keys === "activeDays,chars,detections,id,install,manual,schema,scores" :
       b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections, time);
-    if (!ok || b.detections > LIMITS.detections || b.chars > LIMITS.chars || b.activeDays > LIMITS.activeDays) return Response.json({ error: "invalid" });
+    if (!ok || b.detections < store.MIN_DETECTIONS || b.detections > LIMITS.detections || b.chars > LIMITS.chars || b.activeDays > LIMITS.activeDays) return Response.json({ error: "invalid" });
     const answer = () => (b.schema === 6 ? { id: b.id, received: stored.get(b.id) } : { id: b.id });
     if (seen.has(b.id)) return Response.json(seen.get(b.id) === opts.body ? answer() : { error: "conflict" });
     seen.set(b.id, opts.body);
@@ -66,35 +66,38 @@ function collector(replies = [], skip = () => false) {
   assert.deepEqual([store.choice(), store.sharing(), mem.has(QUEUE), c.calls.length], [false, false, false, 0], "after a no: no queue, no installation id, no request");
 }
 
-// 2. Nobody chose: the counts are on, post records are not. First batch a day later, never sooner; five detections
-// at least; one batch a day; nothing after switching off.
+// 2. Nobody chose: the counts are on, post records are not. First batch half an hour after the first counted
+// detection, never sooner; one detection is enough; then one batch a day; nothing after switching off.
 {
   mem.clear();
   const c = collector(), box = store.outbox(URL_, c.send, now);
   assert.deepEqual([store.choice(), store.sharing(), store.postsChoice(), store.posting()], [null, true, null, false]);
+  assert.equal(store.MIN_DETECTIONS, 1);
   for (let i = 0; i < 4; i++) box.add(300, 50);
   const first = queue().next;
-  assert.ok(first - time >= DAY && first - time <= DAY + 3600000, "the store build waits a day");
+  assert.equal(first - time, 30 * 60000, "the store build sends the first batch half an hour after the first counted detection");
   assert.equal(queue().install, undefined, "no installation id before a batch is made");
   time = first - 1;
   box.add(300, 50, true);
   await box.flush();
-  assert.equal(c.calls.length, 0, "nothing leaves within a day of the first counted detection");
+  assert.equal(c.calls.length, 0, "nothing leaves within half an hour of the first counted detection");
+  assert.equal(queue().next, first, "later detections do not move the first batch");
   time = first + 1;
   await box.flush();
   assert.equal(c.calls.length, 1);
   const b = c.calls[0];
-  assert.deepEqual([b.schema, b.detections, b.manual, b.chars, b.activeDays, b.scores[50], Object.keys(b).length], [4, 5, 1, 1500, 2, 5, 8]);
+  assert.deepEqual([b.schema, b.detections, b.manual, b.chars, b.activeDays, b.scores[50], Object.keys(b).length], [4, 5, 1, 1500, 1, 5, 8]);
   assert.deepEqual([queue().batch, queue().received], [undefined, 5]);
   // The next one a day and a random part of six hours later, never at the same hour every day, and never sooner
   // than a day and half a minute (the collector takes one a day).
   assert.ok(queue().next - time >= DAY + 30000 && queue().next - time <= DAY + 6 * 3600000, `due ${queue().next - time} ms after the delivery`);
-  // Fewer than five detections are never sent.
+  // Nothing more before that, however many detections there are; nothing either when none is waiting.
   for (let i = 0; i < 4; i++) box.add(300, 50);
-  time = queue().next;
+  time = queue().next - 1;
   await box.flush();
   assert.equal(c.calls.length, 1);
   // Post records were not agreed to: none is kept, and the batch is the plain counts.
+  time++;
   box.add(300, 50);
   box.post(record(1), build);
   assert.equal(queue().pending.posts, undefined);
@@ -110,10 +113,15 @@ function collector(replies = [], skip = () => false) {
   await box.flush();
   assert.deepEqual([mem.has(QUEUE), c.calls.length], [false, 2], "off: nothing counted, nothing sent");
   mem.set(SHARE, "1");
-  for (let i = 0; i < 5; i++) box.add(300, 50);
+  box.add(300, 50);
   time += 2 * DAY;
   await box.flush();
   assert.notEqual(c.calls[2].install, b.install, "sharing again starts with a new random id");
+  assert.equal(c.calls[2].detections, 1, "a single detection is a batch");
+  // Nothing is waiting: the day's window passes without a request.
+  time = queue().next + 1;
+  await box.flush();
+  assert.equal(c.calls.length, 3, "an empty batch is never sent");
 }
 
 // 3. Ceilings: counting stops where the collector would refuse.
@@ -702,4 +710,4 @@ for (const how of ["flush", "post"]) {
     assert.deepEqual([c.calls.length, c.calls[0].posts.map((r) => r.id)], [1, ["900"]], "the batch carries the one valid record, never the undrawable one");
   }
 }
-console.log("Cloud statistics: on until switched off, nothing within a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");
+console.log("Cloud statistics: on until switched off, the first batch after half an hour and then one a day, one detection a batch, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");
