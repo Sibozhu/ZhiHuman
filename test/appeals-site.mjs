@@ -162,7 +162,9 @@ await test("the privacy page has the appeals section in place of the allowlist's
   const section = p.slice(p.indexOf('<h2 id="appeals">'), p.indexOf("<h2", p.indexOf('<h2 id="appeals">') + 1));
   assert.match(section, /^<h2 id="appeals">申诉公示<\/h2>\n<p>[^\n]*公开显示[^\n]*Cloudflare[^\n]*Google[^\n]*<\/p>\n<details>\n<summary>细节<\/summary>/);
   const details = section.slice(section.indexOf("<details>"));
-  for (const s of ["Cloud Firestore", "Cloudflare, Inc.（美国）", "不写原因", "只选原因，不写说明", "只隐藏这一段", "之后的举报只交给维护者查看", "不让搜索引擎收录", "没有数据下载或导出接口", "这个编号也不会交给 Cloudflare"]) assert.ok(details.includes(s), s);
+  for (const s of ["Cloud Firestore", "Cloudflare, Inc.（美国）", "不写原因", "只选原因，不写说明", "原因会保存，由维护者处理", "不让搜索引擎收录", "没有数据下载或导出接口", "这个编号也不会交给 Cloudflare"]) assert.ok(details.includes(s), s);
+  // How many reports hide an appeal, and what happens after, are not told (owner's decision of 2026-12-16).
+  for (const s of ["自动隐藏", "只隐藏这一段", "只交给维护者", "3 个不同的浏览器", "3 个浏览器"]) assert.ok(!p.includes(s), s);
 });
 
 await test("/submit/ forwards: a one-click appeal or a form link to /review/new/ with its # part, anything else to how to appeal", () => {

@@ -559,15 +559,19 @@ assert.equal(R.TEXT.appealButton, "认为误报？去申诉");
 assert.equal(R.TEXT.noExcerpt, "认为误报？到网站表单申诉");
 assert.deepEqual(R.TEXT.picks, { h: "像人写", a: "像 AI" });
 assert.deepEqual(R.TEXT.sorts, { few: "票数最少", new: "最新", most: "票数最多" });
-assert.equal(R.TEXT.rules.length, 7);
+assert.equal(R.TEXT.rules.length, 6);
 assert.equal(R.TEXT.rules[2], "扩展一键提交的摘录，固定从扩展检测所用正文的开头取，不超过 300 字，在句末截断；开头有无法通过自动检查的内容时，从下一句起取。这个取法与分数无关。网站表单的摘录由提交人自己粘贴。本站都无法核对摘录是否与原文一致，请点原文链接自己看。");
 assert.equal(R.TEXT.rules[4], "人乎不评价、不建议、不下结论；票数不说明作者是否用了 AI，也不改变人乎的检测结果。");
-// The other rules, word for word too (the board shows all eight).
+// The other rules, word for word too (the board shows all six).
 assert.equal(R.TEXT.rules[0], "什么可以申诉：知乎回答、专栏文章，B 站视频，豆瓣影评、书评、乐评、长评。不论人乎给它打了多少分。");
 assert.equal(R.TEXT.rules[1], "提交是匿名的，提交人不写任何文字。每条申诉最多显示两段摘录（人乎扩展一键提交的一段、网站表单提交的一段），每段不超过 300 字，附原文链接。");
 assert.equal(R.TEXT.rules[3], "投票只有「像人写」「像 AI」两个选项，每个浏览器每条一票，可以改，也可以撤回。投票永久开放，结果公开。");
-assert.equal(R.TEXT.rules[5], "内容提交后立即公开，不经人工审核，也不核对帖子是否存在。3 个不同的浏览器举报后自动隐藏，由维护者查看后恢复或删除；维护者恢复过的申诉，之后的举报只交给维护者查看。某一段摘录被 3 个不同的浏览器举报「摘录不是原文或与原文不符」时，只隐藏这一段。");
-assert.equal(R.TEXT.rules[6], "作者要求删除的：只有内容违法或侵犯权利、并经维护者确认时才删除。其他情况不删除，作者可以和其他读者一样投票。");
+assert.equal(R.TEXT.rules[5], "作者要求删除的：只有内容违法或侵犯权利、并经维护者确认时才删除。其他情况不删除，作者可以和其他读者一样投票。");
+// Readers are not told when a report hides something or what happens after (owner's decision of 2026-12-16): no
+// fixed text names a number of reports, hiding on its own, or reports that go to the maintainers only.
+for (const [k, v] of Object.entries(R.TEXT)) for (const t of [v].flat()) if (typeof t === "string") {
+  assert.ok(!/\d\s*(个|位)?(不同的)?(浏览器|读者|人)举报|[两三四五]个(不同的)?(浏览器|读者)|自动隐藏|只交给维护者|不经人工审核/.test(t), "TEXT." + k + " states how reports are handled: " + t);
+}
 assert.equal(R.TEXT.appealGoTip, "打开人乎网站的提交页：先给你看将要发送的帖子链接、开头一段摘录和分数，你确认后才会发送");
 assert.equal(R.fill(R.TEXT.merged, { n: 3 }), "这篇帖子已经有人申诉过，你的申诉已并入（共 3 次）。");
 assert.equal(R.fill(R.TEXT.total, { h: 12, a: 7, n: 19 }), "像人写 12 · 像 AI 7 · 共 19 票");
