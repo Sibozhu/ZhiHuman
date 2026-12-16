@@ -1,13 +1,13 @@
 // What the extension keeps on this computer and for how long (the owner's decisions of 2026-12-16), in a real Chrome:
 //
-// 1. The B 站 cover results (src/cover_store.js) in IndexedDB, with a fake clock: no cap and no expiry of their own;
-//    kept until the collector confirms a batch, then empty; a refused or failed sending keeps them; a reader who
-//    sends no statistics has them cleared once a day (a day and a random part of six hours), without any request;
-//    a new version starts over; a write that fails for want of space clears them and nothing else.
+// 1. The B 站 cover results (src/cover_store.js) in IndexedDB, with a fake clock: no cap; cleared once a week, for
+//    everyone (day 6 still there, day 7 empty), also by a host that starts after the week is up, before anything is
+//    read; whatever the statistics switch and queue say; a new version starts over; a write that fails for want of
+//    space clears them and nothing else; the store asks nothing of any website.
 // 2. The model host of a built extension (the loopback statistics build, against a stand-in collector on 127.0.0.1):
-//    the old localStorage record is dropped when it starts; the store survives a refused and a failed sending and
-//    is empty after an "ok" receipt; with the statistics off it is cleared after a day without a request; a write
-//    refused for want of space clears it, sends the statistics at once, and leaves the switches as they were.
+//    the old localStorage record is dropped when it starts; the store survives a refused, an unanswered and an
+//    accepted sending; a write refused for want of space clears it and sends nothing; with the statistics on (and a
+//    refused sending in the week) and off, day 6 still there, day 7 empty, and clearing sends nothing.
 // 3. The footprint keeps every day (day 200 beside the first); the side panel's 近 7 天 and 13 weeks are as before.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -46,12 +46,10 @@ const code = buildSync({ stdin: { contents: 'export * from "./src/cover_store.js
     await page.goto("https://ext.test/");
     await page.addScriptTag({ content: code });
     await page.evaluate(() => {
-      // The fake clock, what the host would say (whether it sends statistics, the last confirmed batch), and what the
-      // host does when a write fails (it clears: offscreen.js).
-      window.clock = Date.UTC(2026, 11, 16, 3); window.host = { sending: true, confirmed: null }; window.failures = [];
+      // The fake clock, and what the host does when a write fails (it clears: offscreen.js).
+      window.clock = Date.UTC(2026, 11, 16, 3); window.failures = 0;
       window.make = (version = "0.23.0") => {
-        const s = ZhCovers.coverStore({ version, now: () => window.clock, random: () => 0.5, state: () => ({ ...window.host }),
-          failed: (full) => { window.failures.push(full); s.clear(); } });
+        const s = ZhCovers.coverStore({ version, now: () => window.clock, failed: () => { window.failures++; s.clear(); } });
         return s;
       };
       window.count = async () => {
@@ -72,13 +70,13 @@ const code = buildSync({ stdin: { contents: 'export * from "./src/cover_store.js
     });
     const run = (fn, ...args) => page.evaluate(fn, ...args);
 
-    { // No cap, no expiry: a thousand results, read back by the next host 400 days later, while no batch was confirmed.
+    { // No cap: a thousand results, read back by the next host six days later.
       const r = await run(async () => {
         const s = window.make();
         const first = await s.load();
         for (let i = 0; i < 1000; i++) s.put(`bili:v${i}`, { result: { pct: i % 100 }, x: { text: "字幕开头", sc: "head" }, at: window.clock });
         await window.settle();
-        window.clock += 400 * 86400e3;
+        window.clock += 6 * 86400e3;
         const again = await window.make().load();
         return { first, n: Object.keys(again).length, last: again["bili:v999"], local: localStorage.length, dbs: (await indexedDB.databases()).map((d) => d.name) };
       });
@@ -86,59 +84,47 @@ const code = buildSync({ stdin: { contents: 'export * from "./src/cover_store.js
       assert.equal(r.n, 1000, "all of them");
       assert.deepEqual(r.last.x, { text: "字幕开头", sc: "head" }, "with the excerpt kept beside the result");
       assert.deepEqual([r.dbs.includes("zh-covers"), r.local], [true, 0], "in IndexedDB, nothing in localStorage");
-      ok("no cap and no expiry: a thousand results are all there 400 days later");
+      ok("no cap: a thousand results are all there six days later");
     }
-    { // Kept through a refused and a failed sending (the confirmed batch does not change), empty after an "ok" receipt.
-      const r = await run(async () => {
-        window.host = { sending: true, confirmed: null };
+    // Once a week, whatever the statistics are doing: the switch on with a batch confirmed every day, on with every
+    // sending refused, and off. The store reads none of it (the keys are those of src/community.js).
+    for (const name of ["on, a batch confirmed each day", "on, every sending refused", "off"]) {
+      const r = await page.evaluate(async (name) => {
+        const stats = (d) => {
+          if (name === "off") { localStorage.setItem("share-counts-v3", "0"); localStorage.removeItem("outbox-v3"); return; }
+          localStorage.setItem("share-counts-v3", "1");
+          localStorage.setItem("outbox-v3", JSON.stringify(name.includes("confirmed")
+            ? { confirmed: window.clock, next: window.clock + 86400e3, pending: { detections: d } }
+            : { next: window.clock + 60000, attempt: d + 1, batch: { id: "x" }, heard: true }));
+        };
         const s = window.make(); await s.load();
-        const out = { start: s.due() };
-        window.host.confirmed = window.clock - 5 * 86400e3; // an earlier confirmation than the store has seen
-        out.earlier = s.due();
         s.clear(); await window.settle();
-        out.afterEarlier = await window.count();
-        s.put("bili:a", { result: { pct: 1 }, at: window.clock }); await window.settle();
-        // Refused ("busy", "limited") or no answer: the queue's `confirmed` stays as it was, over days.
-        for (let i = 0; i < 10; i++) { window.clock += 86400e3; if (s.due()) out.refused = true; }
-        out.kept = await window.count();
-        // The collector confirmed a batch: src/community.js writes the time of it.
-        window.host.confirmed = window.clock;
-        out.ok = s.due();
-        s.clear(); await window.settle();
+        const cleared = window.clock, out = { days: [] };
+        s.put("bili:w", { result: { pct: 7 }, at: window.clock }); s.put("bili:n", { status: "nosubs", at: window.clock }); await window.settle();
+        for (let d = 1; d <= 6; d++) {
+          window.clock = cleared + d * 86400e3; stats(d);
+          out.days.push([s.due(), await window.count()]);
+        }
+        out.read6 = Object.keys(await window.make().load()).sort();
+        window.clock = cleared + 7 * 86400e3 - 1; out.justBefore = s.due();
+        window.clock = cleared + 7 * 86400e3; stats(7); out.day7 = s.due();
+        if (out.day7) s.clear(); await window.settle();
         out.after = await window.count();
         out.again = s.due();
-        out.next = Object.keys(await window.make().load()).length;
-        return out;
-      });
-      assert.deepEqual(r, { start: false, earlier: true, afterEarlier: 0, kept: 1, ok: true, after: 0, again: false, next: 0 }, JSON.stringify(r));
-      ok("sending statistics: kept through refused and failed sendings, cleared once after each confirmed batch, and only then");
-    }
-    { // Statistics off: once a day, a day and a random part of six hours after the last clear (random 0.5: 27 hours).
-      const r = await run(async () => {
-        window.host = { sending: false, confirmed: null };
-        const s = window.make(); await s.load();
-        s.clear(); await window.settle();
-        const cleared = window.clock;
-        s.put("bili:b", { status: "nosubs", at: window.clock }); await window.settle();
-        const out = {};
-        window.clock = cleared + 27 * 3600e3 - 1; out.before = s.due();
-        window.clock = cleared + 27 * 3600e3; out.at = s.due();
-        if (out.at) s.clear(); await window.settle();
-        out.after = await window.count();
-        // The next day, from that clear; and a host that starts after the time has passed clears before reading.
-        s.put("bili:c", { result: { pct: 2 }, at: window.clock }); await window.settle();
-        window.clock += 26 * 3600e3; out.dayTwo = s.due();
-        window.clock += 1 * 3600e3 + 1;
+        // The next week counts from that clear; a host that starts after it is up clears before anything is read.
+        s.put("bili:x", { result: { pct: 8 }, at: window.clock }); await window.settle();
+        window.clock += 6 * 86400e3; out.week2day6 = s.due();
+        window.clock += 86400e3;
         out.restart = await window.make().load();
         out.left = await window.count();
+        localStorage.clear();
         return out;
-      });
-      assert.deepEqual(r, { before: false, at: true, after: 0, dayTwo: false, restart: {}, left: 0 }, JSON.stringify(r));
-      ok("statistics off: cleared once a day on the batches' rhythm, also by a host that starts late, before anything is read");
+      }, name);
+      assert.deepEqual(r, { days: Array(6).fill([false, 2]), read6: ["bili:n", "bili:w"], justBefore: false, day7: true, after: 0, again: false, week2day6: false, restart: {}, left: 0 }, `${name}: ${JSON.stringify(r)}`);
+      ok(`statistics ${name}: day 6 still there, day 7 cleared; the next week from that clear; a host that starts late clears before reading`);
     }
     { // A new version starts over; the same version keeps.
       const r = await run(async () => {
-        window.host = { sending: true, confirmed: null };
         const s = window.make("0.23.0"); await s.load();
         s.put("bili:d", { result: { pct: 3 }, at: window.clock }); await window.settle();
         const same = Object.keys(await window.make("0.23.0").load());
@@ -152,7 +138,7 @@ const code = buildSync({ stdin: { contents: 'export * from "./src/cover_store.js
       const r = await run(async () => {
         localStorage.setItem("bili-feed", "1"); localStorage.setItem("feed", "0"); localStorage.setItem("share-cloud-v4", "1");
         const before = JSON.stringify(Object.entries(localStorage).sort());
-        window.host = { sending: true, confirmed: null }; window.failures = [];
+        window.failures = 0;
         const s = window.make("0.24.0"); await s.load();
         for (const k of ["bili:e", "bili:f"]) s.put(k, { result: { pct: 4 }, at: window.clock });
         await window.settle();
@@ -171,7 +157,7 @@ const code = buildSync({ stdin: { contents: 'export * from "./src/cover_store.js
         localStorage.clear();
         return out;
       });
-      assert.deepEqual(r, { had: 2, failures: [true], after: 0, local: true, later: ["bili:h"], gone: true, fresh: {} }, JSON.stringify(r));
+      assert.deepEqual(r, { had: 2, failures: 1, after: 0, local: true, later: ["bili:h"], gone: true, fresh: {} }, JSON.stringify(r));
       ok("a write refused for want of space: cleared, the switches untouched, writing works again; a store that cannot be cleared is deleted");
     }
     assert.deepEqual(requests.filter((u) => !u.endsWith("/favicon.ico")), [], "the store asks nothing of any website");
@@ -232,7 +218,7 @@ try {
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
     const tx = db.transaction(["entries", "meta"], "readwrite");
-    tx.objectStore("meta").put({ v: version, due: Date.now() + 2 * 86400e3, acked: null }, "meta");
+    tx.objectStore("meta").put({ v: version, due: Date.now() + 7 * 86400e3 }, "meta");
     tx.objectStore("entries").put({ result: { pct: 10 }, x: { text: "一段字幕摘录", sc: "head" }, at: Date.now() }, "bili:BV1xx411c7mD");
     await new Promise((r) => { tx.oncomplete = r; });
     db.close();
@@ -275,20 +261,23 @@ try {
   await due();
   await until(() => collector.log.length === 3, "the third try");
   await until(async () => (await queue()).confirmed > 0, "confirmed");
-  await until(async () => (await count()) === 0, "empty after the ok receipt");
+  await wait(1500);
+  assert.equal(await count(), 1, "confirmed: they stay too");
   assert.equal(collector.log[2].batch.detections, 5);
-  ok("the host: the old localStorage record dropped at start; the store kept through a refused and an unanswered batch, empty after the ok receipt");
+  ok("the host: the old localStorage record dropped at start; the store kept through a refused, an unanswered and an accepted batch");
 
-  // A write refused for want of space, in the host: cleared at once, the statistics go now (the collector says
-  // "limited" within a day), the switches stay; writing works again afterwards. A note from a 「bili-feed」 port is a write.
+  // A write refused for want of space, in the host: cleared at once and nothing sent (five detections are waiting,
+  // the batch is not due: it stays not due); the switches stay; writing works again afterwards. A note from a
+  // 「bili-feed」 port is a write.
   await panel.evaluate(() => { localStorage.setItem("bili-feed", "1"); });
   const switches = () => panel.evaluate(() => [localStorage.getItem("bili-feed"), localStorage.getItem("feed"), localStorage.getItem("share-counts-v3")]);
   const before = await switches();
   await panel.evaluate((k) => { const q = JSON.parse(localStorage.getItem(k)); q.pending.detections = 5; q.pending.scores[40] = 5; q.pending.chars = 1500; localStorage.setItem(k, JSON.stringify(q)); }, QUEUE);
+  const waiting = await queue();
   await panel.evaluate(() => { window.bili = chrome.runtime.connect({ name: "bili-feed" }); });
   const note = (key) => panel.evaluate((key) => window.bili.postMessage({ type: "note", key, status: "nosubs" }), key);
   await note("bili:BV1aa411c7mD");
-  await until(async () => (await count()) === 1, "a note is written");
+  await until(async () => (await count()) === 2, "a note is written beside the result kept from before");
   await host.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (...a) {
@@ -296,28 +285,51 @@ try {
       return put.apply(this, a);
     };
   });
-  collector.answers.push("limited");
+  const sentBefore = collector.log.length;
   await note("bili:BV1bb411c7mD");
   await until(async () => (await count()) === 0, "cleared when the write failed");
-  await until(() => collector.log.length === 4, "and the statistics are sent now");
-  await until(async () => (await queue()).next > Date.now() + 20 * HOUR, "the collector's retry time is taken");
+  await wait(2000);
+  assert.equal(collector.log.length, sentBefore, "nothing is sent");
+  assert.deepEqual(await queue(), waiting, "the statistics wait for their time, as they were");
   assert.deepEqual(await switches(), before, "the switches are as they were");
   await note("bili:BV1cc411c7mD");
   await until(async () => (await count()) === 1, "writing works again");
-  ok("the host: a write refused for want of space clears the store and sends the statistics now; switches untouched; writing works again");
+  ok("the host: a write refused for want of space clears the store and sends nothing; the statistics and switches untouched; writing works again");
 
-  // Statistics off: no request, and the store is cleared a day and some hours after its last clear (the host's clock
-  // moved on), on the host's own check.
-  const sent = collector.log.length;
+  // Once a week, on the host's clock (moved on here; the week counts from the clear above). A B 站 page that connects
+  // has the host check first; so does its quarter-hourly timer. First with the statistics on and a sending refused
+  // in the week, then with them off: day 6 still there, day 7 empty, and the clearing sends nothing.
+  await host.evaluate(() => { const real = Date.now; window.__shift = 0; Date.now = () => real() + window.__shift; });
+  const shift = (ms) => host.evaluate((ms) => { window.__shift = ms; }, ms);
+  const connect = () => panel.evaluate(() => { (window.more ??= []).push(chrome.runtime.connect({ name: "bili-feed" })); });
+  collector.answers.push("limited");
+  await due();
+  await until(() => collector.log.length === sentBefore + 1, "a sending in the week, refused");
+  await wait(500);
+  assert.ok((await queue()).batch, "the batch waits for its retry");
+  assert.equal(await count(), 1, "refused: kept");
+  let sent = collector.log.length;
+  await shift(6 * DAY); await connect(); await wait(1000);
+  assert.equal(await count(), 1, "statistics on, day 6: still there");
+  await shift(7 * DAY + 1000); await connect();
+  await until(async () => (await count()) === 0, "statistics on, day 7: cleared");
+  await wait(2000);
+  assert.equal(collector.log.length, sent, "clearing sends nothing");
+  ok("the host, statistics on with a refused sending: day 6 still there, day 7 cleared, nothing sent");
+
   await panel.evaluate((k) => localStorage.setItem(k, "0"), SHARE);
   await until(async () => (await queue()) === null, "switching off deletes what was waiting");
-  await wait(300);
-  assert.equal(await count(), 1, "not at once: on the day's rhythm");
-  await host.evaluate(() => { const real = Date.now; Date.now = () => real() + 31 * 3600e3; dispatchEvent(new StorageEvent("storage", { key: "share-counts-v3" })); });
-  await until(async () => (await count()) === 0, "cleared after a day");
+  await note("bili:BV1dd411c7mD");
+  await until(async () => (await count()) === 1, "a note is written");
+  sent = collector.log.length;
+  await shift(13 * DAY + 1000); await connect(); await wait(1000);
+  assert.equal(await count(), 1, "statistics off, day 6: still there");
+  await shift(14 * DAY + 2000); await connect();
+  await until(async () => (await count()) === 0, "statistics off, day 7: cleared");
   await wait(2000);
   assert.equal(collector.log.length, sent, "without any request");
-  ok("the host: with the statistics off, the store is cleared after a day, without a request");
+  await shift(0);
+  ok("the host, statistics off: day 6 still there, day 7 cleared, without any request");
 
   // 3. The footprint: 200 days, the first of them 199 days ago; the host counts today's.
   const days = {};

@@ -732,35 +732,4 @@ for (const how of ["flush", "post"]) {
     assert.deepEqual([c.calls.length, c.calls[0].posts.map((r) => r.id)], [1, ["900"]], "the batch carries the one valid record, never the undrawable one");
   }
 }
-// hurry(): the model host could not write its B 站 cover results for want of space (offscreen.js) and sends now what
-// can go. The first batch keeps its half hour; after a confirmed batch, five pending go at once, and the collector's
-// "limited" sets the next try; a batch waiting for its retry goes at once; switched off, nothing.
-{
-  mem.clear();
-  const retryAt = time + DAY / 2, c = collector([null, { error: "limited", retryAt }]), box = store.outbox(URL_, c.send, now);
-  for (let i = 0; i < 5; i++) box.add(300, 50);
-  assert.equal(box.hurry(), false, "the first batch waits for its half hour");
-  assert.ok(queue().next > time);
-  time += 31 * 60000; await box.flush();
-  assert.equal(c.calls.length, 1, "it goes at its time");
-  c.calls.length = 0;
-  const confirmed = queue().confirmed;
-  assert.ok(confirmed > 0 && queue().next > time + DAY);
-  for (let i = 0; i < 4; i++) box.add(300, 50);
-  assert.equal(box.hurry(), false, "fewer than five pending: nothing to send");
-  box.add(300, 50);
-  time += 3600e3;
-  assert.equal(box.hurry(), true);
-  assert.equal(queue().next, time, "five pending after a confirmed batch: due now");
-  await box.flush();
-  assert.equal(c.calls.length, 1, "sent at once");
-  assert.equal(queue().next, retryAt + 30000, "\"limited\": the next try at the collector's time");
-  assert.equal(box.hurry(), true, "a batch waiting for its retry");
-  await box.flush();
-  assert.equal(c.calls.length, 2, "goes at once, and is confirmed");
-  assert.equal(queue().batch, undefined);
-  mem.set(SHARE, "0");
-  assert.equal(box.hurry(), false, "switched off: nothing");
-  mem.delete(SHARE);
-}
-console.log("Cloud statistics: on until switched off, the first batch after half an hour once it holds five and then one a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, records older than the collector keeps left behind one by one, and sending at once when the host is out of space passed.");
+console.log("Cloud statistics: on until switched off, the first batch after half an hour once it holds five and then one a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");

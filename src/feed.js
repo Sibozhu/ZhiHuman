@@ -478,7 +478,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: `${name}-panel-ready` }).catch(() => {});
   }).catch(() => {});
 
-  // 「清空记录」 in the footprint, a confirmed batch of the statistics, the daily clear (src/cover_store.js): what is
+  // 「清空记录」 in the footprint, the weekly clear, a write that failed (src/cover_store.js): what is
   // remembered (with the excerpts kept beside the results) is forgotten here and in storage. A page that asks again
   // is told nothing is known, and its text is read and scored anew.
   function forget() {

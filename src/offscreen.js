@@ -29,7 +29,7 @@ function record(source, chars, pct, manual = false) {
     if (endpoint) schedulePulse();
   } catch { /* Statistics must not interrupt inference. */ }
 }
-let scheduled, sending = 0, flushNow = null;
+let scheduled, sending = 0;
 function schedulePulse() {
   const when = dueAt(JSON.parse(localStorage.getItem(QUEUE)));
   if (when === scheduled) return;
@@ -45,9 +45,8 @@ if (endpoint) {
     sending++;
     const done = outgoing.flush();
     try { schedulePulse(); } catch { /* an unreadable queue is cleared by flush itself */ }
-    return done.finally(() => { sending--; schedulePulse(); checkCovers(); }).catch(() => {});
+    return done.finally(() => { sending--; schedulePulse(); }).catch(() => {});
   };
-  flushNow = flush;
   ext.runtime.onMessage.addListener((m,sender)=>{
     if(m?.type==="pulse-due" && !sender.tab) {
       scheduled=undefined;
@@ -64,8 +63,6 @@ if (endpoint) {
     }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
     if (!e.key || [SHARE,POSTS,QUEUE].includes(e.key)) schedulePulse();
-    // A batch the side panel's 立即同步 had confirmed, or the switch turned off: the cover results may be due to go.
-    if (!e.key || e.key === SHARE || e.key === QUEUE) checkCovers();
   });
   // Nothing of the retired comparison experiment outlives the update: not its consent, not its reports.
   forgetOld();
@@ -237,24 +234,15 @@ const drop = (key) => { try { localStorage.removeItem(key); } catch { /* storage
 const stored = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; /* storage full or unavailable */ } };
 // The cover results are kept in IndexedDB, by this page alone (src/cover_store.js); earlier builds kept them in
-// localStorage, where they are dropped. They go after each batch the collector confirmed, or once a day for a reader
-// who sends none. A write that fails clears them; for want of space (a full disk) the statistics also go now, as far
-// as the collector takes them (the owner, 2026-12-16): the first batch still waits for its half hour, and the
-// collector still answers "limited" within a day of the last one, which sets the next try.
+// localStorage, where they are dropped. They go once a week, for everyone, with or without the usage statistics and
+// whatever became of their sending (the owner, 2026-12-16); clearing them sends nothing. A write that fails (a full
+// disk) clears them, and only them: the statistics keep their one batch a day.
 drop(OLD_KEY);
-const covers = coverStore({
-  version: VERSION,
-  state: () => ({ sending: !!endpoint && sharing(), confirmed: stored(QUEUE)?.confirmed ?? null }),
-  failed: (full) => { forgetCovers(); if (full) hurry(); },
-});
-let hurried = -Infinity;
-function hurry() {
-  if (!flushNow || Date.now() - hurried < 3600e3) return; // at most once an hour, whatever keeps failing
-  hurried = Date.now();
-  try { if (outgoing.hurry()) flushNow(); } catch { /* the batch goes at its time */ }
-}
+const covers = coverStore({ version: VERSION, failed: () => forgetCovers() });
 function checkCovers() { try { if (covers.due()) forgetCovers(); } catch { /* checked again later */ } }
 setInterval(checkCovers, 15 * 60000);
+// A B 站 page that connects after the week is up is told nothing of what went before (this listener comes before the feed's).
+ext.runtime.onConnect.addListener((port) => { if (port.name === "bili-feed") checkCovers(); });
 const biliFeed = initFeed({
   ...postRecords("bili"),
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),

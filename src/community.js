@@ -190,17 +190,6 @@ export function outbox(url, send = fetch, now = Date.now) {
     controller?.abort();
     discardPosts();
   }
-  // Make what is waiting due now (the host's B 站 cover results could not be written for want of space: see
-  // offscreen.js). Only a batch that could go: one waiting for a retry, or MIN_DETECTIONS pending after a first batch
-  // was confirmed; the first batch keeps its half hour. The collector still takes one batch a day from an installation
-  // and answers "limited" otherwise, which flush() turns into the time of the next try. true: flush() now.
-  function hurry() {
-    if (!canSend() || controller) return false;
-    const q = read(), time = now();
-    if (!q || !(q.batch || (Number.isFinite(q.confirmed) && q.pending?.detections >= MIN_DETECTIONS))) return false;
-    if (q.next > time) { q.next = time; save(q); }
-    return true;
-  }
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     const keys = Object.keys(batch).sort().join();
@@ -302,5 +291,5 @@ export function outbox(url, send = fetch, now = Date.now) {
       save(saved);
     } finally { controller = null; }
   }
-  return { add, flush, clear, post, act, revoke, hurry };
+  return { add, flush, clear, post, act, revoke };
 }
