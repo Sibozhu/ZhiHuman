@@ -63,6 +63,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | Usage statistics and the appeals board | [v0.23.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.23.0) |
 | Released | Seven-day trend card and local activity | [v0.21.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0) |
 | Released | Douban works and community pages | [v0.20.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.20.0) |
 | Released | One place for platform badges | [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0) |

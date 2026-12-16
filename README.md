@@ -63,6 +63,7 @@
 
 | 状态 | 条目 | 进展 |
 | --- | --- | --- |
+| 已发布 | 使用统计与申诉公示 | [v0.23.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.23.0) |
 | 已发布 | 七日趋势卡与检测足迹 | [v0.21.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0) |
 | 已发布 | 豆瓣作品与社区 | [v0.20.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.20.0) |
 | 已发布 | 平台标记集中管理 | [v0.19.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.19.0) |
