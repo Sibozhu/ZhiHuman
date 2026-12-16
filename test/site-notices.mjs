@@ -50,7 +50,7 @@ await test("privacy: 「一眼看懂」 comes first, 6–7 points of one sentenc
     [/检测在本机/, /正文不会上传（申诉时你确认发出的一段摘录除外）/],
     [/使用统计默认开启/, /开始使用约半小时后攒满 5 次检测发第一批、之后每天最多一批/, /检测次数、字数和分数分布/, /为了了解人乎用得怎么样/, /「关闭」/],
     [/帖子信息默认关闭/, /单独同意/, /标题、作者/, /指纹/, /让人乎知道你刷到过哪些帖子/, /设置里关掉/],
-    [/申诉公示是公开的/, /帖子链接、摘录、分数、申诉次数和票数所有人都能看到/, /Cloudflare/, /Google/],
+    [/申诉公示是公开的/, /帖子链接、摘录、分数、申诉次数、第一次申诉的日期和票数所有人都能看到/, /Cloudflare/, /Google/],
     [/Hugging Face/, /ModelScope/],
     // Exactly what the side panel can delete, and uninstalling for the rest (the details say how).
     [/检测足迹、待发数据和模型可以在侧边栏删除，卸载扩展会删除全部/, /siboz1995@gmail\.com（不公开）/, /GitHub Issues（公开）/],
@@ -67,8 +67,9 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
     const id = /^<h[23] id="([a-z]+)"/.exec(part)?.[1];
     assert.ok(id, part.slice(0, 60));
     ids.push(id);
-    if (id === "stats") { assert.match(part, /^<h2 id="stats">使用统计与帖子信息<\/h2>\s*<p>[^]*?<\/p>\s*$/, "the two sharing items share one opening"); continue; }
-    const m = /^<h[23] id="[a-z]+">[^<]+<\/h[23]>\s*((?:<p>[\s\S]*?<\/p>\s*){1,2})<details>\s*<summary>细节<\/summary>[\s\S]*<\/details>\s*$/.exec(part);
+    // The two sharing items share one opening, with no 「细节」 of its own; it is counted like the others.
+    const m = id === "stats" ? /^<h2 id="stats">使用统计与帖子信息<\/h2>\s*(<p>[^]*?<\/p>)\s*$/.exec(part)
+      : /^<h[23] id="[a-z]+">[^<]+<\/h[23]>\s*((?:<p>[\s\S]*?<\/p>\s*){1,2})<details>\s*<summary>细节<\/summary>[\s\S]*<\/details>\s*$/.exec(part);
     assert.ok(m, `${id}: a sentence or two, then 细节`);
     // One or two sentences: at most two 。, and nothing after the last one.
     const opening = text(m[1]).replace(/\s+/g, " ");
@@ -76,7 +77,7 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   }
   // The appeals section opens with what is public, the same as its point above.
   const appeals = /<h2 id="appeals">[^<]+<\/h2>\s*<p>([\s\S]*?)<\/p>/.exec(POLICY)[1];
-  assert.match(text(appeals), /帖子链接、摘录、分数、申诉次数和票数公开显示/);
+  assert.match(text(appeals), /帖子链接、摘录、分数、申诉次数、第一次申诉的日期和票数公开显示/);
   // The Limited Use statement is in plain sight: the first sentence of 删除和联系, not behind its 「细节」.
   const contact = /<h2 id="contact">[^<]+<\/h2>\s*<p>([\s\S]*?)<\/p>\s*<details>/.exec(POLICY)[1];
   assert.match(text(contact), /^扩展对通过 Chrome API 获取的用户数据的使用遵守 Chrome 网上应用店用户数据政策及有限使用要求，这些数据只用于本页列出的检测、展示和统计功能。/);
@@ -90,7 +91,17 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   assert.equal((POLICY.match(/<details\b/g) ?? []).length, 8);
   assert.ok(!/<details[^>]*\sopen\b/.test(POLICY), "none opened in the source");
   // What a store's privacy policy must say is still there, inside.
-  for (const s of ["保存多久", "长期保存", "14 天", "25 小时", "卸载扩展会删除它在本机保存的全部数据", "B 站封面的本机检测结果和摘录", "Google LLC（美国）", "Cloudflare, Inc.（美国）", "卸载扩展", "不再记录", "有限使用", "mailto:siboz1995@gmail.com", "https://github.com/Sibozhu/ZhiHuman/issues"]) assert.ok(POLICY.includes(s), s);
+  for (const s of ["保存多久", "长期保存", "卸载扩展会删除它在本机保存的全部数据", "B 站封面的本机检测结果和摘录", "Google LLC（美国）", "Cloudflare, Inc.（美国）", "卸载扩展", "不再记录", "有限使用", "mailto:siboz1995@gmail.com", "https://github.com/Sibozhu/ZhiHuman/issues"]) assert.ok(POLICY.includes(s), s);
+  // How long (the owner, 2026-12-16): one phrase for what the statistics service keeps; on this computer no counts and
+  // no days, and the B 站 cover results go with each sending (src/cover_store.js).
+  for (const s of ["发到统计服务的数据长期保存，不设删除期限", "保存在你的浏览器里，可以随时删除，卸载扩展会全部删除", "B 站封面的检测结果每次发送使用统计后清空（不分享使用统计时每天清空一次）"]) assert.ok(POLICY.includes(s), s);
+  for (const s of ["25 小时", "14 天", "91 天", "400 条", "80 条", "保留 14", "目前没有设定删除期限", "七日趋势"]) assert.ok(!POLICY.includes(s), `not: ${s}`);
+  // The side panel's own names: the switch and the card.
+  const panelHtml = readFileSync(join(ROOT, "static", "sidepanel.html"), "utf8");
+  assert.ok(POLICY.includes("打开「切换页面时自动检测」并授权后，还有你切换到的每个网页的正文（随时可以关掉）") && panelHtml.includes("<span>切换页面时自动检测<small>"));
+  assert.ok(POLICY.includes("点侧边栏的「今日检测」卡片") && panelHtml.includes("今日检测<span class=\"muted\">近 7 天"));
+  // PRIVACY.md points at the page itself, not at the redirect under docs/.
+  assert.equal(readFileSync(join(ROOT, "PRIVACY.md"), "utf8").trim(), "# 人乎（ZhiHuman）隐私政策\n\n[查看政策原文](https://zhihuman.web.app/privacy/)");
 });
 
 await test("privacy: no version history, no timing beyond the rhythm, the side panel's names", () => {
