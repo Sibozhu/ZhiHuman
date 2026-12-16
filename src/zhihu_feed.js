@@ -192,11 +192,12 @@ function paint(card, st) {
   b.dataset.processing = label === PROCESSING ? "true" : "false";
   weak.style.width = `${pctWeak}%`; strong.style.width = `${pctStrong}%`;
   paintLabel(num, label);
-  // 「有人申诉」 beside a score: its own small link, opened by the extension (hooks.openAppeal), never by the page.
-  // The one-click appeal beside a finished score only (not a first part, not while sentences are being scored), when
-  // the host offered it (the list's switch is on, the build is one the board takes) and the extension can open it.
-  // Both are drawn by the one function every platform uses (src/badges.js attachOffer). A column title's badge
-  // follows the title, so its chip opens to the right; every other 知乎 badge is right-aligned and opens to the left.
+  // The appeal entry, one chip shown on hover or focus (src/badges.js attachOffer, the one function every platform
+  // uses): 「有人申诉」 for a post on the appeals list, opened by the extension (hooks.openAppeal), never by the page;
+  // otherwise 「申诉」, the one-click appeal beside a finished score only (not a first part, not while sentences are
+  // being scored), when the host offered it (the list's switch is on, the build is one the board takes) and the
+  // extension can open it. A column title's badge follows the title, so its chip opens to the right; every other
+  // 知乎 badge is right-aligned and opens to the left.
   attachOffer(b, { prefix: "zhai", appeal: st.appeal && hooks.openAppeal && (st.result || st.partial) ? st.appeal : null,
     offer: !!(st.offer && hooks.openSubmit && st.state === "done" && st.result && !st.pending),
     side: b.parentElement?.matches(".Post-Title") ? "end" : "start" });
@@ -284,7 +285,7 @@ function connect(openPort) {
     }
     else if (m.type === "running") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "running", sentAt: Date.now() }); }
     else if (m.type === "appeal") {
-      // The host found this post on the appeals list, after its score: a link beside the score, nothing else.
+      // The host found this post on the appeals list, after its score: the badge's chip becomes 「有人申诉」, nothing else.
       const st = states.get(m.key);
       if (st && typeof m.link === "string") setState(m.key, { ...st, appeal: m.link });
     }

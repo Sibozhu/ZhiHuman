@@ -92,9 +92,10 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     for (const b of v.badges) {
       b.dataset.state = v.state; b.dataset.level = v.level ?? "";
       paintLabel(b, v.label);
-      // 「有人申诉」 beside a score (the host says so after the score), and the one-click appeal beside a finished score
-      // (decision 21; the host's, kept here, not in the page): both opened by the extension, not by the cover's link,
-      // and drawn as on every platform (src/badges.js attachOffer). Covers and titles both open to the right.
+      // The appeal entry, one chip on hover or focus: 「有人申诉」 for a post on the list (the host says so after the
+      // score), else the one-click appeal beside a finished score (decision 21; the host's, kept here, not in the
+      // page). Opened by the extension, not by the cover's link, and drawn as on every platform (src/badges.js
+      // attachOffer). Covers and titles both open to the right.
       attachOffer(b, { prefix: "zhb", appeal: v.appeal && openAppeal && SCORED.has(v.state) ? v.appeal : null,
         offer: !!(v.offer && openSubmit && v.state === "done"), side: "end" });
       b.title = v.tip ?? "";

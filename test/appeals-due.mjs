@@ -100,7 +100,8 @@ try {
   }
   const look = (p, url) => { const [badge, prefix] = BADGE[url]; return p.$eval(badge, (b, prefix) => ({ appeal: b.querySelector(`.${prefix}-appeal`)?.textContent ?? null, chip: b.querySelector(`.${prefix}-offer`)?.textContent ?? null }), prefix); };
   const told = (p, url, timeout) => p.waitForSelector(`${BADGE[url][0]} > .${BADGE[url][1]}-appeal`, { timeout });
-  const NONE = { appeal: null, chip: "申诉" }, SEEN = { appeal: TEXT.appealed, chip: "我也申诉" };
+  // An appealed post has one entry, 「有人申诉」 (the owner's decision of 12-16): no 「申诉」 beside it.
+  const NONE = { appeal: null, chip: "申诉" }, SEEN = { appeal: TEXT.appealed, chip: null };
 
   const r = await tab(REVIEW);
   assert.deepEqual(await scored(r, REVIEW), NONE, "deleted: not on the list");
@@ -119,7 +120,7 @@ try {
   assert.deepEqual(await look(r, REVIEW), SEEN, "the 豆瓣 review (signed in) already showing its score is told");
   assert.equal(panels(), 0, "no side panel was opened");
   assert.ok(stand.log.slice(asked).some((x) => x.url === "/appeals/index.json"), "the index was asked for again");
-  console.log("ok   the list changes while the pages stay open, with no side panel: once the check is due, the 知乎 answer and the 豆瓣 review are told 「有人申诉」 and the chip says 「我也申诉」");
+  console.log("ok   the list changes while the pages stay open, with no side panel: once the check is due, the 知乎 answer and the 豆瓣 review are told 「有人申诉」, which takes the place of the chip 「申诉」");
 
   // Refreshed (the owner's steps), signed out too, and a list page linking the review.
   await r.reload();
@@ -131,7 +132,7 @@ try {
   assert.deepEqual(await scored(l, LIST), SEEN, "the list's card of the review");
   await z.reload();
   assert.deepEqual(await scored(z, ANSWER), SEEN, "the answer refreshed");
-  console.log("ok   refreshed afterwards: the review signed in and out, a list card linking it and the answer all show 「有人申诉」 and 「我也申诉」");
+  console.log("ok   refreshed afterwards: the review signed in and out, a list card linking it and the answer all show 「有人申诉」 and no 「申诉」");
 
   // Asked again when due, not more: the index at most once per period and a little (the pages' lookups start nothing
   // within the period), month files only when their checksum changed; never with cookies or a referrer.

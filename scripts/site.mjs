@@ -747,7 +747,7 @@ function boardPage() {
   <h2>怎么提交申诉</h2>
   <p>${esc(TEXT.submitLede)}</p>
   <ul>
-    <li><strong>从人乎扩展：</strong>在列表卡片的分数旁，或侧边栏的检测结果下方，点「${esc(TEXT.appealButton)}」。扩展会打开提交页，带上帖子链接、从检测正文开头取出的一段摘录和测得的分数；你看过以后点「${esc(TEXT.confirm)}」才会发送。</li>
+    <li><strong>从人乎扩展：</strong>把指针停在列表卡片的检测标记上点「申诉」，或在侧边栏的检测结果下方点「${esc(TEXT.appealButton)}」。扩展会打开提交页，带上帖子链接、从检测正文开头取出的一段摘录和测得的分数；你看过以后点「${esc(TEXT.confirm)}」才会发送。</li>
     <li><strong>用网站表单：</strong>贴上帖子链接，再从原文里复制一段粘贴进来。</li>
   </ul>
   <p><a class="btn primary" href="../review/new/">${esc(TEXT.submitButton)} ${arrow}</a></p>

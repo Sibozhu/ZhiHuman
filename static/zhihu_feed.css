@@ -52,11 +52,6 @@ html[data-theme="dark"] .zhai-badge[data-level="clear"] { --zhai-fg: #7fcf93; }
 .zhai-badge[data-state="incomplete"] .zhai-bar { display: none; }
 .zhai-badge[data-state="incomplete"], .zhai-badge[data-state="running"][data-processing="false"] { border-style: dashed; }
 @media (prefers-reduced-motion: reduce) { .zhai-bar i { transition: none; } }
-/* 「有人申诉」 beside the score: one neutral colour whatever the score, so it says nothing about it. The one-click
-   appeal's chip is static/badge-offer.css, shared by every platform. */
-.zhai-appeal { padding-inline-start: 6px; border-inline-start: 1px solid var(--zhai-bd); color: #5b6270; cursor: pointer; }
-.zhai-appeal:focus-visible { outline: 2px solid #1d4f9c; outline-offset: 1px; }
-html[data-theme="dark"] .zhai-appeal { color: #9aa0a8; }
 /* Only the collapsed excerpt could be read: dashed outline. */
 .zhai-badge[data-state="done"][data-scope="excerpt"] { border-style: dashed; }
 /* Sentence highlights of one card are on: the badge reads as pressed. */

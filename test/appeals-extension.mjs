@@ -1,6 +1,6 @@
 // The appeals board's parts of the extension, all the way through the real extension in Chrome: the model host and
-// the side panel download the public list from a stand-in website; a 知乎 answer shows 「有人申诉」 once the list is
-// there, also when it arrives after the score; the side panel shows the same link and, when the list's switch is
+// the side panel download the public list from a stand-in website; a 知乎 answer's badge has 「有人申诉」 (on a hover)
+// once the list is there, also when it arrives after the score; the side panel shows the same link and, when the list's switch is
 // on, 「认为误报？去申诉」, which the background opens as /review/new/#d=… without any request. A deterministic worker
 // stands in for the model. Run after `npm run build`.
 import assert from "node:assert/strict";
@@ -60,97 +60,72 @@ try {
   assert.equal(await page.$eval(badge, (b) => b.querySelector(".zhai-num").textContent), early.num, "the score is unchanged");
   console.log("ok   the list arriving after the score: the answer is told, and its score stays as it was");
 
-  await page.click(`${badge} > .zhai-appeal`);
-  assert.equal(await waitOpened(1), "https://zhihuman.web.app/review/zhihu/answer/201");
-  await page.bringToFront();
-  console.log("ok   「有人申诉」 opens the answer's appeal page in a new tab, through the background");
-
-  // The card's own one-click appeal (decision 21; design A of 12-15), beside the finished score: the model host made
-  // it, the background checks it again and opens it; nothing is sent, and the page's DOM never holds its address.
-  // It is hidden until the pointer rests on the badge (150 ms) or the keyboard is on it, and slides out beside the
-  // badge, never over its own box: a click anywhere on the badge stays the badge's.
-  const chip = `${badge} > .zhai-offer`;
-  await page.waitForSelector(chip, { timeout: 10000 });
-  const look = () => page.$eval(chip, (a) => { const c = getComputedStyle(a), r = a.getBoundingClientRect(), b = a.parentElement.getBoundingClientRect();
+  // The appealed answer's entry (the owner's decisions of 12-15, design A, and of 12-16): one chip, 「有人申诉」, hidden
+  // until the pointer rests on the badge (150 ms) or the keyboard is on it, sliding out beside the badge, never over
+  // its own box: a click anywhere on the badge stays the badge's. No 「申诉」 beside it, and nothing at rest.
+  const seen = `${badge} > .zhai-appeal`;
+  assert.equal(await page.$(`${badge} > .zhai-offer`), null, "one entry for an appealed post: 「有人申诉」");
+  const look = (chip) => page.$eval(chip, (a) => { const c = getComputedStyle(a), r = a.getBoundingClientRect(), b = a.parentElement.getBoundingClientRect();
     return { shown: c.scale !== "0", opacity: Number(c.opacity), clear: r.right <= b.left || r.left >= b.right, height: r.height, side: a.parentElement.dataset.zhSide }; });
-  // The pointer leaves the badge (the click on 「有人申诉」 above left it there): the chip goes, 300 ms later.
   await page.mouse.move(0, 0);
-  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "0", { timeout: 2000 }, chip);
-  assert.equal((await look()).shown, false, "not shown while nothing is on the badge");
-  // 201 has 「有人申诉」: it stays in the badge, as text, and the chip says 「我也申诉」; its label keeps the shared words.
-  assert.deepEqual(await page.$eval(chip, (a) => [a.textContent, a.getAttribute("aria-label"), a.title, a.getAttribute("role"), a.getAttribute("href")]),
-    ["我也申诉", TEXT.appealButton, TEXT.appealGoTip, "link", null]);
-  assert.equal(await page.$eval(`${badge} > .zhai-appeal`, (a) => getComputedStyle(a).textDecorationLine), "none", "「有人申诉」 without an underline");
-  assert.doesNotMatch(await page.content(), /review\/new|#d=/, "the one-click appeal's address is not in the page");
-  assert.deepEqual(await page.$eval(chip, (a) => a.getAttributeNames().sort()), ["aria-label", "class", "role", "tabindex", "title"]);
-  // The middle of the badge is the badge's own (its score), with the entry there or not.
+  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "0", { timeout: 2000 }, seen);
+  assert.deepEqual([(await look(seen)).shown, await page.$eval(seen, (a) => { const r = a.getBoundingClientRect(); return r.width * r.height; })], [false, 0], "nothing of 「有人申诉」 on screen at rest");
+  assert.deepEqual(await page.$eval(seen, (a) => [a.textContent, a.title, a.getAttribute("role"), a.getAttribute("href"), a.className]), [TEXT.appealed, TEXT.appealedTip, "link", null, "zhai-appeal zh-chip"]);
+  // The middle of the badge is the badge's own (its score).
   const middle = await page.$eval(badge, (b) => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest(".zhai-offer, .zhai-appeal") === null, middle), true);
   await page.mouse.move(...middle);
   await new Promise((r) => setTimeout(r, 60));
-  assert.equal((await look()).shown, false, "a pointer passing over does not bring it out");
-  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "1", { timeout: 2000 }, chip);
+  assert.equal((await look(seen)).shown, false, "a pointer passing over does not bring it out");
+  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "1", { timeout: 2000 }, seen);
   await new Promise((r) => setTimeout(r, 250));
-  const out = await look();
+  const out = await look(seen);
   assert.deepEqual([out.opacity, out.clear, out.side], [1, true, "start"], "out beside the badge, toward the card's inside (left of a right-aligned badge)");
   assert.ok(out.height >= 20, `${out.height} px tall, and its click target 24 px or more`);
-  assert.ok(await page.$eval(chip, (a) => { const r = a.getBoundingClientRect(), before = getComputedStyle(a, "::before"); return r.height + parseFloat(before.top) * -1 + parseFloat(before.bottom) * -1 >= 24; }));
-  // The pointer leaves for the chip across the gap: it stays (300 ms), and the click opens the hand-off.
-  const at = await page.$eval(chip, (a) => { const r = a.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  assert.ok(await page.$eval(seen, (a) => { const r = a.getBoundingClientRect(), before = getComputedStyle(a, "::before"); return r.height + parseFloat(before.top) * -1 + parseFloat(before.bottom) * -1 >= 24; }));
+  // The pointer leaves for the chip across the gap: it stays (300 ms), and the click opens the answer's appeal page.
+  const at = await page.$eval(seen, (a) => { const r = a.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   await page.mouse.move(at[0] + 30, at[1], { steps: 3 });
   await page.mouse.move(...at, { steps: 3 });
-  const quiet = log.length;
   await page.mouse.click(...at);
-  const card = await waitOpened(2);
-  assert.match(card, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
-  const c = decodeHandoff(card.split("#")[1]);
-  assert.deepEqual({ ...c, text: null }, { v: 1, url: "https://www.zhihu.com/answer/201", text: null, s: Number(early.num.replace(/\D+/g, "")), sc: "full", m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" });
-  assert.ok(answers[0].text.startsWith(c.text) && c.text.length >= 20, "from the start of the answer");
-  assert.equal(checkHandoff(c).ok, true);
-  assert.equal(log.length, quiet, "nothing reached the website");
+  assert.equal(await waitOpened(1), "https://zhihuman.web.app/review/zhihu/answer/201");
   await page.bringToFront();
-  // Gone 300 ms after the pointer leaves.
+  // Gone 300 ms after the pointer leaves; hidden, no pointer reaches it.
   await page.mouse.move(0, 0);
-  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "0", { timeout: 2000 }, chip);
-  // Hidden, no pointer reaches it.
-  assert.equal(await page.$eval(chip, (a) => { const r = a.getBoundingClientRect(); return r.width * r.height; }), 0, "hidden, it covers nothing");
-  // The keyboard: on the badge the chip comes out at once, the next Tab is on it, Enter opens, Escape goes back.
+  await page.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "0", { timeout: 2000 }, seen);
+  assert.equal(await page.$eval(seen, (a) => { const r = a.getBoundingClientRect(); return r.width * r.height; }), 0, "hidden, it covers nothing");
+  // The keyboard: on the badge the chip comes out at once, the next Tab is on it, Escape goes back, Enter opens.
   await page.focus(badge);
   await page.keyboard.down("Shift"); await page.keyboard.press("Tab"); await page.keyboard.up("Shift");
   await page.keyboard.press("Tab"); // the badge, by the keyboard, as :focus-visible wants
   assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-badge");
-  assert.equal((await look()).shown, true, "the keyboard on the badge shows it");
-  await page.keyboard.press("Tab");
-  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-appeal zh-seen");
-  // A pause on 「有人申诉」 (longer than the pointer's 300 ms): the chip is still out, and the next Tab is on it.
+  assert.equal((await look(seen)).shown, true, "the keyboard on the badge shows it");
   await new Promise((r) => setTimeout(r, 1000));
-  assert.equal((await look()).shown, true, "the keyboard on 「有人申诉」 keeps it out");
+  assert.equal((await look(seen)).shown, true, "and keeps it out");
   await page.keyboard.press("Tab");
-  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-offer zh-chip", "Tab: 「有人申诉」, then the chip, after a pause too");
-  // Shift+Tab from what follows (here a button after the answer) comes back to it, the last of the badge's, then
-  // 「有人申诉」, the badge.
+  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-appeal zh-chip");
+  // Shift+Tab from what follows (here a button after the answer) comes back to it, then the badge.
   await page.evaluate(() => document.body.append(Object.assign(document.createElement("button"), { id: "after", textContent: "后面" })));
-  await page.keyboard.press("Tab");
   await page.$eval("#after", (b) => b.focus());
   await new Promise((r) => setTimeout(r, 1000));
-  assert.equal((await look()).shown, false, "the keyboard gone, the chip is gone");
+  assert.equal((await look(seen)).shown, false, "the keyboard gone, the chip is gone");
   const back = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     await page.keyboard.down("Shift"); await page.keyboard.press("Tab"); await page.keyboard.up("Shift");
     back.push(await page.evaluate(() => document.activeElement.closest("[name]")?.getAttribute("name") + " " + document.activeElement.className));
-    if (i === 0) assert.equal((await look()).shown, true, "Shift+Tab onto the chip shows it");
+    if (i === 0) assert.equal((await look(seen)).shown, true, "Shift+Tab onto the chip shows it");
   }
-  assert.deepEqual(back, ["201 zhai-offer zh-chip", "201 zhai-appeal zh-seen", "201 zhai-badge"], "Shift+Tab: the chip, 「有人申诉」, the badge");
+  assert.deepEqual(back, ["201 zhai-appeal zh-chip", "201 zhai-badge"], "Shift+Tab: the chip, the badge");
   await page.$eval("#after", (b) => b.remove());
-  await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
-  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-offer zh-chip");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-appeal zh-chip");
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement.className), "zhai-badge", "Escape: back on the badge");
-  await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
-  assert.match(await waitOpened(3), /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=/);
+  assert.equal(await waitOpened(2), "https://zhihuman.web.app/review/zhihu/answer/201");
   await page.bringToFront();
-  console.log("ok   the answer's card: the one-click appeal comes out beside the badge on a 150 ms hover or the keyboard and goes 300 ms after, 「我也申诉」 beside 「有人申诉」, its label the shared words; the background opens /review/new/#d= with its address, the excerpt from the start, its score and scope, and no request");
+  console.log("ok   the appealed answer's card: at rest the badge is its score; one chip, 「有人申诉」, comes out beside it on a 150 ms hover or the keyboard and goes 300 ms after; no 「申诉」 or 「我也申诉」; the background opens the answer's appeal page");
 
   // The side panel, on the same answer.
   await extension.triggerAction(page);
@@ -167,7 +142,7 @@ try {
   const before = log.length;
   await panel.evaluate(() => { window.__fetches = []; const f = window.fetch; window.fetch = (...a) => { window.__fetches.push(String(a[0])); return f(...a); }; });
   await panel.click("#appeal-go");
-  const submit = await waitOpened(4);
+  const submit = await waitOpened(3);
   assert.match(submit, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
   const d = decodeHandoff(submit.split("#")[1]);
   assert.deepEqual(d, { v: 1, url: "https://www.zhihu.com/answer/201", text: excerptFromStart(job.body), s: job.pct, sc: "full", m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" });
@@ -176,7 +151,7 @@ try {
   assert.deepEqual(await panel.evaluate(() => window.__fetches), [], "the panel made no request");
   assert.equal(log.length, before, "nothing reached the website");
   await panel.click("#appeal-seen");
-  assert.equal(await waitOpened(5), "https://zhihuman.web.app/review/zhihu/answer/201");
+  assert.equal(await waitOpened(4), "https://zhihuman.web.app/review/zhihu/answer/201");
   console.log("ok   side panel: 「有人申诉」 and 「认为误报？去申诉」; the button opens /review/new/#d= with the post's address, the excerpt from the start, the score, scope, model and version, and no request");
 
   // A question page lists its answers: the panel shows each finished one with its own entries, always shown.
@@ -185,8 +160,35 @@ try {
   await qPage.setRequestInterception(true);
   qPage.on("request", (r) => ([qUrl, pUrl].includes(r.url()) ? r.respond({ status: 200, contentType: "text/html; charset=utf-8", body: questionHtml(answers) }) : r.abort()));
   await qPage.goto(qUrl);
-  for (const id of [201, 202]) await qPage.waitForSelector(`[name="${id}"] .zhai-badge[data-state="done"] > .zhai-offer`, { timeout: 10000 });
+  await qPage.waitForSelector('[name="201"] .zhai-badge[data-state="done"] > .zhai-appeal', { timeout: 10000 });
+  await qPage.waitForSelector('[name="202"] .zhai-badge[data-state="done"] > .zhai-offer', { timeout: 10000 });
   await qPage.bringToFront();
+  // An answer nobody appealed: its one chip is 「申诉」, the one-click appeal (decision 21), beside the finished score.
+  // The model host made it, the background checks it again and opens it; nothing is sent, and the page's DOM never
+  // holds its address. Nothing of it at rest; its label and tip keep the shared words.
+  const offer = '[name="202"] .zhai-badge > .zhai-offer', other = '[name="202"] .zhai-badge';
+  assert.deepEqual(await qPage.$$eval(`${other} > .zh-chip`, (els) => els.map((a) => a.className)), ["zhai-offer zh-chip"], "one entry: 「申诉」");
+  await qPage.mouse.move(0, 0);
+  await qPage.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).scale === "0", { timeout: 2000 }, offer);
+  assert.deepEqual(await qPage.$eval(offer, (a) => [a.textContent, a.getAttribute("aria-label"), a.title, a.getAttribute("role"), a.getAttribute("href"), a.getBoundingClientRect().width]),
+    ["申诉", TEXT.appealButton, TEXT.appealGoTip, "link", null, 0]);
+  assert.doesNotMatch(await qPage.content(), /review\/new|#d=/, "the one-click appeal's address is not in the page");
+  assert.deepEqual(await qPage.$eval(offer, (a) => a.getAttributeNames().sort()), ["aria-label", "class", "role", "tabindex", "title"]);
+  await qPage.hover(other);
+  await qPage.waitForFunction((sel) => getComputedStyle(document.querySelector(sel)).opacity === "1", { timeout: 2000 }, offer);
+  const quiet = log.length;
+  await qPage.click(offer);
+  const card = await waitOpened(5);
+  assert.match(card, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
+  const c = decodeHandoff(card.split("#")[1]);
+  const num = await qPage.$eval(`${other} .zhai-num`, (n) => n.textContent);
+  assert.deepEqual({ ...c, text: null }, { v: 1, url: "https://www.zhihu.com/answer/202", text: null, s: Number(num.replace(/\D+/g, "")), sc: "full", m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" });
+  assert.ok(answers[1].text.startsWith(c.text) && c.text.length >= 20, "from the start of the answer");
+  assert.equal(checkHandoff(c).ok, true);
+  assert.equal(log.length, quiet, "nothing reached the website");
+  await qPage.bringToFront();
+  await qPage.mouse.move(0, 0);
+  console.log("ok   an answer nobody appealed: one chip, 「申诉」, on a hover; the background opens /review/new/#d= with its address, the excerpt from the start, its score and scope, and no request");
   await panel.click("#btn-page");
   await panel.waitForFunction(() => document.querySelectorAll("#answer-list li button.appeal").length === 2, { timeout: 10000 });
   const rows = await panel.$$eval("#answer-list li", (lis) => lis.map((li) => ({ key: li.dataset.key, who: li.querySelector(".who").textContent, pct: li.querySelector(".pct").textContent,
@@ -248,9 +250,9 @@ try {
   await panel.waitForSelector("#appeal-seen:not([hidden])", { timeout: 10000 });
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(await panel.$$eval("#appeal-go, #appeal-form", (els) => els.map((e) => e.hidden)), [true, true], "no button while the switch is off");
-  // The model host hears of the new list from the panel: the card's entry goes too, its 「有人申诉」 stays.
-  await page.waitForSelector(`${badge} > .zhai-offer`, { hidden: true, timeout: 10000 });
-  assert.ok(await page.$(`${badge} > .zhai-appeal`));
+  // The model host hears of the new list from the panel: the appealed card keeps its one entry, 「有人申诉」.
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(await page.$$eval(`${badge} > .zh-chip`, (els) => els.map((a) => a.className)), ["zhai-appeal zh-chip"]);
   assert.equal(log.at(-3).url, "/appeals/index.json");
   console.log("ok   with the list's switch off there is no 「认为误报」 button; the 「有人申诉」 link stays");
 } finally {

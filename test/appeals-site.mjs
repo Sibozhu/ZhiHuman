@@ -140,7 +140,7 @@ await test("fixed text: titles, the board's rules word for word, red line 1 on a
   for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<span><b data-stat="${k}">—</b>${T.stats[k]}</span>`), k);
   assert.ok(boardHtml.includes('id="how"') && boardHtml.includes('href="../review/new/"'));
   // Both of the extension's entries (decision 21): beside a list card's score and in the side panel.
-  assert.ok(boardHtml.includes(`在列表卡片的分数旁，或侧边栏的检测结果下方，点「${escHtml(T.appealButton)}」`), "how to appeal names the card and the side panel");
+  assert.ok(boardHtml.includes(`把指针停在列表卡片的检测标记上点「申诉」，或在侧边栏的检测结果下方点「${escHtml(T.appealButton)}」`), "how to appeal names the card (its chip on hover) and the side panel");
   // What the form says it will publish, and nothing to type but a link and an excerpt.
   const form = read(site, "review/new/index.html");
   assert.ok(form.includes(escHtml(T.excerptNote)) && form.includes(`placeholder="${escHtml(T.excerptHint)}"`));

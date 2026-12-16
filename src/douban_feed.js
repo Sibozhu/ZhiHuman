@@ -185,9 +185,10 @@ export function startDoubanFeed(connect, { wake, openAppeal = null, openSubmit =
     if (state === "error" || state === "incomplete") { badge.tabIndex = 0; badge.setAttribute("role", "button"); }
     else { badge.removeAttribute("tabindex"); if (row.detail) badge.setAttribute("role", "status"); else badge.removeAttribute("role"); }
     paintLabel(badge, label);
-    // 「有人申诉」 beside the score, and the one-click appeal beside a finished score (decision 21; the host's, kept
-    // here, not in the page): opened by the extension, not by the page, and drawn as on every platform
-    // (src/badges.js attachOffer). A 豆瓣 badge follows its title, so the chip opens to the right.
+    // The appeal entry, one chip on hover or focus: 「有人申诉」 for a post on the list, else the one-click appeal
+    // beside a finished score (decision 21; the host's, kept here, not in the page). Opened by the extension, not by
+    // the page, and drawn as on every platform (src/badges.js attachOffer). A 豆瓣 badge follows its title, so the
+    // chip opens to the right.
     attachOffer(badge, { prefix: "zh-douban", appeal: row.appeal && outcome?.result && openAppeal ? row.appeal : null,
       offer: !!(row.offer && state === "done" && openSubmit), side: "end" });
     badge.title = tip;

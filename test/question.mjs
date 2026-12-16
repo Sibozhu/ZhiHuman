@@ -68,7 +68,8 @@ try {
     assert.doesNotMatch(b.tip, /核验/);
   }
 
-  // 「有人申诉」: the host says so in a message of its own after the score. A small link beside the score, which
+  // 「有人申诉」: the host says so in a message of its own after the score. The badge's one chip, shown on a hover or
+  // the keyboard (static/badge-offer.css, part of the built zhihu_feed.css), which
   // changes nothing about the score, its colour or its bar; a click is handed to the extension, never followed
   // by the page, and is not the badge's own click (no sentences are asked for).
   const look = (sel) => page.$eval(sel, (b) => {
@@ -86,6 +87,12 @@ try {
   assert.equal(await page.$('[name="201"] .zhai-appeal'), null, "an answer nobody appealed has no link");
   const scoresBefore = await page.evaluate(() => window.fixtureScores.length);
   const asked = () => page.evaluate(() => window.sent.filter((m) => m.type !== "wake"));
+  // Nothing of it on screen at rest; a hover brings it out beside the badge.
+  const shown = () => page.$eval('[name="202"] .zhai-appeal', (a) => { const r = a.getBoundingClientRect(); return r.width > 0 && getComputedStyle(a).opacity === "1"; });
+  assert.equal(await shown(), false, "「有人申诉」 is not on screen at rest");
+  await page.hover('[name="202"] .zhai-badge');
+  await new Promise((r) => setTimeout(r, 450));
+  assert.equal(await shown(), true, "a hover on the badge shows it");
   await page.click('[name="202"] .zhai-appeal');
   assert.deepEqual(await asked(), [{ type: "open-appeal", link: review }]);
   await page.focus('[name="202"] .zhai-appeal'); await page.keyboard.press("Enter");
@@ -107,7 +114,7 @@ try {
   assert.equal(out.list, 3);
   assert.deepEqual(out.paragraphs, []);
   console.log("Question route scores two title-less answers separately and skips the short one.");
-  console.log("Every answer is scored, whatever any list says. 「有人申诉」 sits beside a score without changing it, and its click goes to the extension.");
+  console.log("Every answer is scored, whatever any list says. 「有人申诉」 is the badge's chip without changing its score, and its click goes to the extension.");
 
   for (const width of [1040, 360]) {
     await page.setViewport({ width, height: 800 });
