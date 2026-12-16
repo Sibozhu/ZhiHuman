@@ -93,9 +93,9 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   // What a store's privacy policy must say is still there, inside.
   for (const s of ["保存多久", "长期保存", "卸载扩展会删除它在本机保存的全部数据", "B 站封面的本机检测结果和摘录", "Google LLC（美国）", "Cloudflare, Inc.（美国）", "卸载扩展", "不再记录", "有限使用", "mailto:siboz1995@gmail.com", "https://github.com/Sibozhu/ZhiHuman/issues"]) assert.ok(POLICY.includes(s), s);
   // How long (the owner, 2026-12-16): one phrase for what the statistics service keeps; on this computer no counts and
-  // no days, and the B 站 cover results go with each sending (src/cover_store.js).
-  for (const s of ["发到统计服务的数据长期保存，不设删除期限", "保存在你的浏览器里，可以随时删除，卸载扩展会全部删除", "B 站封面的检测结果每次发送使用统计后清空（不分享使用统计时每天清空一次）"]) assert.ok(POLICY.includes(s), s);
-  for (const s of ["25 小时", "14 天", "91 天", "400 条", "80 条", "保留 14", "目前没有设定删除期限", "七日趋势"]) assert.ok(!POLICY.includes(s), `not: ${s}`);
+  // no days, and the B 站 cover results go once a week, for everyone (src/cover_store.js).
+  for (const s of ["发到统计服务的数据长期保存，不设删除期限", "保存在你的浏览器里，可以随时删除，卸载扩展会全部删除", "B 站封面的检测结果每周清空一次"]) assert.ok(POLICY.includes(s), s);
+  for (const s of ["25 小时", "14 天", "91 天", "400 条", "80 条", "保留 14", "目前没有设定删除期限", "七日趋势", "每次发送使用统计后清空", "每天清空"]) assert.ok(!POLICY.includes(s), `not: ${s}`);
   // The side panel's own names: the switch and the card.
   const panelHtml = readFileSync(join(ROOT, "static", "sidepanel.html"), "utf8");
   assert.ok(POLICY.includes("打开「切换页面时自动检测」并授权后，还有你切换到的每个网页的正文（随时可以关掉）") && panelHtml.includes("<span>切换页面时自动检测<small>"));
