@@ -383,7 +383,8 @@ async function tab(standIn, { dir = site, width = 1280, height = 900, dark = fal
   const log = [], errors = [];
   page.log = log; page.errors = errors; page.profile = ctx;
   await page.setViewport({ width, height });
-  await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
+  // Reduced motion: no smooth scroll under a click (see "a tab's clicks land where they aim" below).
+  await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }, { name: "prefers-reduced-motion", value: "reduce" }]);
   await page.evaluateOnNewDocument(() => {
     const realNow = Date.now;
     window.__shift = 0;
@@ -1189,6 +1190,33 @@ await test("the website form when Turnstile fails: nothing sent, the reason said
   assert.equal(posts(page).length, 0, "no token, no request");
   assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-send")), true, "not on <body>");
   assert.equal(await page.$eval("[data-send]", (b) => b.disabled), false);
+  await clean(page);
+});
+
+// The pages scroll smoothly (site.css: html { scroll-behavior: smooth }), and the one-time notice, which takes the
+// buttons' place, focuses 「同意并继续」: below the fold, that starts a smooth scroll to it. A tab's click reads where
+// the element is, then sends the mouse there; while such a scroll is still going the mouse lands on whatever has
+// moved under that point, the notice stays, and the test waits in vain for what agreeing leads to (「正在提交…」 in the
+// one-click test, the appeal page in the website form's second browser, 「已收到举报」 in reporting: a few runs in a
+// hundred alone, one in six with two more suites running beside it). So the tabs ask for reduced motion, which
+// site.css answers with scroll-behavior: auto: the scroll is over by the time the notice is there.
+await test("a tab's clicks land where they aim: a button the page scrolls into view is already in its place when shown", async () => {
+  const s = new StandIn();
+  const body = "这是一篇被检测的回答。" + "开头这一段会被扩展取作摘录，和分数无关。".repeat(3) + "后面还有很多很多文字。".repeat(40);
+  const page = await tab(s);
+  await page.goto(R.handoffUrl({ url: "https://www.zhihu.com/answer/8081", text: R.excerptFromStart(body), s: 82, sc: "head", m: BUILD.m, x: BUILD.x }), { waitUntil: "load" });
+  await untilText(page, T.willSend);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await click(page, "[data-confirm]");
+  const agreeButton = await page.waitForSelector("[data-agree]", { visible: true, timeout: WAIT_MS });
+  const box = await agreeButton.boundingBox();
+  // Aimed now, sent once anything the notice set moving has stopped.
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.ok(await page.evaluate(() => scrollY > 0), "the notice was below the fold: the page scrolled to it");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await page.$(".consent"), null, "the click was on 「同意并继续」");
+  await until(page, () => location.pathname === "/review/zhihu/answer/8081");
   await clean(page);
 });
 
