@@ -157,7 +157,12 @@ await test("the privacy page has the appeals section in place of the allowlist's
   const p = readFileSync(join(ROOT, "site", "privacy.html"), "utf8");
   assert.ok(p.includes('<h2 id="appeals">申诉公示</h2>'));
   assert.ok(!p.includes("<h2>白名单") && !p.includes("申请加入白名单") && !p.includes("申请核验"));
-  for (const s of ["Cloud Firestore", "Cloudflare, Inc.（美国）", "不写原因", "只选原因，不写说明", "只隐藏这一段", "之后的举报只交给维护者查看", "不让搜索引擎收录", "没有数据下载或导出接口", "这个编号也不会交给 Cloudflare"]) assert.ok(p.includes(s), s);
+  // The section opens with what a reader decides on; the rest is behind its 「细节」 (test/site-notices.mjs checks the
+  // page's shape).
+  const section = p.slice(p.indexOf('<h2 id="appeals">'), p.indexOf("<h2", p.indexOf('<h2 id="appeals">') + 1));
+  assert.match(section, /^<h2 id="appeals">申诉公示<\/h2>\n<p>[^\n]*公开显示[^\n]*Cloudflare[^\n]*Google[^\n]*<\/p>\n<details>\n<summary>细节<\/summary>/);
+  const details = section.slice(section.indexOf("<details>"));
+  for (const s of ["Cloud Firestore", "Cloudflare, Inc.（美国）", "不写原因", "只选原因，不写说明", "只隐藏这一段", "之后的举报只交给维护者查看", "不让搜索引擎收录", "没有数据下载或导出接口", "这个编号也不会交给 Cloudflare"]) assert.ok(details.includes(s), s);
 });
 
 await test("/submit/ forwards: a one-click appeal or a form link to /review/new/ with its # part, anything else to how to appeal", () => {

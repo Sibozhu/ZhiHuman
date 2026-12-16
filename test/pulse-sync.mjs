@@ -67,6 +67,8 @@ const add = (box, n) => { for (let i = 0; i < n; i++) box.add(300, 50); };
   const zh = "测试版曾收集过一小批不带标题和作者的旧格式记录。新版不再发送这种记录，统计服务也不再接受；已经收到的仍保存在统计服务里，不显示出来。";
   for (const f of ["site/privacy.html", "README.md"]) {
     assert.equal(read(f).split(zh).length, 2, f);
+    // On the privacy page it is a detail of 帖子信息, behind that section's 「细节」.
+    if (f === "site/privacy.html") { const t = read(f), at = t.indexOf(zh); assert.ok(at > t.indexOf('<h3 id="posts">') && at > t.indexOf("<summary>细节</summary>", t.indexOf('<h3 id="posts">')) && at < t.indexOf('<h2 id="appeals">'), "in 帖子信息's details"); }
     assert.equal(read(f).includes("仍保存在接收端；新版不再发送这种记录"), false, f + ": the earlier sentence is gone");
   }
   assert.ok(read("README.en.md").includes("Test builds once collected a small set of records in an older format, without title or author. New versions no longer send them and the statistics service no longer accepts them; the ones already received remain stored there and are not shown."));
