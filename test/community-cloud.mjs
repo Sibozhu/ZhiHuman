@@ -1,5 +1,6 @@
-// The cloud collector path of the statistics outbox: the counts are on until switched off, the first batch leaves
-// half an hour after the first counted detection and later ones a day apart, switching them off deletes everything, post records need their own yes and are withdrawn without losing
+// The cloud collector path of the statistics outbox: the counts are on until switched off, the first batch is due
+// half an hour after the first counted detection and leaves once it holds five, later ones a day apart, switching
+// them off deletes everything, post records need their own yes and are withdrawn without losing
 // or double-counting the batch they were in, and a build without a collector does nothing. The collector is a
 // stand-in that enforces the real one's format.
 import assert from "node:assert/strict";
@@ -66,23 +67,37 @@ function collector(replies = [], skip = () => false) {
   assert.deepEqual([store.choice(), store.sharing(), mem.has(QUEUE), c.calls.length], [false, false, false, 0], "after a no: no queue, no installation id, no request");
 }
 
-// 2. Nobody chose: the counts are on, post records are not. First batch half an hour after the first counted
-// detection, never sooner; one detection is enough; then one batch a day; nothing after switching off.
+// 2. Nobody chose: the counts are on, post records are not. The first batch is due half an hour after the first
+// counted detection and never leaves sooner; it holds five detections at least: with fewer at half an hour it waits,
+// and the fifth makes it due at once (the model host's alarm, dueAt). Then one batch a day; nothing after switching off.
 {
   mem.clear();
   const c = collector(), box = store.outbox(URL_, c.send, now);
   assert.deepEqual([store.choice(), store.sharing(), store.postsChoice(), store.posting()], [null, true, null, false]);
-  assert.equal(store.MIN_DETECTIONS, 1);
-  for (let i = 0; i < 4; i++) box.add(300, 50);
+  assert.equal(store.MIN_DETECTIONS, 5);
+  const start = time;
+  for (let i = 0; i < 3; i++) box.add(300, 50);
   const first = queue().next;
-  assert.equal(first - time, 30 * 60000, "the store build sends the first batch half an hour after the first counted detection");
+  assert.equal(first - start, 30 * 60000, "the first batch is due half an hour after the first counted detection");
+  assert.equal(store.dueAt(queue()), null, "fewer than five: no alarm");
   assert.equal(queue().install, undefined, "no installation id before a batch is made");
   time = first - 1;
   box.add(300, 50, true);
   await box.flush();
   assert.equal(c.calls.length, 0, "nothing leaves within half an hour of the first counted detection");
   assert.equal(queue().next, first, "later detections do not move the first batch");
+  // Half an hour has passed with four: the batch waits, and no alarm stands for it.
   time = first + 1;
+  await box.flush();
+  assert.deepEqual([c.calls.length, queue().pending.detections, queue().next, store.dueAt(queue())], [0, 4, first, null], "four at half an hour: it waits");
+  time = first + 3 * 3600000;
+  await box.flush();
+  assert.equal(c.calls.length, 0, "and goes on waiting while there are four");
+  // The fifth, hours later: the alarm is due at once (offscreen.js never sets one sooner than half a minute ahead), and
+  // the next check sends the five.
+  box.add(300, 50);
+  assert.equal(store.dueAt(queue()), first, "the fifth makes the first batch due at once");
+  time += 30000;
   await box.flush();
   assert.equal(c.calls.length, 1);
   const b = c.calls[0];
@@ -91,7 +106,7 @@ function collector(replies = [], skip = () => false) {
   // The next one a day and a random part of six hours later, never at the same hour every day, and never sooner
   // than a day and half a minute (the collector takes one a day).
   assert.ok(queue().next - time >= DAY + 30000 && queue().next - time <= DAY + 6 * 3600000, `due ${queue().next - time} ms after the delivery`);
-  // Nothing more before that, however many detections there are; nothing either when none is waiting.
+  // Nothing more before that, however many detections there are.
   for (let i = 0; i < 4; i++) box.add(300, 50);
   time = queue().next - 1;
   await box.flush();
@@ -106,22 +121,29 @@ function collector(replies = [], skip = () => false) {
   // Turning the counts off deletes the queue and the installation id at once, and nothing is sent afterwards.
   for (let i = 0; i < 5; i++) box.add(300, 50);
   mem.set(SHARE, "0");
+  assert.equal(store.dueAt(queue()), null, "off: no alarm");
   await box.flush();
   assert.equal(mem.has(QUEUE), false);
   for (let i = 0; i < 9; i++) box.add(300, 50);
   time += 3 * DAY;
   await box.flush();
   assert.deepEqual([mem.has(QUEUE), c.calls.length], [false, 2], "off: nothing counted, nothing sent");
+  // On again, and five or more by the half hour: the batch goes at the half hour.
   mem.set(SHARE, "1");
-  box.add(300, 50);
-  time += 2 * DAY;
+  for (let i = 0; i < 7; i++) box.add(300, 50);
+  assert.equal(store.dueAt(queue()), time + 30 * 60000, "five or more: the alarm is the half hour");
+  time += 30 * 60000 - 1;
+  await box.flush();
+  assert.equal(c.calls.length, 2);
+  time++;
   await box.flush();
   assert.notEqual(c.calls[2].install, b.install, "sharing again starts with a new random id");
-  assert.equal(c.calls[2].detections, 1, "a single detection is a batch");
-  // Nothing is waiting: the day's window passes without a request.
+  assert.equal(c.calls[2].detections, 7, "seven at half an hour: sent at half an hour");
+  // Fewer than five waiting when the day's window opens: nothing is sent.
+  for (let i = 0; i < 4; i++) box.add(300, 50);
   time = queue().next + 1;
   await box.flush();
-  assert.equal(c.calls.length, 3, "an empty batch is never sent");
+  assert.equal(c.calls.length, 3, "a batch of fewer than five is never sent");
 }
 
 // 3. Ceilings: counting stops where the collector would refuse.
@@ -710,4 +732,4 @@ for (const how of ["flush", "post"]) {
     assert.deepEqual([c.calls.length, c.calls[0].posts.map((r) => r.id)], [1, ["900"]], "the batch carries the one valid record, never the undrawable one");
   }
 }
-console.log("Cloud statistics: on until switched off, the first batch after half an hour and then one a day, one detection a batch, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");
+console.log("Cloud statistics: on until switched off, the first batch after half an hour once it holds five and then one a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");

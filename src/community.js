@@ -5,7 +5,7 @@ import { day } from "./activity.js";
 export const cloud = typeof __PULSE_URL__ !== "undefined" && __PULSE_URL__ || "";
 const LOOPBACK = "http://127.0.0.1:8787/v1/counts";
 export const endpoint = typeof __PULSE_TEST__ !== "undefined" && __PULSE_TEST__ ? LOOPBACK : cloud;
-// The first batch leaves half an hour after the first counted detection (test builds: a minute), later ones a day apart.
+// The first batch is due half an hour after the first counted detection (test builds: a minute), later ones a day apart.
 const QUICK = typeof __PULSE_QUICK__ !== "undefined" && __PULSE_QUICK__ === true;
 export const SHARE = cloud ? "share-cloud-v4" : "share-counts-v3";
 export const QUEUE = cloud ? "outbox-cloud-v4" : "outbox-v3";
@@ -20,9 +20,10 @@ export const NOTICE = "stats-notice-v1";
 const RETIRED = ["post-comparison-v1", "automatic-detail-v1"];
 export const DAY = 86400000;
 export const FIRST = QUICK ? 60000 : 30 * 60000;
-// The fewest detections a batch holds: one. The collector used to refuse fewer than five; it must be deployed with
-// the minimum of one before an extension that sends a single detection, or such a batch is refused as invalid.
-export const MIN_DETECTIONS = 1;
+// The fewest detections a batch holds: five, the collector's own minimum (it answers "invalid" to fewer). The first
+// batch is due half an hour after the first counted detection; with fewer than five by then it waits, and goes at the
+// next check after the fifth is counted (offscreen.js sets the alarm when the count reaches five). Later batches the same.
+export const MIN_DETECTIONS = 5;
 // After a delivery the next batch is due a day and a random part of six hours later, so that batches do not leave
 // at the same hour every day. The collector takes one batch a day from an installation: never sooner than a day and
 // half a minute.
@@ -47,13 +48,18 @@ const stored = (key) => {
 // true or false once the reader has switched it, null before that.
 export const choice = () => stored(SHARE);
 // The counts are shared unless the reader said no. Nothing leaves sooner than half an hour after the first detection
-// that was counted (see `add`), and switching them off deletes what was waiting and the installation's random number.
+// that was counted (see `add`), nor with fewer than MIN_DETECTIONS detections, and switching them off deletes what
+// was waiting and the installation's random number.
 export const sharing = () => !!endpoint && choice() !== false;
 export const postsChoice = () => stored(POSTS);
 export const posting = () => !!cloud && sharing() && postsChoice() === true;
 // Two batches in a row were given up without one answer from the collector, each after five tries or more: its host
 // cannot be reached from this network. Retries then come once a day, and the settings say so.
 export const unreachable = (q) => q?.unreached >= 2;
+// When the queue `q` wants the model host woken (offscreen.js sets the alarm for it, never sooner than half a
+// minute from now), or null: only while the counts are on and a batch is waiting or MIN_DETECTIONS are pending. A
+// first batch that was due with fewer is due at once when the count reaches MIN_DETECTIONS.
+export const dueAt = (q) => sharing() && (q?.batch || q?.pending?.detections >= MIN_DETECTIONS) ? q.next : null;
 
 // Post records without their builds are nothing: a part that loses its last record loses both, and a batch is
 // then the plain counts again.

@@ -1,7 +1,7 @@
 // 「立即同步」: test builds only (PULSE_SYNC=1). A store build sends at most one batch a day, the first half an hour
-// after counting starts; a maintainer who has just run a test playbook wants the data on the admin dashboard now. Nothing
-// of this file is in a build without the flag: the only call to it is a statement labelled PULSE_SYNC, which
-// build.mjs drops (esbuild's dropLabels), and with it this module. test/pulse-sync.mjs checks the built bundle.
+// after counting starts once it holds five detections; a maintainer who has just run a test playbook wants the data
+// on the admin dashboard now. Nothing of this file is in a build without the flag: the only call to it is a statement
+// labelled PULSE_SYNC, which build.mjs drops (esbuild's dropLabels), and with it this module. test/pulse-sync.mjs checks the built bundle.
 //
 // It uses the outbox of the store build as it is: the same batch, the same checks, the same handling of every
 // answer. All it does is make the queue due now, and when the collector answers "limited" (this installation sent
@@ -136,7 +136,7 @@ export function mountSyncNow({ url, section, send = fetch }) {
     try {
       const r = await go(), last = r.sent.at(-1);
       state.textContent = r.state === "off" ? "使用统计已关闭，没有可发送的。" :
-        r.state === "few" ? "还没有可发送的检测。" :
+        r.state === "few" ? "检测还不够一批，暂时没有可发送的。" :
         !last ? "没有可发送的一批。" :
         "发出 " + r.sent.length + " 次请求，" + (done(last) ? "最后一批已送达。" : "最后一批没有送达，见下面的回答。");
     } catch (e) {

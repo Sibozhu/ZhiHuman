@@ -1,6 +1,6 @@
 // 「立即同步」 (PULSE_SYNC=1, test builds only): what one click sends, against a stand-in collector that keeps the
 // real one's rules (one batch per installation and day, answered "limited" with retryAt; a batch recognised by its
-// id and contents, not by who sent it; at least one detection). Then the builds: the flag makes a test build that
+// id and contents, not by who sent it; at least five detections). Then the builds: the flag makes a test build that
 // says so, a build without it has none of its code, and packaging and the store check refuse it.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
@@ -75,26 +75,25 @@ const add = (box, n) => { for (let i = 0; i < n; i++) box.add(300, 50); };
 }
 console.log("ok - the privacy page and the READMEs: old-format records are neither sent nor accepted any more; those kept are not shown");
 
-// 1. Off, or nothing waiting: nothing is sent. One detection is enough for a batch.
+// 1. Off, nothing waiting, fewer than five: nothing is sent, and the queue is left as it was.
 {
   mem.clear();
-  const c = collector(), go = sync.syncer(URL_, c.send, now);
+  const c = collector(), box = store.outbox(URL_, c.send, now), go = sync.syncer(URL_, c.send, now);
   mem.set(SHARE, "0");
   assert.deepEqual(await go(), { state: "off", sent: [] });
   mem.set(SHARE, "1");
-  assert.equal(sync.MIN, 1);
-  assert.deepEqual(await go(), { state: "few", need: 1, sent: [] });
-  // A queue with nothing pending (a batch was delivered earlier today): nothing to send either.
-  mem.set(QUEUE, JSON.stringify({ next: time - 1, pending: { detections: 0, manual: 0, chars: 0, activeDays: 0, scores: Array(101).fill(0) } }));
+  assert.equal(sync.MIN, 5);
+  assert.deepEqual(await go(), { state: "few", need: 5, sent: [] });
+  add(box, 4);
   const before = mem.get(QUEUE);
   assert.deepEqual(await go(), { state: "few", need: 1, sent: [] });
-  assert.equal(mem.get(QUEUE), before, "nothing pending: the queue is left as it was");
+  assert.equal(mem.get(QUEUE), before, "fewer than five: the queue is left as it was");
   assert.equal(c.calls.length, 0);
   assert.deepEqual(await sync.syncer("", c.send, now)(), { state: "off", sent: [] }, "no collector");
 }
-console.log("ok - off or nothing waiting: nothing is sent");
+console.log("ok - off, nothing waiting or fewer than five: nothing is sent");
 
-// 2. One or more: frozen now (not half an hour after the first detection) and sent. The same day again: "limited", so a
+// 2. Five or more: frozen now (not half an hour after the first detection) and sent. The same day again: "limited", so a
 // new installation id and the same batch again; the collector counts it once.
 let install;
 {
@@ -122,7 +121,7 @@ let install;
   assert.ok(queue().next - time >= DAY + 30000, "the store schedule resumes after a delivery");
   install = again.install;
 }
-console.log("ok - one or more go at once; the same day again, limited: a new installation id, the same batch, counted once");
+console.log("ok - five or more go at once; the same day again, limited: a new installation id, the same batch, counted once");
 
 // 3. Post records go only where the reader agreed. Agreed: schema 6 with them. Withdrawn by another page before the
 // click (no event reached this one): the click removes them and sends the counts.
@@ -316,9 +315,9 @@ try {
     assert.equal(await panel.$eval("#sync-now", e => e.parentElement.id), "community", "in the statistics settings");
     assert.match(await panel.$eval("#sync-now-about", e => e.textContent), /^测试版专用：立刻发出待发的统计，遇到当天已发过会换一个安装编号重发；下面列出每批的批次号和回答。$/);
     assert.deepEqual(await rows(), []);
-    put(0);
+    put(4);
     await press();
-    assert.equal(await state(), "还没有可发送的检测。");
+    assert.equal(await state(), "检测还不够一批，暂时没有可发送的。", "fewer than five: nothing sent, and no count said");
     assert.equal(bodies.length, 0);
     put(6);
     await press();
@@ -355,5 +354,5 @@ try {
     if (process.env.SHOTS) { await panel.$eval("#sync-now", e => e.scrollIntoView()); await panel.screenshot({ path: join(process.env.SHOTS, "sync-now-320.png") }); }
     assert.deepEqual(panel.errors, []);
   } finally { await browser.close(); }
-  console.log("ok - in Chrome: 立即同步 in the sync build's statistics settings (nothing waiting, sent, limited and a new id, refused, kept on reload, 320 px); none in the store build");
+  console.log("ok - in Chrome: 立即同步 in the sync build's statistics settings (fewer than five, sent, limited and a new id, refused, kept on reload, 320 px); none in the store build");
 } finally { rmSync(temp, { recursive: true, force: true }); }

@@ -58,11 +58,11 @@ const ack=async (_url,{body})=>{
   delivered.push(batch);
   return Response.json({id:batch.id});
 };
-// One detection is a batch.
-assert.equal(MIN_DETECTIONS,1);
+// A batch holds five detections at least, the collector's minimum.
+assert.equal(MIN_DETECTIONS,5);
 for(let i=0;i<4;i++){
   const client=outbox("local",ack,now);
-  client.add(300,35);
+  for(let j=0;j<5;j++) client.add(300,35);
   const deadline=JSON.parse(mem.get(QUEUE)).next;
   time=deadline-1;
   await client.flush();
@@ -71,7 +71,7 @@ for(let i=0;i<4;i++){
   time++;
   await Promise.all([restored.flush(),restored.flush()]);
   assert.equal(delivered.length,i+1);
-  assert.equal(delivered[i].detections,1);
+  assert.equal(delivered[i].detections,5);
   // The next window opens a day and a random part of six hours after a delivery, never at a fixed hour.
   delays.push(JSON.parse(mem.get(QUEUE)).next-time);
 }
