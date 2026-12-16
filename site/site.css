@@ -417,40 +417,61 @@ p.appeal-kind { margin: 0 0 4px; color: var(--ink); font-weight: 700; font-size:
 .aux { font: 14px/1.7 var(--sans); display: flex; gap: 24px; flex-wrap: wrap; }
 .aux b { font: 600 24px/1.2 Arial,sans-serif; display: block; letter-spacing: -.025em; }
 .scene { border-bottom: 1px solid var(--rule); }
+/* Leave the valley open. The introduction and installation controls start after the mountain scene. */
 .landscape {
-  overflow: hidden; position: relative; isolation: isolate; text-align: center;
-  background: linear-gradient(var(--paper) 30%, var(--paper-3));
+  position: relative; isolation: isolate; text-align: center;
+  min-height: calc(100vh - var(--header-h));
+  min-height: calc(100svh - var(--header-h));
+  display: flex; flex-direction: column; justify-content: space-between;
+  background: linear-gradient(var(--paper) 45%, var(--paper-3));
   border-bottom: 1px solid var(--rule);
 }
-.landscape::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: linear-gradient(90deg, var(--blue), transparent 37%, transparent 63%, var(--ink));
+.landscape::before { content: ""; }
+.landscape::before, .landscape::after {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, var(--blue), transparent 40%, transparent 60%, var(--ink)),
+    linear-gradient(transparent 68%, color-mix(in srgb, var(--blue) 24%, transparent));
   -webkit-mask: url("ink.svg") center / 100% 100% no-repeat;
   mask: url("ink.svg") center / 100% 100% no-repeat;
 }
-.metric { padding-block: clamp(32px, 5.5vh, 68px) clamp(18px, 3vh, 38px); }
-.metric-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; font-size: clamp(16px, 1.45vw, 20px); font-weight: 600; letter-spacing: .05em; }
-.demo-tag { background: var(--paper-3); color: var(--ink-2); font: 500 12px/22px var(--sans); letter-spacing: 0; padding: 0 9px; border-radius: 12px; }
-.demo-tag.live { background: var(--ok-soft); color: var(--ok); }
-.demo-tag.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: 2px; }
-.number {
-  display: block; color: var(--blue); margin: 8px auto 20px;
-  font: 500 min(18vw, max(120px, 22svh), 196px, 128vw / var(--digits))/.99 "Helvetica Neue", Arial, sans-serif;
-  font-variant-numeric: tabular-nums; letter-spacing: -.03em; padding-right: .03em;
+.metric { max-width: none; padding-top: max(24px, 19svh - var(--header-h) / 2); }
+.metric-heading {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 16px;
+  font: 600 clamp(17px, 1.55vw, 24px)/1.6 var(--serif); letter-spacing: .12em;
 }
-.metric .aux { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin: auto; max-width: 464px; gap: 0; color: var(--ink-2); }
+.demo-tag {
+  display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2);
+  font: 500 13px/1.6 var(--sans); letter-spacing: .05em;
+}
+.demo-tag.live { color: var(--blue); }
+.demo-tag.live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.number {
+  display: block; color: var(--blue); margin: 1.25svh auto 5svh;
+  font: 400 min(21vw, max(98px, 29svh), 310px, 116vw / var(--digits))/1 Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums; letter-spacing: -.035em; padding-right: .035em;
+}
+.metric .aux {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin: auto; gap: 0;
+  max-width: clamp(380px,36vw,580px); color: var(--ink-2); letter-spacing: .09em;
+}
+.metric .aux span { display: flex; flex-direction: column; justify-content: flex-end; }
 .metric .aux span + span { border-left: 1px solid var(--rule); }
-.metric .aux b { color: var(--ink); font-size: min(clamp(23px, 2.65vw, 36px), 365px / var(--digits)); margin-bottom: 3px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-#method { margin: 12px auto 0; max-width: 38rem; }
-#method summary { display: inline-block; color: var(--ink-2); font-size: 13px; cursor: pointer; padding: 9px 8px; }
+.metric .aux b {
+  color: var(--ink); font: 400 min(clamp(30px,3.1vw,52px), clamp(304px, 29vw, 470px) / var(--digits))/1.25 Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums; margin-bottom: 5px; overflow-wrap: anywhere;
+}
+#method { margin: 2.6svh auto 0; max-width: 38rem; }
+#method summary { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 10px; color: var(--ink-2); font-size: 13px; letter-spacing: .05em; cursor: pointer; }
 #method summary::-webkit-details-marker { display: none; }
-#method summary::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 8px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
-#method[open] summary::after { transform: rotate(225deg); margin-bottom: 0; }
+#method summary::after { content: "+"; font-size: 15px; }
+#method[open] summary::after { content: "−"; }
 #method summary:hover, #method[open] summary { color: var(--blue); }
 #method[open] { padding: 0 16px 12px; background: var(--paper); border-radius: 10px; }
 #method p { font-size: 14px; text-align: left; margin: 4px 0; }
-.intro { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px 28px; padding-block: clamp(24px, 3.7vh, 48px) 22px; }
-.intro h1 { font: 700 clamp(28px, 2.65vw, 40px)/1.35 var(--serif); margin: 0 0 9px; text-wrap: balance; }
+.to-install { align-self: center; display: grid; place-items: center; width: 48px; height: 48px; margin: 12px auto 4svh; color: var(--blue); }
+.to-install:hover { color: var(--ink); }
+.intro { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px 28px; padding-block: clamp(36px, 5vw, 80px); }
+.intro h1 { font: 700 clamp(30px, 3.6vw, 52px)/1.35 var(--serif); margin: 0 0 9px; text-wrap: balance; }
 .intro .desc { font-size: 15px; color: var(--ink-2); margin: 0; text-wrap: pretty; }
 .intro .get { display: contents; }
 .intro .home-actions { justify-content: center; }
@@ -467,13 +488,27 @@ p.appeal-kind { margin: 0 0 4px; color: var(--ink); font-weight: 700; font-size:
   .intro .academic-note { margin: 14px auto 0; justify-content: center; align-items: flex-start; }
   .intro .desc { margin: 0 auto 18px; }
   .intro .home-actions .btn { font-size: 13px; padding: 0 12px; }
-  .landscape::before { opacity: .65; background: linear-gradient(90deg, var(--blue), transparent 24%, transparent 76%, var(--ink)); }
+  .landscape::before { top: 18%; }
+  .number { font-size: min(30vw, 28svh, 127vw / var(--digits)); }
 }
 @media (max-width: 600px) {
-  .number { font-size: min(30vw, 130vw / var(--digits)); margin-block: 10px 18px; }
-  .metric .aux { font-size: 13px; }
-  .metric .aux b { font-size: min(6.8vw, 30px, 70vw / var(--digits)); }
-  .landscape::before { opacity: .45; }
+  .metric { padding-top: max(24px, 22svh - var(--header-h) / 2); }
+  .metric-heading { font-size: 16px; letter-spacing: .06em; gap: 4px 10px; }
+  .number { font-size: min(38vw, 23svh, 130vw / var(--digits)); margin-block: 3svh 4svh; }
+  .metric .aux { font-size: 13px; letter-spacing: .04em; }
+  .metric .aux b { font-size: min(8vw, 38px, 70vw / var(--digits)); }
+  /* Crop each bank separately on narrow screens so the ridges stay broad. */
+  .landscape::before, .landscape::after {
+    inset: auto 50% 0 0; height: min(106vw, 52svh);
+    -webkit-mask-size: 360% 100%; mask-size: 360% 100%;
+    -webkit-mask-position: left bottom; mask-position: left bottom;
+    background: linear-gradient(90deg, var(--blue), transparent 88%);
+  }
+  .landscape::after {
+    content: ""; inset-inline: 50% 0;
+    -webkit-mask-position: right bottom; mask-position: right bottom;
+    background: linear-gradient(270deg, var(--ink), transparent 88%);
+  }
   .intro h1 { font-size: min(6.85vw, 30px); }
   .intro .desc { font-size: 14px; text-wrap: balance; }
   .intro .home-actions { gap: 8px; }
@@ -481,6 +516,17 @@ p.appeal-kind { margin: 0 0 4px; color: var(--ink); font-weight: 700; font-size:
   .intro .academic-note { font-size: 12px; justify-content: center; }
 }
 
+@media (max-height: 560px) {
+  .metric { padding-top: 6svh; }
+  .number { margin-block: 1svh 3svh; }
+  .metric .aux b { font-size: min(26px, 68vw / var(--digits)); }
+  #method { margin-top: 0; }
+  .to-install { margin-block: 0 1svh; }
+}
+@media (max-height: 420px) {
+  .landscape::before, .landscape::after { top: auto; height: 100%; }
+  .to-install { display: none; }
+}
 @media (max-width: 360px) {
   .top-in { position: relative; }
   .top nav .gh { position: absolute; top: 4px; right: 16px; }

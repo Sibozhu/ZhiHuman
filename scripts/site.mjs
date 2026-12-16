@@ -249,8 +249,8 @@ function homeTotals() {
   const letters = snapshot ? chars(snapshot.chars) : "—";
   const count = snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—";
   return `
-  <div class="landscape">
-    <div class="wrap metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}>
+  <section class="landscape" aria-label="全网检测统计">
+    <div class="wrap metric" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}>
       <div class="metric-heading">全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "更新中" : "读取中"}</span></div>
       <span class="number" data-count style="--digits:${count.length}">${count}</span>
       <div class="aux">
@@ -258,12 +258,15 @@ function homeTotals() {
         <span><b data-active style="--digits:${active.length}">${active}</b>累计活跃设备日</span>
       </div>
       <details id="method">
-        <summary>Chrome 分批上报 · 统计口径</summary>
+        <summary>统计口径</summary>
         <p>只计入开启使用统计的 Chrome 版。插件分批上报，网页跟随已收到的汇总更新。离线补发按收到的日期计入。长文预览和最终结果合计一次，重复使用缓存不计。</p>
         <p>同一浏览器配置一天有检测就算一个活跃设备日，连续三天有检测就算三个。不能据此推算人数。<a href="privacy/#stats">隐私说明</a></p>
       </details>
     </div>
-  </div>`;
+    <a class="to-install" href="#install" aria-label="向下查看人乎介绍和安装方式">
+      <svg width="24" height="32" viewBox="0 0 24 32" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M12 2v26m-8-8 8 8 8-8"/></svg>
+    </a>
+  </section>`;
 }
 
 function home() {
@@ -272,9 +275,9 @@ function home() {
     description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
     scripts: progressScript() + installScript(),
     body: `
-<section class="scene">
-  ${homeTotals()}
-  <div class="wrap intro" id="install">
+${homeTotals()}
+<section class="scene" id="install">
+  <div class="wrap intro">
     <div>
       <h1>字里行间，读出 AI 的痕迹。</h1>
       <p class="desc"><span>在知乎、B 站和豆瓣查看 AI 写作信号。</span>本机检测，正文留在浏览器里。</p>

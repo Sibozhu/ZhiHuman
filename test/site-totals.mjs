@@ -43,14 +43,30 @@ try {
     window.advance = ms => { now += ms; task?.fn(); };
   });
   await page.goto(pathToFileURL(home).href);
-  for (const [width, height] of [[320,568], [390,844], [1280,720], [1440,900]]) {
+  for (const [width, height] of [[320,568], [390,844], [844,390], [768,1024], [1280,720], [1440,900]]) {
     await page.setViewport({ width, height, hasTouch: width < 700, isMobile: width < 700 });
     assert.ok(await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
       return box("[data-count]").top < innerHeight / 2 && box(".metric .aux").bottom < innerHeight &&
-        box(".metric").bottom <= box("h1").top && document.documentElement.scrollWidth <= innerWidth;
+        box(".landscape").height >= innerHeight - box(".top").height - 1 &&
+        box("#install").top >= innerHeight - 1 && box(".intro .desc").top >= innerHeight &&
+        Math.abs(box("[data-active]").bottom - box("[data-chars]").bottom) < 1 &&
+        document.documentElement.scrollWidth <= innerWidth;
     }), String(width));
   }
+  const before = await page.$eval("[data-count]", n => n.getBoundingClientRect().top);
+  await page.click("#method summary");
+  assert.ok(await page.$eval("#method", n => n.open));
+  assert.equal(await page.$eval("[data-count]", n => n.getBoundingClientRect().top), before);
+  await page.click("#method summary");
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  await page.click(".to-install");
+  assert.ok(await page.evaluate(() => {
+    const top = document.querySelector(".top").getBoundingClientRect().bottom;
+    const title = document.querySelector("#install h1").getBoundingClientRect();
+    return location.hash === "#install" && title.top >= top && title.bottom < innerHeight;
+  }), "the arrow brings the introduction into view below the sticky header");
+  await page.goto(pathToFileURL(home).href);
   await page.setViewport({ width: 320, height: 568 });
   const read = () => page.$$eval("[data-count],[data-chars],[data-active]", nodes => nodes.map(n => n.textContent));
   assert.deepEqual(await read(), ["235","315,762","6"]);
