@@ -431,7 +431,11 @@ async function tab(standIn, { dir = site, width = 1280, height = 900, dark = fal
 }
 const go = (page, path) => page.goto("https://zhihuman.web.app" + path, { waitUntil: "load" });
 const text = (page) => page.evaluate(() => document.body.innerText);
-const until = (page, fn, arg) => page.waitForFunction(fn, { timeout: 8000 }, arg);
+// Every wait is for a condition. Its budget is generous: on a loaded machine (a build or another browser running
+// beside the suite) Turnstile's stand-in, a forward or a request can take far longer than they do here alone, and a
+// condition that is never met fails all the same.
+const WAIT_MS = 30000;
+const until = (page, fn, arg) => page.waitForFunction(fn, { timeout: WAIT_MS }, arg);
 const untilText = (page, s) => until(page, (s) => document.body.innerText.includes(s), s);
 const posts = (page, op) => page.log.filter((e) => e.host === "script.google.com" && e.method === "POST" && (!op || e.op === op));
 const gets = (page, op) => page.log.filter((e) => e.host === "script.google.com" && e.method === "GET" && (!op || e.op === op));
@@ -443,7 +447,7 @@ async function clean(page) {
   assert.deepEqual(page.log.filter((e) => e.refused || e.method === "OPTIONS").map((e) => e.method + " " + e.host + e.path), [], "no request outside the stand-ins, no preflight");
   for (const e of page.log.filter((x) => x.host === "script.google.com" && x.method === "POST")) assert.notEqual(e.answer?.error, "invalid", "every body the page sent passes checkRequest: " + e.body);
 }
-const click = async (page, sel) => { await page.waitForSelector(sel, { visible: true, timeout: 8000 }); await page.click(sel); };
+const click = async (page, sel) => { await page.waitForSelector(sel, { visible: true, timeout: WAIT_MS }); await page.click(sel); };
 const clickText = async (page, selector, label) => {
   const handle = await until(page, ([sel, label]) => [...document.querySelectorAll(sel)].find((b) => b.textContent.trim() === label && b.offsetParent !== null) || null, [selector, label]);
   await handle.asElement().click();

@@ -225,6 +225,7 @@ try {
     }, true);
     const card = document.querySelector('[name="201"]');
     window.fixtureBody = (expanded) => {
+      window.fixtureCommits = (window.fixtureCommits ?? 0) + 1;
       const rich = document.createElement("div");
       rich.className = expanded ? "RichContent" : "RichContent is-collapsed";
       rich.innerHTML = expanded ? `<div class="RichContent-inner"><div class="RichText ztext" itemprop="text">${html}</div></div><button class="ContentItem-less">收起</button>`
@@ -246,9 +247,19 @@ try {
   await page.waitForFunction(() => document.querySelector('[name="201"] .zhai-badge').dataset.hl === "on" && document.querySelector('[name="201"] .zhai-badge').dataset.hlShown);
   assert.equal((await marked()).painted.length, 0);
   const flagged = answers[0].text.match(/[^。！？]+[。！？]/g).slice(0, 2);
+  // Each step waits for what it needs rather than for a fixed time (a loaded machine can be slow): both commits of
+  // the page (the second mounts the same text anew), then the content script's scan of them, which counts the
+  // highlights shown: none while collapsed, both when expanded.
+  const until = (fn, ...args) => page.waitForFunction(fn, { timeout: 20000, polling: 50 }, ...args);
   for (const step of ["阅读全文", "收起", "阅读全文"]) {
+    const commits = await page.evaluate(() => window.fixtureCommits);
     await page.click(`[name="201"] .ContentItem-${step === "收起" ? "less" : "more"}`);
-    await new Promise((r) => setTimeout(r, 1800));
+    await until((n) => window.fixtureCommits >= n + 2, commits);
+    await until((shown) => document.querySelector('[name="201"] .zhai-badge').dataset.hlShown === shown, step === "收起" ? "0/2" : "2/2");
+    if (step === "阅读全文") await until((n) => {
+      const card = document.querySelector('[name="201"]');
+      return ["zhai-card-weak", "zhai-card-strong"].flatMap((name) => [...(CSS.highlights.get(name) ?? [])]).filter((r) => !r.collapsed && card.contains(r.startContainer) && r.startContainer.nodeType === 3).length >= n;
+    }, flagged.length);
     const now = await marked();
     if (step === "收起") { assert.equal(now.hl, "on"); continue; }
     assert.deepEqual(now, { hl: "on", shown: "2/2", painted: flagged }, `highlights after ${step}`);
@@ -260,6 +271,7 @@ try {
   // "Expanded" is said of the reader's own hand only. The two real clicks on 阅读全文 above were reported.
   const acts = () => page.evaluate(() => window.acts.map((m) => `${m.post} ${m.act}`));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  await until(() => window.acts.length >= 2);
   assert.deepEqual(await acts(), Array(2).fill("zhihu:answer:201 expanded"));
   // A script collapses the card and expands it again (a userscript that opens every answer; the site re-rendering),
   // some time after the reader last touched it: nothing is reported.
@@ -280,7 +292,8 @@ try {
   await wait(400);
   await page.focus('[name="201"] .ContentItem-more');
   await page.keyboard.press("Enter");
-  await wait(1200);
+  await until(() => window.acts.length >= 3);
+  await wait(300);
   assert.equal((await acts()).length, 3, "expanding with the keyboard is reported");
   // A card that left the page is forgotten. The reader clicks in the collapsed card (not on the button), the page
   // moves on and takes the card away, and the same answer is then shown in full: nobody expanded it. (The address
@@ -324,7 +337,8 @@ try {
     }, { capture: true });
   }, fullBody);
   await page.click('[name="201"] .ContentItem-more');
-  await wait(1200);
+  await until(() => window.acts.length >= 4 && !!document.querySelector('[name="201"] .ContentItem-less'));
+  await wait(300);
   assert.equal(await page.evaluate(() => !!window.fixtureReplaced && !window.fixtureReplaced.isConnected && !!document.querySelector('[name="201"] .ContentItem-less')), true, "the card element was replaced");
   assert.deepEqual((await acts()).slice(3), ["zhihu:answer:201 expanded"], "a real click on 阅读全文 that replaced the whole card");
   console.log("Zhihu reports an expansion only after the reader's own click or key press in that card, also when the site replaces the card, and forgets a card that left the page.");
