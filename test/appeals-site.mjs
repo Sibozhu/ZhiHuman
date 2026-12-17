@@ -172,7 +172,7 @@ await test("/submit/ forwards: a one-click appeal or a form link to /review/new/
   assert.ok(html.includes('<script src="../assets/submit.js"></script>'));
   assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="0; url=../allowlist/#how"></noscript>'));
   // The extension opens the form itself now; /submit/#d=… and #u=… are what older extensions and links still open.
-  assert.ok(R.handoffUrl({ url: "https://www.zhihu.com/answer/1", text: "这是一段用来测试一键申诉的摘录，长度足够通过检查。", s: 50, sc: "full", m: R.BUILDS[0].m, x: R.BUILDS[0].x }).startsWith(R.SITE + "/review/new/#d="),
+  assert.ok(R.handoffUrl({ url: "https://www.zhihu.com/answer/1", text: "这是一段用来测试一键申诉的摘录，长度足够通过检查。", s: 50, sc: "full", m: R.MIN_BUILDS[0].m, x: R.MIN_BUILDS[0].x }).startsWith(R.SITE + "/review/new/#d="),
     "the extension's hand-off opens /review/new/");
   assert.ok(R.submitFormUrl("https://www.zhihu.com/answer/1").startsWith(R.SITE + "/review/new/#u="));
 });
@@ -469,7 +469,7 @@ const renders = async (page, fn) => JSON.parse(await page.evaluate(() => session
 
 const EXT_TEXT = "这是扩展从检测正文开头取出的一段摘录，用来看申诉页怎样显示它。第二句也在这里。";
 const WEB_TEXT = "这是提交人从原文里复制粘贴的一段文字，网站表单提交的摘录。";
-const BUILD = R.BUILDS[0];
+const BUILD = { m: R.MIN_BUILDS[0].m, x: "0.100.1" }; // A future compatible build, never enumerated.
 
 await test("an appeal page: the post, both excerpts with their labels, the score as measured, the vote, no title or author", async () => {
   const s = new StandIn();
@@ -1336,7 +1336,7 @@ await test("agreed before: the one-click page starts Turnstile as it opens and �
   await clean(page);
 });
 
-await test("a hand-off from an unregistered build, a broken one, a form link, and /submit/ on its own", async () => {
+await test("a hand-off from an unknown model, a broken one, a form link, and /submit/ on its own", async () => {
   const s = new StandIn();
   const encode = (o) => R.SITE + "/submit/#d=" + R.base64url(R.utf8(JSON.stringify(o)));
   const page = await tab(s);

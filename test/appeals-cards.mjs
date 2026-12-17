@@ -17,7 +17,7 @@ const bundle = (contents, name) => buildSync({ stdin: { contents, resolveDir: ".
 const HOST = bundle(`export { initFeed } from "./src/feed.js"; export { cardOffer } from "./src/appeal_offer.js"; export { excerptFromStart, postFromUrl } from "./src/appeal_rules.js";
   export { makeGate } from "./src/bilibili_gate.js";`, "ZhHost");
 const css = (file) => readFileSync(`static/${file}`, "utf8") + readFileSync("static/badge-motion.css", "utf8") + readFileSync("static/badge-offer.css", "utf8");
-const BUILD = R.BUILDS[0];
+const BUILD = R.MIN_BUILDS[0];
 let passed = 0;
 const ok = (name) => { passed++; console.log("ok  ", name); };
 
@@ -302,7 +302,7 @@ try {
   }
 
   // ---- The list's switch off, or a build the board does not take: no entry anywhere, no offer, no request ----
-  for (const [what, options] of [["the switch off", { submit: false }], ["an unregistered build", { build: { m: "verified-human", x: "0.23.0" } }]]) {
+  for (const [what, options] of [["the switch off", { submit: false }], ["an unknown model", { build: { m: "verified-human", x: "0.23.0" } }]]) {
     const pages = [
       [questionUrl, questionHtml(), { name: "zhihu-feed", platform: "zhihu" }, ZHIHU, "zhihu_feed.css", (p) => p.evaluate(() => ZhZhihu.startZhihuFeed(() => window.connect(), window.hooks)), ".zhai-badge", 2],
       ["https://www.bilibili.com/", biliPage, { name: "bili-feed", platform: "bili" }, BILI, "bilibili_feed.css", startBili, ".zhb-badge", 2],

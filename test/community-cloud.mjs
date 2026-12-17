@@ -35,7 +35,8 @@ function collector(replies = [], skip = () => false) {
     const forced = replies.shift();
     if (forced === "lost") { seen.set(b.id, opts.body); if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r) && inWindow(r, time)).length); throw Error("reply lost"); }
     if (forced) return Response.json(forced);
-    const keys = Object.keys(b).sort().join();
+    if ("lastDay" in b) assert.ok(Number.isSafeInteger(b.lastDay) && b.lastDay >= 0 && b.lastDay <= 1000000);
+    const keys = Object.keys(b).filter(k => k !== "lastDay").sort().join();
     const ok = b.schema === 4 ? keys === "activeDays,chars,detections,id,install,manual,schema,scores" :
       b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections, time);
     if (!ok || b.detections < store.MIN_DETECTIONS || b.detections > LIMITS.detections || b.chars > LIMITS.chars || b.activeDays > LIMITS.activeDays) return Response.json({ error: "invalid" });
@@ -101,7 +102,7 @@ function collector(replies = [], skip = () => false) {
   await box.flush();
   assert.equal(c.calls.length, 1);
   const b = c.calls[0];
-  assert.deepEqual([b.schema, b.detections, b.manual, b.chars, b.activeDays, b.scores[50], Object.keys(b).length], [4, 5, 1, 1500, 1, 5, 8]);
+  assert.deepEqual([b.schema, b.detections, b.manual, b.chars, b.activeDays, b.scores[50], Object.keys(b).length], [4, 5, 1, 1500, 1, 5, 9]);
   assert.deepEqual([queue().batch, queue().received], [undefined, 5]);
   // The next one a day and a random part of six hours later, never at the same hour every day, and never sooner
   // than a day and half a minute (the collector takes one a day).
@@ -481,7 +482,7 @@ for (const [status, answer] of Object.entries(proxies)) {
   await box.flush();
   const b = c.calls[0];
   assert.deepEqual([c.calls.length, b.schema, Object.keys(b).sort().join(), b.posts.length, b.builds, b.detections],
-    [1, 6, "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores", 5, [build, later], 5]);
+    [1, 6, "activeDays,builds,chars,detections,id,install,lastDay,manual,posts,schema,scores", 5, [build, later], 5]);
   assert.ok(b.posts.every(r => validRecord(r, time, 2)) && b.posts[0].author.name === "某人" && b.posts[0].approx[0] === "like");
   assert.deepEqual([queue().batch, queue().received, queue().receivedPosts, queue().pending.posts], [undefined, 5, 5, undefined]);
 
@@ -732,4 +733,35 @@ for (const how of ["flush", "post"]) {
     assert.deepEqual([c.calls.length, c.calls[0].posts.map((r) => r.id)], [1, ["900"]], "the batch carries the one valid record, never the undrawable one");
   }
 }
+// Beijing midnight is independent of the local calendar, and send time is not detection time.
+{
+  const boundary = Date.parse("2026-12-31T16:00:00Z");
+  for (const offset of [-1, 0]) {
+    mem.clear();
+    time = boundary - 5;
+    const c = collector(["lost"]), box = store.outbox(URL_, c.send, now);
+    for (let i = 0; i < 4; ++i) box.add(300, 50);
+    time = boundary + offset;
+    box.add(300, 50);
+    const expected = Date.parse(offset ? "2026-12-31" : "2027-01-01") / DAY;
+    time += 2 * DAY;
+    await box.flush().catch(() => {});
+    assert.equal(c.calls[0].lastDay, expected);
+    time += DAY;
+    box.add(300, 50);
+    await box.flush();
+    assert.deepEqual(c.calls[1], c.calls[0], "a frozen retry keeps its original day");
+    assert.equal(queue().pending.lastDay, Date.parse("2027-01-04") / DAY - (offset ? 1 : 0));
+  }
+  mem.clear();
+  const c = collector(), box = store.outbox(URL_, c.send, now);
+  for (let i = 0; i < 5; ++i) box.add(300, 50);
+  const legacy = queue();
+  delete legacy.pending.lastDay;
+  mem.set(QUEUE, JSON.stringify(legacy));
+  time += DAY;
+  await box.flush();
+  assert.equal(Object.hasOwn(c.calls[0], "lastDay"), false, "never invent a date for a legacy batch");
+}
+
 console.log("Cloud statistics: on until switched off, the first batch after half an hour once it holds five and then one a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");
