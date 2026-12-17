@@ -5,6 +5,7 @@
 
 ## 最近进展
 
+- **使用统计区分当天检测和补报。** 每批汇总附上最近一次检测的北京日期，不含具体时刻，发送频率不变。 [v0.24.2](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.2)
 - **检测足迹同时展示三档结果。** 单次信号占比和检测次数分列显示，按平台标出最常见的结果。 [v0.24.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.1)
 - **检测足迹里的信号分布。** 今日检测移到顶部，足迹里可分平台查看近 7 天或 28 天的全文检测分布。 [v0.24.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.0)
 - **使用统计与申诉公示。** Chrome 版默认开启使用统计，帖子信息单独征求同意；标记和侧边栏可进入申诉公示。 [v0.23.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.23.0)

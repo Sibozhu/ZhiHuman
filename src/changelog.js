@@ -9,6 +9,9 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.24.2", date: "2026-12-17", kind: "fix", items: [
+    { text: "开启使用统计时，每批汇总会附上这批最近一次检测的北京日期，用于区分当天使用与补报。只发日期，不发具体时刻。发送频率不变，仍可在设置中关闭。" },
+  ] },
   { version: "0.24.1", date: "2026-12-17", kind: "fix", items: [
     { text: "检测足迹把单次 AI 信号占比、检测次数和占总次数的比例分列显示。三档结果一眼看全，无需切换。" },
     { text: "知乎、B 站和豆瓣各占一行。每个平台次数最多的一档会高亮，并列时一起高亮。" },

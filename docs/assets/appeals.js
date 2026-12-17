@@ -1,4 +1,4 @@
-// Built by scripts/site.mjs from src/appeal_rules.js (sha256 cb1bb861e081) and site/appeals.js.
+// Built by scripts/site.mjs from src/appeal_rules.js (sha256 1d21104669dc) and site/appeals.js.
 (function () {
 "use strict";
 const R = (function () {
@@ -96,6 +96,7 @@ const BUILDS = [
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" },
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.24.0" },
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.24.1" },
+  { m: "laya-multilingual-zh-ai-detector-023", x: "0.24.2" },
 ];
 const MIN_VERSION = "0.23.0";
 
