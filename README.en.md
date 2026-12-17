@@ -63,6 +63,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | All three signal ranges at a glance | [v0.24.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.1) |
 | Released | Signal distribution in your activity | [v0.24.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.0) |
 | Released | Usage statistics and the appeals board | [v0.23.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.23.0) |
 | Released | Seven-day trend card and local activity | [v0.21.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.21.0) |
@@ -87,7 +88,7 @@ Every channel except the macOS desktop app runs the model in the browser. The fi
 2. A welcome page opens after installation: select **打开侧边栏并下载** (Open the side panel and download). You can also open **ZhiHuman** from the Chrome toolbar's extensions menu and select **下载模型** (Download model) in the side panel.
 3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. To highlight flagged sentences, turn on **在网页中高亮** (Highlight on the page) in the side panel. Then expand a scored answer (阅读全文) or click its badge. To score Zhihu only while the side panel is open, turn off **关闭侧边栏后继续检测** (Also check with the side panel closed).
 
-Select **今日检测** (Today) at the top of the side panel to compare AI signal ranges across Zhihu, Bilibili and Douban. The chart appears after 20 full checks in the selected 7 or 28 days. These counts by day, platform and range stay on this device and start with v0.24.0. You can also see manual and automatic checks by count, sources and a 13-week activity calendar. You can clear these local counters at any time. Private windows are excluded.
+Select **今日检测** (Today) at the top of the side panel to see the count and share of full checks in each AI signal range. The table shows all three counts for each platform and highlights the most frequent ranges, including ties. The chart appears after 20 full checks in the selected 7 or 28 days. These counts by day, platform and range stay on this device and start with v0.24.0. You can also see manual and automatic checks by count, sources and a 13-week activity calendar. You can clear these local counters at any time. Private windows are excluded.
 
 From v0.23.0, basic usage statistics are on by default in the Chrome extension. You can turn them off from the notice card in the side panel or in settings. About half an hour after you start using it, once five checks have accumulated, it sends the first batch of totals for checks, manual checks, characters, active days and the score distribution to the ZhiHuman statistics service (which runs on Google's cloud); after that at most one batch every 24 hours, each with at least five checks. Every batch carries a random batch ID and this installation's random ID, used only to recognise a batch that is sent again and to limit each installation to one batch a day; turning statistics off deletes the installation ID together with any unsent counts. Basic statistics never include your account, text or URLs, nor post IDs or reading actions.
 

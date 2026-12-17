@@ -28,21 +28,26 @@ const element = (tag, content = "") => {
 
 // Keep the controls mounted across storage events, including updates from other tabs.
 function mountSignals(refresh) {
-  let period = 7, selected = 0;
+  let period = 7;
   const tabs = [...el("signal-period").querySelectorAll("button")];
   tabs.forEach((tab, i) => {
     tab.onclick = () => { period = SIGNAL_PERIODS[i]; refresh(); };
   });
+  const names = ["显示为 0%", "不到一半", "至少一半"];
   const bands = SIGNAL_LABELS.map((label, i) => {
-    const button = element("button");
-    button.dataset.band = i;
-    button.append(element("span", label), element("b"));
-    button.onclick = () => { selected = i; refresh(); };
-    return button;
+    const head = element("th", label);
+    head.scope = "col";
+    head.dataset.band = i;
+    el("signal-head").append(head);
+    const row = element("tr"), title = element("th", names[i]);
+    row.dataset.band = i;
+    title.scope = "row";
+    if (i) title.append(element("small", " · " + label));
+    const count = element("td"), share = element("td");
+    row.append(title, count, share);
+    el("signal-bands").append(row);
+    return { row, count, share };
   });
-  el("signal-bands").append(...bands);
-  const dots = Array.from({ length: 100 }, () => element("i"));
-  el("signal-dots").append(...dots);
   el("signal-progress").max = MIN_SAMPLE;
 
   return (data, days) => {
@@ -54,6 +59,7 @@ function mountSignals(refresh) {
     text("signal-dates", shortDate(recent[0].key) + " – " + shortDate(recent.at(-1).key));
     el("signal-report").hidden = !ready;
     el("signal-empty").hidden = ready;
+    el("signal-coverage").hidden = ready && all === n;
     text("signal-coverage", "近 " + period + " 天共检测 " + fmt(all) + " 次。" +
       (all > n ? "其中 " + fmt(all - n) + " 次未计入分布，可能来自旧版、其他来源或片段检测。" : ""));
     if (!ready) {
@@ -62,34 +68,33 @@ function mountSignals(refresh) {
       text("signal-tip", "升级后在知乎、B 站或豆瓣完成 " + MIN_SAMPLE + " 次全文检测，就能看到 AI 信号分布。当前时段已有 " + n + " 次。");
       return;
     }
-    const count = totals[selected], share = percent(count, n);
-    const label = SIGNAL_LABELS[selected];
-    el("signal-report").dataset.band = selected;
-    text("signal-rate", share);
-    text("signal-title", "AI 信号占比" + (selected ? "在 " : "显示为 ") + label);
-    text("signal-count", fmt(n) + " 次全文检测里有 " + fmt(count) + " 次");
-    dots.forEach((dot, i) => dot.classList.toggle("lit", i < share));
-    bands.forEach((button, i) => {
-      button.setAttribute("aria-pressed", i === selected);
-      button.lastChild.textContent = fmt(totals[i]) + " 次";
+    text("signal-total", fmt(n));
+    bands.forEach(({ row, count, share }, i) => {
+      count.textContent = fmt(totals[i]) + " 次";
+      share.textContent = percent(totals[i], n) + "%";
+      row.style.setProperty("--share", 100 * totals[i] / n + "%");
     });
-    text("signal-selected", "AI 信号占比 " + label);
-    const sites = rows.filter(r => r.n).sort((a, b) => b.bins[selected] / b.n - a.bins[selected] / a.n);
-    el("signal-rows").replaceChildren(...sites.map(({ source, bins, n }) => {
-      const row = element("div"), track = element("span"), fill = element("i");
-      const rate = percent(bins[selected], n);
+    // Keep platform order stable across periods and updates. Compare counts within each row.
+    el("signal-rows").replaceChildren(...rows.filter(r => r.n).map(({ source, bins, n }) => {
+      const row = element("tr"), title = element("th");
       row.dataset.site = source;
-      fill.style.width = rate + "%";
-      track.append(fill);
+      title.scope = "row";
       const mark = element("strong", SOURCES[source][0]);
       mark.setAttribute("aria-hidden", "true");
-      row.append(mark, SOURCES[source], track, element("small", fmt(bins[selected]) + "/" + fmt(n)), element("b", rate + "%"));
+      title.append(mark, SOURCES[source], element("small", fmt(n) + " 次"));
+      row.append(title);
+      const max = Math.max(...bins);
+      bins.forEach((value, i) => {
+        const cell = element("td", fmt(value) + " 次");
+        cell.dataset.band = i;
+        if (value === max) {
+          cell.className = "win";
+          cell.setAttribute("aria-label", cell.textContent + "，最多");
+        }
+        row.append(cell);
+      });
       return row;
     }));
-    const example = sites.find(site => site.n >= MIN_SAMPLE);
-    text("signal-example", example
-      ? SOURCES[example.source] + "的 " + fmt(example.n) + " 次里，有 " + fmt(example.bins[selected]) + " 次" + (selected ? "落在这档。" : "显示 0%。")
-      : "各平台的检测次数还少，可以再看几天。");
   };
 }
 

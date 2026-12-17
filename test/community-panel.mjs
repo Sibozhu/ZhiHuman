@@ -125,15 +125,29 @@ try {
     await shot(panel, "signals-empty.png");
     await seed("ready");
     await panel.waitForSelector("#signal-report", { visible: true });
-    assert.equal(await text(panel, "#signal-rate"), "64");
-    assert.equal(await text(panel, "#signal-count"), "240 次全文检测里有 153 次");
-    assert.equal(await panel.$$eval("#signal-dots .lit", els => els.length), 64);
+    const summary = () => panel.$$eval("#signal-bands tr", rows => rows.map(row => Array.from(row.cells, c => c.textContent)));
+    const matrix = () => panel.$$eval("#signal-rows tr", rows => rows.map(row => [
+      row.dataset.site, row.querySelector("small").textContent,
+      ...Array.from(row.querySelectorAll("td"), cell => cell.textContent + (cell.classList.contains("win") ? "*" : ""))
+    ]));
+    assert.equal(await text(panel, "#signal-total"), "240");
+    assert.deepEqual(await summary(), [
+      ["显示为 0%", "153 次", "64%"], ["不到一半 · 1–49%", "61 次", "25%"], ["至少一半 · 50–100%", "26 次", "11%"]
+    ]);
+    assert.deepEqual(await matrix(), [
+      ["zhihu", "92 次", "63 次*", "20 次", "9 次"],
+      ["bili", "100 次", "59 次*", "29 次", "12 次"],
+      ["douban", "48 次", "31 次*", "12 次", "5 次"]
+    ]);
+    assert.match(await text(panel, "#signal-coverage"), /7 次未计入分布/);
     assert.equal(await fits(panel), true);
     await shot(panel, "signals-320.png");
-    await panel.click('#signal-bands button[data-band="2"]');
-    assert.equal(await text(panel, "#signal-count"), "240 次全文检测里有 26 次");
+    await panel.click("#signal-report summary");
     await panel.click("#signal-period button:nth-child(2)");
-    assert.equal(await text(panel, "#signal-count"), "280 次全文检测里有 66 次");
+    assert.equal(await text(panel, "#signal-total"), "280");
+    assert.deepEqual((await summary()).map(r => r[2]), ["55%", "22%", "24%"]);
+    assert.deepEqual((await matrix())[0], ["zhihu", "132 次", "63 次*", "20 次", "49 次"]);
+    assert.equal(await panel.$eval("#signal-report details", e => e.open), true);
     await panel.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
     assert.equal(await fits(panel), true);
     await shot(panel, "signals-dark.png");
@@ -146,15 +160,41 @@ try {
       dispatchEvent(new StorageEvent("storage", { key: "activity-v1" }));
     });
     await panel.waitForSelector("#signal-report", { visible: true });
-    assert.equal(await text(panel, "#signal-rate"), "0");
-    await panel.click('#signal-bands button[data-band="0"]');
-    assert.equal(await text(panel, "#signal-rate"), "100");
+    assert.deepEqual((await summary()).map(r => r[2]), ["100%", "0%", "0%"]);
+    assert.deepEqual(await matrix(), [["zhihu", "20 次", "20 次*", "0 次", "0 次"]]);
+    await panel.click("#signal-period button:first-child");
+    // 0% is the result for one check, 48% the frequency of such results. Show all bands at once.
+    const update = bins => panel.evaluate(bins => {
+      const data = JSON.parse(localStorage.getItem("activity-v1"));
+      const today = Object.keys(data.days).sort().at(-1);
+      data.signals = { [today]: bins };
+      data.sources = Object.fromEntries(Object.entries(bins).map(([site, row]) => [site, row.reduce((a, b) => a + b)]));
+      data.total = Object.values(data.sources).reduce((a, b) => a + b);
+      data.days = { [today]: data.total };
+      localStorage.setItem("activity-v1", JSON.stringify(data));
+      dispatchEvent(new StorageEvent("storage", { key: "activity-v1" }));
+    }, bins);
+    await update({ zhihu: [7, 4, 5], bili: [6, 3, 2] });
+    await panel.waitForFunction(() => document.querySelector("#signal-total").textContent === "27");
+    assert.deepEqual((await summary()).map(r => r.slice(1)), [["13 次", "48%"], ["7 次", "26%"], ["7 次", "26%"]]);
+    assert.deepEqual(await matrix(), [["zhihu", "16 次", "7 次*", "4 次", "5 次"], ["bili", "11 次", "6 次*", "3 次", "2 次"]]);
+    assert.equal(await visible(panel, "#signal-coverage"), false);
+    await update({ zhihu: [7, 7, 2], bili: [6, 0, 5] });
+    await panel.waitForFunction(() => document.querySelectorAll("#signal-rows .win").length === 3);
+    assert.deepEqual((await matrix())[0], ["zhihu", "16 次", "7 次*", "7 次*", "2 次"]);
+    await update({ zhihu: [3, 3, 3], bili: [0, 1, 8], douban: [0, 8, 1] });
+    await panel.waitForFunction(() => document.querySelectorAll("#signal-rows .win").length === 5);
+    assert.deepEqual(await matrix(), [
+      ["zhihu", "9 次", "3 次*", "3 次*", "3 次*"],
+      ["bili", "9 次", "0 次", "1 次", "8 次*"],
+      ["douban", "9 次", "0 次", "8 次*", "1 次"]
+    ]);
     assert.equal(await fits(panel), true);
     await panel.keyboard.press("Escape");
     assert.equal(await panel.evaluate(() => document.activeElement.id), "activity");
     assert.equal(await store(panel, "outbox-cloud-v4"), null);
   });
-  console.log("ok - signal distribution: upgrade, 19/20 boundary, live update, period, bands, compact results and dark 320 px");
+  console.log("ok - signal distribution: upgrade, 19/20 boundary, live update, period, simultaneous bands, ties, compact results and dark 320 px");
 
   // 1. No collector in the build: no card, no question, no settings section, no note on the welcome page, and
   // nothing kept, whatever the storage of an earlier build says.
@@ -348,7 +388,7 @@ try {
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, false], "neither is shown again");
     await panel.click("#activity");
     assert.equal(await panel.$("#shared, #footprint #waiting"), null);
-    assert.equal(await text(panel, "#foot-local"), "本机足迹");
+    assert.equal(await text(panel, "#foot-local"), "本机统计");
     await panel.evaluate(() => { localStorage.setItem("share-cloud-v4", "1"); dispatchEvent(new StorageEvent("storage", { key: "share-cloud-v4" })); });
     assert.equal(await panel.$("#shared, #footprint #waiting"), null);
   });
