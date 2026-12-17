@@ -127,6 +127,7 @@ const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
 // the overview of the ways to install, except on the home page, where those ways are further down the same page. An
 // item is marked on its own page ("page") and on the pages that belong to it ("true"): the install guides under 安装,
 // the appeal pages and the form under 申诉公示.
+const appearance = readFileSync(join(ROOT, "site", "appearance.html"), "utf8").trim();
 const NAV = [["install/", "安装", /^install\/./, "#install"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", TEXT.boardTitle, /^(review|submit)\//]];
 const current = (p, path, within) => (p === path ? ' aria-current="page"' : within?.test(path) ? ' aria-current="true"' : "");
 // `robots: false` asks search engines not to index the page; `canonical: false` leaves out the canonical address
@@ -148,8 +149,8 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${new URL(path, CANONICAL).href}">
 <meta property="og:image" content="${new URL("assets/zhihu-hero.jpg", CANONICAL).href}">`}
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff">
+<script src="${up}assets/theme.js?v=${stamp("theme.js")}"></script>
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<style>${wordmarkStyle}\n${readFileSync(join(ROOT, "site", "valley.css"), "utf8")}</style>`}
 </head>
@@ -157,8 +158,9 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand${path ? "" : " home-brand"}" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>${path ? "人乎（ZhiHuman）" : "人乎"}</span></a>
-    <nav aria-label="网站导航">${nav}${ext(GH, "GitHub", "gh")}</nav>
+    <a class="brand${path ? "" : " home-brand"}" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎${path ? '<span class="english">（ZhiHuman）</span>' : ""}</span></a>
+    <nav aria-label="网站导航"><div class="section-links">${nav}</div>${ext(GH, "GitHub", "gh")}</nav>
+    ${appearance}
   </div>
 </header>
 ${csp ? `<script src="${up}assets/header.js?v=${HEADER_V}"></script>` : HEADER_SCRIPT}
@@ -797,9 +799,10 @@ function boardPage() {
 <section class="wrap page-head appeals-head">
   <h1>${esc(TEXT.boardTitle)}</h1>
   <p class="lead">${esc(TEXT.lede)}</p>
-  <div class="aux">${["claims", "votes", "today"].map((k) => `
-    <span><b data-stat="${k}">—</b>${esc(TEXT.stats[k])}</span>`).join("")}
+  <div class="aux" data-totals hidden aria-busy="true" aria-label="申诉统计">${["claims", "votes", "today"].map((k) => `
+    <span><b data-stat="${k}"></b>${esc(TEXT.stats[k])}</span>`).join("")}
   </div>
+  <p class="fine" data-count-error role="status"></p>
   <div class="cta"><a class="btn primary" href="../review/new/">${esc(TEXT.submitButton)} ${arrow}</a><a class="btn" href="#how">怎么提交申诉</a></div>
 </section>
 <section class="wrap board" id="appeals" data-page="board" ${appealsData()}>
@@ -813,7 +816,7 @@ function boardPage() {
   <ol class="claims" data-list></ol>
   <div class="board-more"><button type="button" class="btn" data-more hidden>${esc(TEXT.more)}</button></div>
   <p class="fine" data-last hidden>${esc(TEXT.lastPage)}</p>
-  <p class="fine">${esc(TEXT.listNote)}</p>
+  <p class="fine" data-paging hidden>${esc(TEXT.listNote)}</p>
   <noscript><p class="empty">申诉列表需要浏览器允许运行脚本。</p></noscript>
 </section>
 <section class="wrap prose appeals-how" id="how">
@@ -1011,6 +1014,7 @@ export function buildSite(out) {
   writeFileSync(join(out, "assets", "appeals.js"), APPEALS_JS);
   copyFileSync(join(ROOT, "site", "submit.js"), join(out, "assets", "submit.js"));
   copyFileSync(join(ROOT, "site", "install.js"), join(out, "assets", "install.js"));
+  if (!MIRROR) copyFileSync(join(ROOT, "site", "theme.js"), join(out, "assets", "theme.js"));
   copyFileSync(join(ROOT, "site", "header.js"), join(out, "assets", "header.js"));
   copyFileSync(join(ROOT, "site", "progress.js"), join(out, "assets", "progress.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));

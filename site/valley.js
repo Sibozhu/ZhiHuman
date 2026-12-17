@@ -9,7 +9,6 @@
   if (inkURL.protocol === "file:") return;
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const dark = matchMedia("(prefers-color-scheme: dark)");
   const narrow = matchMedia("(max-width: 600px)");
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -195,7 +194,7 @@
     schedule();
   }).observe(canvas);
   reduced.addEventListener("change", schedule);
-  dark.addEventListener("change", resize);
+  window.addEventListener("appearance-change", resize);
   narrow.addEventListener("change", resize);
   document.addEventListener("visibilitychange", schedule);
   window.addEventListener("pagehide", () => { visible = false; schedule(); });

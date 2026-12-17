@@ -161,6 +161,37 @@ try {
   await valley.setViewport({ width: 1280, height: 800 });
   await valley.waitForFunction(() => document.querySelector(".valley").width >= 1280);
   assert.ok(await clearSky(), "the empty sky survives a resize");
+  // A manual choice survives browser changes and reloads. The auto control resumes live following.
+  const scheme = value => valley.emulateMediaFeatures([{ name: "prefers-color-scheme", value }]);
+  const checkTheme = async (dark, auto) => {
+    await valley.waitForFunction((dark, auto) =>
+      document.querySelector("#return-auto").getAttribute("aria-pressed") === String(auto) &&
+      document.querySelector("#land-switch").getAttribute("aria-checked") === String(dark) &&
+      getComputedStyle(document.body).backgroundColor === (dark ? "rgb(16, 20, 27)" : "rgb(255, 255, 255)"),
+      { timeout: 5000 }, dark, auto);
+    // Check the painted ridge, not just its CSS. The canvas caches a gradient.
+    await valley.waitForFunction(dark => {
+      const c = document.querySelector(".valley");
+      const pixels = c.getContext("2d").getImageData(2, 0, 1, c.height).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] > 45) return dark ? pixels[i] > 120 : pixels[i] < 60;
+      }
+      return false;
+    }, { timeout: 5000 }, dark);
+  };
+  await scheme("dark");
+  await checkTheme(true, true);
+  await valley.click("#land-switch");
+  await checkTheme(false, false);
+  await scheme("light");
+  await scheme("dark");
+  await valley.reload();
+  await checkTheme(false, false);
+  await valley.click("#return-auto");
+  await checkTheme(true, true);
+  await scheme("light");
+  await checkTheme(false, true);
+  console.log("ok   follow, override, reload and restore also recolour the painted ridges");
   await valley.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await valley.waitForSelector(".landscape:not(.has-valley)");
   assert.ok(await valley.$eval(".landscape", el => getComputedStyle(el, "::before").content !== "none"));

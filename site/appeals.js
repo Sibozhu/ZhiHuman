@@ -265,13 +265,34 @@ function appeals() {
     const buttons = Array.from(root.querySelectorAll("[data-sort]"));
     let sort = R.LIST.sorts.indexOf(load(R.STORAGE.sort)) >= 0 ? load(R.STORAGE.sort) : R.LIST.sort, pageNo = 0, loading = false, run = 0;
 
-    ask({ op: "state" }).then((s) => {
-      if (!s.ok) return;
-      for (const k of ["claims", "votes", "today"]) say(document.querySelector('[data-stat="' + k + '"]'), number(s[k]));
+    const totals = document.querySelector("[data-totals]"), warning = document.querySelector("[data-count-error]");
+    const sorts = $(".sorts"), paging = $("[data-paging]");
+    const keys = ["claims", "votes", "today"];
+    function retry(node, action) {
+      node.append(" ", h("button", { type: "button", class: "linkish", onclick: action }, "重试"));
+    }
+    // The counts and the list have different update schedules. Neither can stand in for the other.
+    async function counts() {
+      say(warning, "");
+      totals.hidden = false;
+      totals.setAttribute("aria-busy", "true");
+      const s = await ask({ op: "state" });
+      totals.setAttribute("aria-busy", "false");
+      if (s.ok && keys.every(k => Number.isSafeInteger(s[k]) && s[k] >= 0)) {
+        for (const k of keys) say($('[data-stat="' + k + '"]', totals), number(s[k]));
+      } else {
+        totals.hidden = true;
+        say(warning, "统计暂时无法读取。");
+        retry(warning, counts);
+      }
       if (s.paused === true) paused();
-    });
+    }
+    counts();
 
     function paused() {
+      run++; // A list request can still be in flight when the state response arrives.
+      loading = false;
+      sorts.hidden = paging.hidden = true;
       list.textContent = "";
       more.hidden = true;
       last.hidden = true;
@@ -295,6 +316,7 @@ function appeals() {
       if (loading || pageNo >= R.LIMITS.pages) return;
       loading = true;
       more.disabled = true;
+      if (!pageNo) progress(status, "正在读取申诉…");
       const mine = ++run, want = pageNo + 1;
       const r = await ask({ op: "list", sort: sort, page: want });
       if (mine !== run) return;
@@ -302,24 +324,35 @@ function appeals() {
       more.disabled = false;
       if (!r.ok) {
         if (r.error === "paused") return paused();
-        say(status, R.errorText(r.error, "list"));
+        if (r.error === "network") {
+          say(status, "申诉列表暂时无法读取。");
+          retry(status, next);
+        } else say(status, R.errorText(r.error, "list"));
         if (r.error === "stale") {
           status.append(" ", h("button", { type: "button", class: "linkish", onclick: () => restart() }, "回到第一页"));
         }
         return;
       }
-      if (!Array.isArray(r.items)) return say(status, R.errorText("network"));
+      const rows = Array.isArray(r.items) ? r.items.map(item).filter(Boolean) : null;
+      if (!rows || (r.items.length && !rows.length)) {
+        say(status, "申诉列表数据异常。");
+        retry(status, next);
+        return;
+      }
       pageNo = want;
-      say(status, "");
-      for (const raw of r.items) { const li = item(raw); if (li) list.append(li); }
-      if (pageNo === 1 && !list.children.length) say(status, "还没有申诉。");
+      list.append(...rows);
+      const empty = !list.children.length && !r.more;
+      say(status, empty ? "暂无申诉。" : "");
+      sorts.hidden = empty;
       more.hidden = r.more !== true || pageNo >= R.LIMITS.pages;
       last.hidden = pageNo < R.LIMITS.pages;
+      paging.hidden = empty || (pageNo === 1 && more.hidden);
     }
     function restart() {
       run++;
       loading = false;
       pageNo = 0;
+      paging.hidden = true;
       list.textContent = "";
       more.hidden = true;
       last.hidden = true;
