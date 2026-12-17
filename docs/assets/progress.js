@@ -49,13 +49,14 @@ sampleBadge?.addEventListener("click", () => {
 const pulse = document.querySelector("[data-pulse]");
 if (pulse) {
   const status = pulse.querySelector("[data-status]");
+  const mean = pulse.querySelector("[data-mean]");
+  const percent = pulse.querySelector(".mean-reading small");
   const plain = (n) => n.toLocaleString("zh-CN");
   const fields = [
     ["detections", pulse.querySelector("[data-count]"), plain],
     ["chars", pulse.querySelector("[data-chars]"), (n) => n >= 100000000 ? (n / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : plain(n)],
-    ["activeDays", pulse.querySelector("[data-active]"), plain],
   ];
-  const valid = (t) => !!t && fields.every(([key]) => Number.isSafeInteger(t[key]) && t[key] >= 0);
+  const valid = (t) => !!t && Number.isSafeInteger(t.activeDays) && t.activeDays >= 0 && fields.every(([key]) => Number.isSafeInteger(t[key]) && t[key] >= 0);
   let built = null;
   try { built = JSON.parse(pulse.dataset.snapshot || "null"); } catch { /* no snapshot */ }
   if (!valid(built) || !/^\d{4}-\d{2}-\d{2}$/.test(built.at)) built = null;
@@ -68,6 +69,14 @@ if (pulse) {
       node.style.setProperty("--digits", value.length);
       node.textContent = value;
     }
+    // Keep the column stable on old or incomplete projections, without mixing batches.
+    const { detections, signal80, signalSum } = totals;
+    const ready = detections > 0 && Number.isSafeInteger(signal80) && Number.isSafeInteger(signalSum) &&
+      signal80 >= 0 && signal80 <= detections && signalSum >= 80 * signal80 &&
+      signalSum <= 79 * detections + 21 * signal80;
+    const average = ready ? (signalSum / detections).toFixed(1) : "—";
+    if (mean.textContent !== average) mean.textContent = average;
+    percent.hidden = !ready;
   }
   let lastRead = 0;
   function say(ok) {
@@ -80,12 +89,13 @@ if (pulse) {
       : (when ? "上次读取 " + when + "，" : "") + "暂时连不上统计服务，稍后自动重试";
   }
 
+  window.addEventListener("offline", () => say(false));
   if (window.followTotals) {
     window.followTotals("hero", pulse.querySelector("[data-count]"), values => {
       show(values);
       lastRead = Date.now();
       say(true);
-    }, poll);
+    }, () => { say(false); poll(); });
   } else poll();
 
   function poll() {

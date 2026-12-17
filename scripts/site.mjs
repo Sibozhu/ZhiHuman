@@ -125,13 +125,8 @@ export const ACADEMIC = {
   guide: "<strong>人乎不支持用于学术审查。</strong>论文照样能检测，但人乎是读帖子时的参考，不为审查学术论文、学位论文和作业而做；请不要用结果判断一篇论文或一份作业是不是 AI 写的，也不要据此举报或处分任何人。",
 };
 
-// These two Google Fonts text subsets only cover the home page title and tagline.
-// Rebuild the relevant subset with text= when the copy changes. Inline them on the
-// home page only. The other pages deliberately allow no fonts in their CSP.
-const wordmarkFonts = [
-  ["Noto Serif SC Wordmark", "notoserifsc", 700],
-  ["Caveat", "caveat", 400],
-];
+// Inline just the characters in the home page wordmark. Other pages allow no fonts in their CSP.
+const wordmarkFonts = [["Noto Serif SC Wordmark", "notoserifsc", 700]];
 const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
   const data = readFileSync(join(ROOT, "site", "fonts", file + ".woff2")).toString("base64");
   return `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("data:font/woff2;base64,${data}") format("woff2"); }`;
@@ -172,7 +167,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand${path ? "" : " home-brand"}" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎${path ? '<span class="english">（ZhiHuman）</span>' : ""}</span></a>
+    <a class="brand" href="${up}" aria-label="人乎 ZhiHuman 首页"><img src="${up}assets/icon.svg" width="24" height="24" alt=""><span>人乎</span></a>
     <nav aria-label="网站导航"><div class="section-links">${nav}</div>${ext(GH, "GitHub", "gh")}</nav>
     ${appearance}
   </div>
@@ -270,28 +265,19 @@ function progressBoard(full = false) {
   </div>`;
 }
 
-// Both rows are from the same snapshot. Keep the reading order even without CSS or JS.
+// Keep the three values together, including when the snapshot predates signal totals.
 function homeTotals() {
   if (!pulseUrl) return "";
-  const active = snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—";
   const letters = snapshot ? chars(snapshot.chars) : "—";
   const count = snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—";
   const signals = snapshot?.signalSum !== undefined;
   const mean = signals ? (snapshot.signalSum / snapshot.detections).toFixed(1) : "";
-  const rate = signals ? (100 * snapshot.signal80 / snapshot.detections).toFixed(1) : "";
   return `<div class="usage" role="group" aria-label="累计使用数据" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}>
       <div class="dateline"><span title="人乎用户已同步的检测，按检测次数统计">用户实测</span><span data-status>${snapshot ? "更新中" : "读取中"}</span></div>
       <div class="figures">
         <div class="tally-item volume"><b data-count style="--digits:${count.length}">${count}</b><span>累计检测次数</span></div>
         <div class="tally-item letters"><b data-chars style="--digits:${letters.length}">${letters}</b><span>累计检测字数</span></div>
-        <div class="tally-item devices"><b data-active style="--digits:${active.length}">${active}</b><span>累计活跃设备日</span></div>
-      </div>
-      <div class="signal-totals"${signals ? "" : " hidden"} data-signals>
-        <div class="dateline signal-heading">AI 信号占比</div>
-        <div class="signal-pair">
-          <div><span>平均</span><b><span data-mean>${mean}</span><small>%</small></b></div>
-          <div><span>AI 信号 ≥ 80% 的检测占比</span><b><span data-high>${rate}</span><small>%</small></b></div>
-        </div>
+        <div class="tally-item mean-reading"><b><span data-mean>${mean || "—"}</span><small${signals ? "" : " hidden"}>%</small></b><span>平均 AI 信号占比</span></div>
       </div>
     </div>`;
 }
@@ -307,12 +293,10 @@ function home() {
   <div class="summit">
     <div class="identity">
       <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
-      <p class="purpose" lang="en"><span class="pen"><span class="accent">No Time<svg viewBox="0 0 166 16" preserveAspectRatio="none" aria-hidden="true"><path d="M2 11.4C31.8 3.9 115.4 -2.4 160 3.6C163.9 4 165 5.2 162.7 5.7C110.8 2.2 45 8.7 6.8 14.7C3.9 15.4 -1.7 12.8 2 11.4Z"/><path d="M33 14.8Q76 5 137.5 7Q78 8.2 36.6 16Z" opacity=".8"/></svg></span> for AI Slop<span class="ellipsis"> ...</span></span></p>
       <div class="go">
         <a class="btn primary get-extension" href="${CHROME_STORE}" target="_blank" rel="noopener">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="12" r="4.4"/><path d="M12 7.6h9.5M15.8 14.2 11 22.4M8.2 14.2 3.4 6"/></svg>
           安装 Chrome 扩展
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>
         </a>
         <div class="take">
           <button type="button" class="btn primary" data-copy-link hidden>
@@ -1015,8 +999,8 @@ export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "changelog", "roadmap", "install", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
-  for (const [, file] of wordmarkFonts) {
-    const notice = file + "-OFL.txt";
+  // Keep the license URL for older cached copies of the home page.
+  for (const notice of ["notoserifsc-OFL.txt", "caveat-OFL.txt"]) {
     copyFileSync(join(ROOT, "site", "fonts", notice), join(out, "assets", notice));
   }
   if (live) {

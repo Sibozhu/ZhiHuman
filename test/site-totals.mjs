@@ -21,7 +21,7 @@ try {
   const home = join(site, "index.html");
   assert.match(readFileSync(home, "utf8"), /data-count[^>]*>235</);
   assert.match(readFileSync(home, "utf8"), /data-mean>30.0</);
-  assert.match(readFileSync(home, "utf8"), /data-high>20.0</);
+  assert.doesNotMatch(readFileSync(home, "utf8"), /data-high|data-active|No Time for AI Slop/);
   for (const font of ["caveat", "notoserifsc"]) {
     assert.match(readFileSync(join(site, "assets", font + "-OFL.txt"), "utf8"), /SIL OPEN FONT LICENSE/);
   }
@@ -49,9 +49,8 @@ try {
   });
   await page.goto(pathToFileURL(home).href);
   await page.evaluate(() => document.fonts.ready);
-  assert.deepEqual(await page.evaluate(() => Array.from(document.fonts, f => f.status)), ["loaded", "loaded"]);
-  assert.match(await page.$eval(".purpose .pen", n => getComputedStyle(n).fontFamily), /Caveat/);
-  for (const [width, height] of [[320,568], [390,844], [568,320], [844,390], [768,1024], [1024,600], [1280,720], [1440,900]]) {
+  assert.deepEqual(await page.evaluate(() => Array.from(document.fonts, f => f.status)), ["loaded"]);
+  for (const [width, height] of [[320,568], [390,844], [568,320], [844,390], [720,768], [721,768], [768,1024], [1024,600], [1280,720], [1440,900]]) {
     await page.setViewport({ width, height, hasTouch: width < 700, isMobile: width < 700 });
     assert.ok(await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
@@ -59,29 +58,26 @@ try {
         const node = document.querySelector(selector);
         return node.scrollWidth <= node.clientWidth && node.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight));
       };
-      const line = box(".purpose .pen");
-      const stroke = box(".purpose svg");
       const button = box(document.querySelector(".take").offsetWidth ? ".take button" : ".get-extension");
-      return line.left >= 0 && line.right <= innerWidth && line.top >= box("#hero-title").bottom &&
-        stroke.width > 0 && stroke.bottom < button.top && line.bottom < button.top &&
-        fits("#hero-title") && fits(".purpose") && box("#hero-title").top < innerHeight / 2 && box(".signal-pair").bottom < innerHeight &&
-        box(".signal-pair").right <= innerWidth && box(".signal-pair").left >= 0 &&
-        box(".signal-pair > div:last-child").right <= innerWidth &&
-        box(".signal-pair > div:last-child > span").left >= box(".signal-pair > div:last-child").left &&
-        box(".signal-pair > div:last-child > span").right <= box(".signal-pair > div:last-child").right &&
-        (box(".purpose").bottom < box(".figures").top || box(".purpose").right <= box(".figures").left) &&
+      const metrics = box(".figures"), toggle = box("#land-switch");
+      return fits("#hero-title") && box("#hero-title").bottom < button.top &&
+        box("#hero-title").top < innerHeight / 2 && metrics.bottom < innerHeight &&
+        (button.bottom < metrics.top || button.right < metrics.left) &&
+        metrics.left >= 0 && metrics.right <= innerWidth &&
+        toggle.width === 44 && toggle.height === 44 && box(".brand").left < innerWidth * .1 &&
+        toggle.right > innerWidth * .9 && toggle.left > box("nav .gh").right &&
+        [...document.querySelectorAll(".tally-item b, .tally-item > span")].every(n => n.scrollWidth <= n.clientWidth) &&
         box(".landscape").height >= innerHeight - box(".top").height - 1 &&
         box("#install").top >= innerHeight - 1 && box(".intro .desc").top >= innerHeight &&
-        Math.abs(box("[data-active]").bottom - box("[data-chars]").bottom) < 1 &&
+        Math.abs(box(".mean-reading b").bottom - box("[data-chars]").bottom) < 1 &&
         document.documentElement.scrollWidth <= innerWidth;
     }), String(width));
   }
   assert.deepEqual(await page.$$eval("h1", ns => ns.map(n => n.textContent)), ["人乎 ZhiHuman"]);
-  assert.equal(await page.$eval(".purpose", n => n.textContent), "No Time for AI Slop ...");
   assert.equal(await page.$("#method"), null);
   assert.equal(await page.$eval(".usage .dateline span", n => n.textContent), "用户实测");
-  assert.equal(await page.$eval(".signal-heading", n => n.textContent), "AI 信号占比");
-  assert.equal(await page.$eval(".signal-pair > div:last-child > span", n => n.textContent), "AI 信号 ≥ 80% 的检测占比");
+  assert.deepEqual(await page.$$eval(".figures .tally-item > span", items => items.map(n => n.textContent)),
+    ["累计检测次数", "累计检测字数", "平均 AI 信号占比"]);
   assert.match(await page.$eval(".get-extension", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await page.click('nav a[href="#install"]');
@@ -101,25 +97,25 @@ try {
   });
   await page.click(".take button");
   assert.equal(await page.evaluate(() => window.copied), await page.$eval(".get-extension", n => n.href));
-  const read = () => page.$$eval("[data-count],[data-chars],[data-active]", nodes => nodes.map(n => n.textContent));
-  assert.deepEqual(await read(), ["235","315,762","6"]);
+  const read = () => page.$$eval("[data-count],[data-chars],[data-mean]", nodes => nodes.map(n => n.textContent));
+  assert.deepEqual(await read(), ["235","315,762","30.0"]);
   await page.evaluate(() => {
     inView(false); inView(true);
     requests[0].reply({ detections: 123456789, chars: 99999999, activeDays: 1234567 });
   });
   assert.equal(await page.evaluate(() => requests.length), 1, "slow request has no overlap");
-  assert.deepEqual(await read(), ["123,456,789","99,999,999","1,234,567"]);
-  assert.ok(await page.$$eval("[data-count],[data-chars],[data-active]", nodes => nodes.every(n => n.scrollWidth <= n.clientWidth)));
-  assert.ok(await page.$eval("[data-signals]", e => e.hidden), "No stale ratios during rollback");
+  assert.deepEqual(await read(), ["123,456,789","99,999,999","—"]);
+  assert.ok(await page.$$eval(".tally-item b", nodes => nodes.every(n => n.scrollWidth <= n.clientWidth)));
+  assert.ok(await page.$eval(".mean-reading small", e => e.hidden), "No stale ratios during rollback");
   assert.equal(await page.evaluate(() => delay()), 800);
   await page.evaluate(() => { inView(false); advance(301000); });
   assert.equal(await page.evaluate(() => requests.length), 1, "no requests below fold");
   await page.evaluate(data => { inView(true); requests.at(-1).reply(data); }, snapshot);
-  assert.deepEqual(await read(), ["235","315,762","6"], "a correction can lower totals");
-  assert.ok(await page.$eval("[data-signals]", e => !e.hidden));
+  assert.deepEqual(await read(), ["235","315,762","30.0"], "a correction can lower totals");
+  assert.ok(await page.$eval(".mean-reading small", e => !e.hidden));
   assert.equal(await page.evaluate(() => delay()), 2400);
   await page.evaluate(() => { advance(2400); requests.at(-1).reply({ detections: 0, chars: -2 }); });
-  assert.deepEqual(await read(), ["235","315,762","6"], "no partial updates");
+  assert.deepEqual(await read(), ["235","315,762","30.0"], "no partial updates");
   assert.equal(await page.evaluate(() => delay()), 10000);
   assert.equal(await page.$(".live"), null);
   assert.equal(await page.$eval("[data-status]", n => n.textContent), "暂未更新");
@@ -200,6 +196,8 @@ try {
   await scheme("dark");
   await valley.reload();
   await checkTheme(false, false);
+  await valley.hover("#land-switch");
+  await valley.waitForSelector("#return-auto", { visible: true, timeout: 2000 });
   await valley.click("#return-auto");
   await checkTheme(true, true);
   await scheme("light");
@@ -208,6 +206,20 @@ try {
   await valley.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await valley.waitForSelector(".landscape:not(.has-valley)");
   assert.ok(await valley.$eval(".landscape", el => getComputedStyle(el, "::before").content !== "none"));
+  await valley.setViewport({ width: 320, height: 568, isMobile: true, hasTouch: true });
+  await valley.tap("#land-switch");
+  await valley.waitForSelector("#return-auto", { visible: true, timeout: 2000 });
+  assert.ok(await valley.evaluate(() => {
+    const r = document.querySelector("#return-auto").getBoundingClientRect();
+    return r.right <= innerWidth && r.left >= 0 && r.top >= document.querySelector(".top").getBoundingClientRect().bottom;
+  }));
+  await valley.tap("#return-auto");
+  assert.equal(await valley.$eval("#return-auto", el => el.getAttribute("aria-pressed")), "true");
+  await valley.focus("#land-switch");
+  await valley.keyboard.press("ArrowDown");
+  assert.equal(await valley.evaluate(() => document.activeElement.id), "return-auto");
+  await valley.keyboard.press("Escape");
+  assert.equal(await valley.evaluate(() => document.activeElement.id), "land-switch");
   await valley.close();
   console.log("ok   valley animates alongside live totals, stops offscreen, resumes and respects reduced motion");
   assert.deepEqual(errors, []);
