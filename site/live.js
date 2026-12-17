@@ -48,6 +48,13 @@
           if (typeof n !== "string" || !/^\d+$/.test(n)) throw Error();
           data[k] = Number(n);
         }
+        // Keep supporting the original three-field projection during rollback.
+        if (name === "hero") {
+          for (const k of ["signalSum", "signal80"]) {
+            const value = doc.fields[k]?.integerValue;
+            if (typeof value === "string" && /^\d+$/.test(value)) data[k] = Number(value);
+          }
+        }
         if (doc.fields.paused) data.paused = doc.fields.paused.booleanValue;
         if (!valid(data)) throw Error();
         clearTimeout(timer);

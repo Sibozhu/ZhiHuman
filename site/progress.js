@@ -49,6 +49,9 @@ sampleBadge?.addEventListener("click", () => {
 const pulse = document.querySelector("[data-pulse]");
 if (pulse) {
   const status = pulse.querySelector("[data-status]");
+  const signals = pulse.querySelector("[data-signals]");
+  const mean = pulse.querySelector("[data-mean]");
+  const high = pulse.querySelector("[data-high]");
   const plain = (n) => n.toLocaleString("zh-CN");
   const fields = [
     ["detections", pulse.querySelector("[data-count]"), plain],
@@ -68,6 +71,20 @@ if (pulse) {
       node.style.setProperty("--digits", value.length);
       node.textContent = value;
     }
+    // Never divide an old histogram by a newer detection count. Older collectors
+    // and frozen totals provide the primary row only.
+    if (!signals) return;
+    const { detections, signal80, signalSum } = totals;
+    const ready = detections > 0 && Number.isSafeInteger(signal80) && Number.isSafeInteger(signalSum) &&
+      signal80 >= 0 && signal80 <= detections && signalSum >= 80 * signal80 &&
+      signalSum <= 79 * detections + 21 * signal80;
+    signals.hidden = !ready;
+    if (ready) {
+      const average = (signalSum / detections).toFixed(1);
+      const ratio = (100 * signal80 / detections).toFixed(1);
+      if (mean.textContent !== average) mean.textContent = average;
+      if (high.textContent !== ratio) high.textContent = ratio;
+    }
   }
   let lastRead = 0;
   function say(ok) {
@@ -80,12 +97,13 @@ if (pulse) {
       : (when ? "上次读取 " + when + "，" : "") + "暂时连不上统计服务，稍后自动重试";
   }
 
+  window.addEventListener("offline", () => say(false));
   if (window.followTotals) {
     window.followTotals("hero", pulse.querySelector("[data-count]"), values => {
       show(values);
       lastRead = Date.now();
       say(true);
-    }, poll);
+    }, () => { say(false); poll(); });
   } else poll();
 
   function poll() {

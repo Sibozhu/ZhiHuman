@@ -8,7 +8,7 @@ import puppeteer from "puppeteer";
 import { OFFLINE } from "./offline.mjs";
 
 const site = mkdtempSync(join(tmpdir(), "zh-totals-"));
-const snapshot = { detections: 235, chars: 315762, activeDays: 6 };
+const snapshot = { detections: 235, chars: 315762, activeDays: 6, signal80: 47, signalSum: 7050 };
 const browser = await puppeteer.launch({ args: ["--no-sandbox", OFFLINE] });
 try {
   Object.assign(process.env, { SITE_URL: "https://zhihuman.web.app/", SITE_BASE: "/", PULSE_TEST: "1" });
@@ -20,6 +20,8 @@ try {
   } finally { globalThis.fetch = fetch; }
   const home = join(site, "index.html");
   assert.match(readFileSync(home, "utf8"), /data-count[^>]*>235</);
+  assert.match(readFileSync(home, "utf8"), /data-mean>30.0</);
+  assert.match(readFileSync(home, "utf8"), /data-high>20.0</);
   for (const font of ["caveat", "notoserifsc"]) {
     assert.match(readFileSync(join(site, "assets", font + "-OFL.txt"), "utf8"), /SIL OPEN FONT LICENSE/);
   }
@@ -62,7 +64,9 @@ try {
       const button = box(document.querySelector(".take").offsetWidth ? ".take button" : ".get-extension");
       return line.left >= 0 && line.right <= innerWidth && line.top >= box("#hero-title").bottom &&
         stroke.width > 0 && stroke.bottom < button.top && line.bottom < button.top &&
-        fits("#hero-title") && fits(".purpose") && box("#hero-title").top < innerHeight / 2 && box(".figures").bottom < innerHeight &&
+        fits("#hero-title") && fits(".purpose") && box("#hero-title").top < innerHeight / 2 && box(".signal-pair").bottom < innerHeight &&
+        box(".signal-pair").right <= innerWidth && box(".signal-pair").left >= 0 &&
+        box(".signal-pair > div:last-child").right <= innerWidth &&
         (box(".purpose").bottom < box(".figures").top || box(".purpose").right <= box(".figures").left) &&
         box(".landscape").height >= innerHeight - box(".top").height - 1 &&
         box("#install").top >= innerHeight - 1 && box(".intro .desc").top >= innerHeight &&
@@ -73,6 +77,9 @@ try {
   assert.deepEqual(await page.$$eval("h1", ns => ns.map(n => n.textContent)), ["人乎 ZhiHuman"]);
   assert.equal(await page.$eval(".purpose", n => n.textContent), "No Time for AI Slop ...");
   assert.equal(await page.$("#method"), null);
+  assert.equal(await page.$eval(".usage .dateline span", n => n.textContent), "用户实测");
+  assert.equal(await page.$eval(".signal-heading", n => n.textContent), "AI 信号占比");
+  assert.equal(await page.$eval(".signal-pair > div:last-child > span", n => n.textContent), "显示为 80%+ 的检测占");
   assert.match(await page.$eval(".get-extension", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await page.click('nav a[href="#install"]');
@@ -101,11 +108,13 @@ try {
   assert.equal(await page.evaluate(() => requests.length), 1, "slow request has no overlap");
   assert.deepEqual(await read(), ["123,456,789","99,999,999","1,234,567"]);
   assert.ok(await page.$$eval("[data-count],[data-chars],[data-active]", nodes => nodes.every(n => n.scrollWidth <= n.clientWidth)));
+  assert.ok(await page.$eval("[data-signals]", e => e.hidden), "No stale ratios during rollback");
   assert.equal(await page.evaluate(() => delay()), 800);
   await page.evaluate(() => { inView(false); advance(301000); });
   assert.equal(await page.evaluate(() => requests.length), 1, "no requests below fold");
   await page.evaluate(data => { inView(true); requests.at(-1).reply(data); }, snapshot);
   assert.deepEqual(await read(), ["235","315,762","6"], "a correction can lower totals");
+  assert.ok(await page.$eval("[data-signals]", e => !e.hidden));
   assert.equal(await page.evaluate(() => delay()), 2400);
   await page.evaluate(() => { advance(2400); requests.at(-1).reply({ detections: 0, chars: -2 }); });
   assert.deepEqual(await read(), ["235","315,762","6"], "no partial updates");
@@ -115,6 +124,8 @@ try {
   await page.evaluate(data => { advance(10000); requests.at(-1).reply(data); }, snapshot);
   assert.equal(await page.evaluate(() => delay()), 2400);
   assert.equal(await page.$eval("[data-status]", n => n.textContent), "实时");
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  assert.equal(await page.$eval("[data-status]", n => n.textContent), "暂未更新");
   for (const guide of ["chrome","macos"]) {
     await page.goto(pathToFileURL(join(site,"install",guide,"index.html")).href);
     assert.ok(await page.$$eval(".guide-shortcuts a", links =>

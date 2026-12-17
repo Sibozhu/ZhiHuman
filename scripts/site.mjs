@@ -31,7 +31,11 @@ const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.j
 // is no snapshot and the page starts from a dash. The date is the reader's: China Standard Time.
 const snapshot = pulseUrl ? await fetch(pulseUrl, { signal: AbortSignal.timeout(20000), redirect: "follow" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((t) =>
   ["detections", "chars", "activeDays"].every((k) => Number.isSafeInteger(t[k]) && t[k] >= 0)
-    ? { detections: t.detections, chars: t.chars, activeDays: t.activeDays, at: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) } : null).catch(() => null) : null;
+    ? { detections: t.detections, chars: t.chars, activeDays: t.activeDays,
+        ...(t.detections > 0 && Number.isSafeInteger(t.signalSum) && Number.isSafeInteger(t.signal80) &&
+          t.signal80 >= 0 && t.signal80 <= t.detections && t.signalSum >= 80*t.signal80 &&
+          t.signalSum <= 79*t.detections + 21*t.signal80 ? {signalSum:t.signalSum,signal80:t.signal80} : {}),
+        at: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) } : null).catch(() => null) : null;
 if (pulseUrl) console.log(snapshot ? `totals at build: ${snapshot.detections} detections, ${snapshot.chars} characters, ${snapshot.activeDays} active days` : "totals at build: unavailable, the page will start empty");
 const chars = (n) => n >= 100000000 ? (n / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : n.toLocaleString("zh-CN");
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -266,18 +270,28 @@ function progressBoard(full = false) {
   </div>`;
 }
 
-// All three values are from one snapshot. Keep the reading order even without CSS or JS.
+// Both rows are from the same snapshot. Keep the reading order even without CSS or JS.
 function homeTotals() {
   if (!pulseUrl) return "";
   const active = snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—";
   const letters = snapshot ? chars(snapshot.chars) : "—";
   const count = snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—";
+  const signals = snapshot?.signalSum !== undefined;
+  const mean = signals ? (snapshot.signalSum / snapshot.detections).toFixed(1) : "";
+  const rate = signals ? (100 * snapshot.signal80 / snapshot.detections).toFixed(1) : "";
   return `<div class="usage" role="group" aria-label="累计使用数据" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}>
-      <div class="dateline"><span data-status>${snapshot ? "更新中" : "读取中"}</span></div>
+      <div class="dateline"><span title="人乎用户已同步的检测，按检测次数统计">用户实测</span><span data-status>${snapshot ? "更新中" : "读取中"}</span></div>
       <div class="figures">
         <div class="tally-item volume"><b data-count style="--digits:${count.length}">${count}</b><span>累计检测次数</span></div>
         <div class="tally-item letters"><b data-chars style="--digits:${letters.length}">${letters}</b><span>累计检测字数</span></div>
         <div class="tally-item devices"><b data-active style="--digits:${active.length}">${active}</b><span>累计活跃设备日</span></div>
+      </div>
+      <div class="signal-totals"${signals ? "" : " hidden"} data-signals>
+        <div class="dateline signal-heading">AI 信号占比</div>
+        <div class="signal-pair">
+          <div><span>平均</span><b><span data-mean>${mean}</span><small>%</small></b></div>
+          <div><span>显示为 80%+ 的检测占</span><b><span data-high>${rate}</span><small>%</small></b></div>
+        </div>
       </div>
     </div>`;
 }
