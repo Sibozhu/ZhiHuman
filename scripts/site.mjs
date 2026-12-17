@@ -290,7 +290,7 @@ function homeTotals() {
         <div class="dateline signal-heading">AI 信号占比</div>
         <div class="signal-pair">
           <div><span>平均</span><b><span data-mean>${mean}</span><small>%</small></b></div>
-          <div><span>显示为 80%+ 的检测占</span><b><span data-high>${rate}</span><small>%</small></b></div>
+          <div><span>AI 信号 ≥ 80% 的检测占比</span><b><span data-high>${rate}</span><small>%</small></b></div>
         </div>
       </div>
     </div>`;

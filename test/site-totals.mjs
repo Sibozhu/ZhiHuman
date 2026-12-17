@@ -67,6 +67,8 @@ try {
         fits("#hero-title") && fits(".purpose") && box("#hero-title").top < innerHeight / 2 && box(".signal-pair").bottom < innerHeight &&
         box(".signal-pair").right <= innerWidth && box(".signal-pair").left >= 0 &&
         box(".signal-pair > div:last-child").right <= innerWidth &&
+        box(".signal-pair > div:last-child > span").left >= box(".signal-pair > div:last-child").left &&
+        box(".signal-pair > div:last-child > span").right <= box(".signal-pair > div:last-child").right &&
         (box(".purpose").bottom < box(".figures").top || box(".purpose").right <= box(".figures").left) &&
         box(".landscape").height >= innerHeight - box(".top").height - 1 &&
         box("#install").top >= innerHeight - 1 && box(".intro .desc").top >= innerHeight &&
@@ -79,7 +81,7 @@ try {
   assert.equal(await page.$("#method"), null);
   assert.equal(await page.$eval(".usage .dateline span", n => n.textContent), "用户实测");
   assert.equal(await page.$eval(".signal-heading", n => n.textContent), "AI 信号占比");
-  assert.equal(await page.$eval(".signal-pair > div:last-child > span", n => n.textContent), "显示为 80%+ 的检测占");
+  assert.equal(await page.$eval(".signal-pair > div:last-child > span", n => n.textContent), "AI 信号 ≥ 80% 的检测占比");
   assert.match(await page.$eval(".get-extension", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await page.click('nav a[href="#install"]');
