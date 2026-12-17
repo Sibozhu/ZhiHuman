@@ -120,6 +120,49 @@ try {
     assert.ok(await page.$$eval(".guide-shortcuts a", links =>
       links.length > 0 && links.every(a => document.getElementById(a.hash.slice(1)))));
   }
+  // Load the built homepage over a synthetic web origin so its optional animation
+  // can reuse the SVG. Keep real RAF and visibility observers separate from the
+  // simulated clock/collector used by the totals test above.
+  const valley = await browser.newPage();
+  valley.on("pageerror", error => errors.push(error.message));
+  await valley.setRequestInterception(true);
+  valley.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/community.json") return request.respond({
+      headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify(snapshot),
+    });
+    if (url.pathname === "/") return request.respond({ contentType: "text/html; charset=utf-8", body: readFileSync(home) });
+    const match = /^\/assets\/[\w.-]+\.(svg|js|css|webp)$/.exec(url.pathname);
+    if (!match) return request.abort();
+    const contentType = { svg: "image/svg+xml", js: "text/javascript", css: "text/css", webp: "image/webp" }[match[1]];
+    return request.respond({ contentType, body: readFileSync(join(site, url.pathname)) });
+  });
+  await valley.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await valley.goto("http://127.0.0.1:8787/");
+  await valley.waitForSelector(".has-valley .valley-toggle", { visible: true });
+  await valley.waitForSelector(".dateline .live");
+  const clearSky = () => valley.$eval(".valley", c => {
+    const sky = c.getContext("2d").getImageData(0, 0, c.width, Math.floor(c.height * .16));
+    return sky.data.every((value, i) => i % 4 !== 3 || value === 0);
+  });
+  assert.ok(await clearSky(), "no gradient strip above the ridges");
+  const capture = () => valley.$eval(".valley", c => c.toDataURL());
+  const first = await capture();
+  await valley.waitForFunction(old => document.querySelector(".valley").toDataURL() !== old, {}, first);
+  await valley.click(".valley-toggle");
+  const frozen = await capture();
+  await valley.evaluate(() => new Promise(resolve => setTimeout(resolve, 180)));
+  assert.ok(await capture() === frozen, "the motion control freezes the current scene");
+  await valley.click(".valley-toggle");
+  await valley.waitForFunction(old => document.querySelector(".valley").toDataURL() !== old, {}, frozen);
+  await valley.setViewport({ width: 1280, height: 800 });
+  await valley.waitForFunction(() => document.querySelector(".valley").width >= 1280);
+  assert.ok(await clearSky(), "the empty sky survives a resize");
+  await valley.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  await valley.waitForSelector(".landscape:not(.has-valley) .valley-toggle[hidden]");
+  assert.ok(await valley.$eval(".landscape", el => getComputedStyle(el, "::before").content !== "none"));
+  await valley.close();
+  console.log("ok   valley animates alongside live totals, pauses, resumes and respects reduced motion");
   assert.deepEqual(errors, []);
   console.log("ok   snapshot, responsive first screen, cadence, slow request, visibility, correction, retry and guide links");
 } finally {

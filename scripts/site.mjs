@@ -151,7 +151,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<style>${wordmarkStyle}</style>`}
+<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<style>${wordmarkStyle}\n${readFileSync(join(ROOT, "site", "valley.css"), "utf8")}</style>`}
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -274,9 +274,10 @@ function home() {
   return page({
     path: "", title: "ZhiHuman · 检测中文里的 AI 写作痕迹",
     description: "人乎是一款在电脑上检测中文 AI 写作痕迹的工具。安装浏览器扩展，在知乎、B 站和豆瓣查看结果。",
-    scripts: progressScript() + installScript(),
+    scripts: progressScript() + installScript() + `<script src="assets/valley.js?v=${stamp("valley.js")}" defer></script>`,
     body: `
 <section class="landscape" aria-labelledby="hero-title">
+  <canvas class="valley" aria-hidden="true"></canvas>
   <div class="summit">
     <div class="identity">
       <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
@@ -299,6 +300,12 @@ function home() {
     </div>
     ${homeTotals()}
   </div>
+  <button type="button" class="valley-toggle" aria-label="暂停山景动画" hidden>
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path class="pause-icon" d="M4 2h2.5v12H4zm5.5 0H12v12H9.5z"/>
+      <path class="play-icon" d="M4 2 14 8 4 14Z"/>
+    </svg>
+  </button>
 </section>
 <section class="scene" id="install">
   <div class="wrap intro">
@@ -991,7 +998,8 @@ export function buildSite(out) {
     const notice = file + "-OFL.txt";
     copyFileSync(join(ROOT, "site", "fonts", notice), join(out, "assets", notice));
   }
-  // The landscape is a CSS mask. The home page can render all its figures without downloading it.
+  // The static CSS mask and optional homepage motion use the same ink.svg.
+  if (!MIRROR) copyFileSync(join(ROOT, "site", "valley.js"), join(out, "assets", "valley.js"));
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
   const pages = [["", home], ["roadmap/", roadmapPage], ["install/", installIndex], ["install/chrome/", chromeGuide], ["install/firefox/", firefoxGuide],
     ["install/tampermonkey/", tampermonkeyGuide], ["install/dsh/", dshGuide], ["install/macos/", macosGuide],
