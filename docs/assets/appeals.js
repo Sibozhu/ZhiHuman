@@ -1,4 +1,4 @@
-// Built by scripts/site.mjs from src/appeal_rules.js (sha256 1d21104669dc) and site/appeals.js.
+// Built by scripts/site.mjs from src/appeal_rules.js (sha256 2d57a04947d3) and site/appeals.js.
 (function () {
 "use strict";
 const R = (function () {
@@ -88,17 +88,12 @@ const STORAGE = { sort: "zh-appeals-sort", consent: "zh-appeals-consent", consen
 // The consent version every write carries as `xb`.
 const XB = "v1";
 
-// The model and extension version pairs whose one-click appeals are taken (src=ext). Only released builds of 0.23.0
-// and later: a name that was never a model cannot be written into the score line. Before a new version of the
-// extension goes to the stores, its pair is added here and the endpoint and the website are deployed again
-// (test/appeal-rules.mjs fails while the extension's own build is missing).
-const BUILDS = [
+// One inclusive minimum per model for the current one-click appeal format. A version is
+// self-reported metadata, not proof of an official build. Only model/format changes need
+// coordination with the site and endpoint. Do not add an entry for each extension release.
+const MIN_BUILDS = [
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" },
-  { m: "laya-multilingual-zh-ai-detector-023", x: "0.24.0" },
-  { m: "laya-multilingual-zh-ai-detector-023", x: "0.24.1" },
-  { m: "laya-multilingual-zh-ai-detector-023", x: "0.24.2" },
 ];
-const MIN_VERSION = "0.23.0";
 
 // Report reasons (no 「其他」: decision 16). A report carries no note (decision 11). `mismatch` names the excerpt.
 const REPORT_REASONS = {
@@ -194,7 +189,7 @@ const TEXT = {
   cancel: "不提交",
   send: "提交",
   handoffBroken: "扩展带来的内容不完整，可以改用下面的表单",
-  handoffBuild: "这个扩展版本还没有登记，可以改用下面的表单",
+  handoffBuild: "当前模型或扩展版本不支持一键申诉，可以改用下面的表单",
   urlLabel: "帖子链接",
   excerptLabel: "摘录",
   excerptHint: "从原文里复制一段粘贴进来，不超过 300 字",
@@ -218,7 +213,7 @@ const ERRORS = {
   url: "只收知乎回答或专栏、B 站视频、豆瓣评论的帖子地址；短链请先在浏览器里打开，再复制地址栏里的地址。",
   link: "摘录里不能有网址。",
   personal: "摘录里不能有手机号、身份证号或邮箱。",
-  build: "这个扩展版本还没有登记，可以改用网站表单提交。",
+  build: "当前模型或扩展版本不支持一键申诉，可以改用网站表单提交。",
   notAccepted: "这篇帖子不再接受申诉。",
   already: "你已经申诉过这篇",
   verify: "人机验证没有通过，请再试一次。",
@@ -597,8 +592,7 @@ function excerptFromStart(body) {
 // Scores and builds.
 
 function versionAtLeast(v, min) {
-  const re = /^\d{1,4}(\.\d{1,5}){1,3}$/;
-  if (typeof v !== "string" || !re.test(v) || !re.test(min)) return false;
+  if (typeof v !== "string" || typeof min !== "string" || !VERSION_RE.test(v) || !VERSION_RE.test(min)) return false;
   const a = v.split(".").map(Number), b = min.split(".").map(Number);
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const x = a[i] || 0, y = b[i] || 0;
@@ -609,8 +603,9 @@ function versionAtLeast(v, min) {
 const MODEL_RE = /^[A-Za-z0-9_.:\/-]{1,80}$/;
 const VERSION_RE = /^\d{1,4}(\.\d{1,5}){1,3}$/;
 function knownBuild(m, x) {
-  return typeof m === "string" && typeof x === "string" && MODEL_RE.test(m) && VERSION_RE.test(x) && versionAtLeast(x, MIN_VERSION) &&
-    BUILDS.some((b) => b.m === m && b.x === x);
+  if (typeof m !== "string" || typeof x !== "string" || !MODEL_RE.test(m) || !VERSION_RE.test(x)) return false;
+  if (x.split(".").some((part) => Number(part) > 65535 || String(Number(part)) !== part)) return false;
+  return MIN_BUILDS.some((b) => b.m === m && versionAtLeast(x, b.x));
 }
 // 「提交人的人乎扩展测得：82% AI（模型 M，扩展 V；只测了开头）」: what was measured, said as a fact, the way the
 // extension's badge says it. `xe` is an excerpt as stored: { s, sc, m, v }.
@@ -926,7 +921,7 @@ function dayOf(ms) {
   return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
 }
 
-return { PLATFORMS, SCOPES, HOST, SITE, FIREBASE_PROJECT, LIMITS, HOURLY, LIST, PICKS, ACTIONS, STORAGE, XB, BUILDS, MIN_VERSION, REPORT_REASONS, PARTS, DELETE_REASONS, TEXT, ERRORS, errorText, fill, BANNED, NEGATIONS, bannedIn, postFromUrl, appealOf, appealKey, parseKey, reviewPath, reviewUrl, keyFromPath, postLink, linkHost, postLabel, SUBMIT_PATH, submitFormUrl, UNICODE_VERSION, REJECT, REJECT_SHA, isRejected, rejectedIn, stripRejected, codePointLabel, normalizeExcerpt, excerptLength, excerptLines, checkExcerpt, sameExcerpt, excerptFromStart, versionAtLeast, MODEL_RE, VERSION_RE, knownBuild, scoreLine, utf8, fromUtf8, base64url, fromBase64url, sha256Hex, listHashInput, listHash, rejectDigest, encodeHandoff, handoffUrl, decodeHandoff, checkHandoff, VID_RE, TOKEN_RE, PASS_RE, UT_RE, RC_RE, byteLength, checkRequest, checkSubmit, checkVote, checkReport, PUBLIC_FIELDS, claimDocUrl, boardDocUrl, boardFromDoc, fromFirestore, publicClaim, claimFromDoc, dayOf };
+return { PLATFORMS, SCOPES, HOST, SITE, FIREBASE_PROJECT, LIMITS, HOURLY, LIST, PICKS, ACTIONS, STORAGE, XB, MIN_BUILDS, REPORT_REASONS, PARTS, DELETE_REASONS, TEXT, ERRORS, errorText, fill, BANNED, NEGATIONS, bannedIn, postFromUrl, appealOf, appealKey, parseKey, reviewPath, reviewUrl, keyFromPath, postLink, linkHost, postLabel, SUBMIT_PATH, submitFormUrl, UNICODE_VERSION, REJECT, REJECT_SHA, isRejected, rejectedIn, stripRejected, codePointLabel, normalizeExcerpt, excerptLength, excerptLines, checkExcerpt, sameExcerpt, excerptFromStart, versionAtLeast, MODEL_RE, VERSION_RE, knownBuild, scoreLine, utf8, fromUtf8, base64url, fromBase64url, sha256Hex, listHashInput, listHash, rejectDigest, encodeHandoff, handoffUrl, decodeHandoff, checkHandoff, VID_RE, TOKEN_RE, PASS_RE, UT_RE, RC_RE, byteLength, checkRequest, checkSubmit, checkVote, checkReport, PUBLIC_FIELDS, claimDocUrl, boardDocUrl, boardFromDoc, fromFirestore, publicClaim, claimFromDoc, dayOf };
 })();
 // The appeals pages (申诉公示): the board (/allowlist/), one appeal (/review/<p>/<t>/<id>) and the form
 // (/review/new/), told apart by data-page on #appeals. scripts/site.mjs builds assets/appeals.js from
