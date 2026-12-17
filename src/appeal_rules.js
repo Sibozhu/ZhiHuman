@@ -91,6 +91,7 @@ export const XB = "v1";
 export const BUILDS = [
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" },
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.24.0" },
+  { m: "laya-multilingual-zh-ai-detector-023", x: "0.24.1" },
 ];
 export const MIN_VERSION = "0.23.0";
 

@@ -55,6 +55,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v0.24.1",
+      "zh": { "title": "检测足迹同时展示三档结果", "detail": "单次信号占比和检测次数分列显示，按平台标出最常见的结果。" },
+      "en": { "title": "All three signal ranges at a glance", "detail": "See the count and share of checks in each range and the most frequent results on each platform." }
+    },
+    {
+      "kind": "release",
       "ref": "v0.24.0",
       "zh": { "title": "检测足迹里的信号分布", "detail": "今日检测移到顶部，足迹里可分平台查看近 7 天或 28 天的全文检测分布。" },
       "en": { "title": "Signal distribution in your activity", "detail": "Today’s checks move to the top. Compare full checks by platform over 7 or 28 days." }

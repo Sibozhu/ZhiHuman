@@ -114,7 +114,7 @@
 </div>
 
 <div id="footprint" hidden>
-  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted" id="foot-local">本机足迹</span></header>
+  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted" id="foot-local"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>本机统计</span></header>
   <div id="signal-period" role="group" aria-label="统计时段">
     <button aria-pressed="true">近 7 天</button><button aria-pressed="false">近 28 天</button>
     <span class="muted" id="signal-dates"></span>
@@ -125,18 +125,22 @@
     <p class="hint" id="signal-tip"></p>
   </div>
   <div id="signal-report" hidden>
-    <div class="signal-hero" aria-live="polite" aria-atomic="true">
-      <strong><span id="signal-rate"></span>%</strong>
-      <div><b id="signal-title"></b><br><span id="signal-count" class="muted"></span></div>
-    </div>
-    <div id="signal-dots" aria-hidden="true"></div>
-    <div id="signal-bands" role="group" aria-label="选择 AI 信号占比"></div>
-    <h2>分平台看 <span id="signal-selected" class="muted"></span></h2>
-    <div id="signal-rows"></div>
-    <div class="signal-note">
-      <b id="signal-example"></b>
-      <p class="hint">只统计知乎、B 站和豆瓣的全文检测，含完整字幕。信号占比经过取整，无法说明文字是谁写的。</p>
-    </div>
+    <div id="signal-count" aria-live="polite" aria-atomic="true">共 <b id="signal-total"></b> 次全文检测</div>
+    <table id="signal-summary" aria-labelledby="signal-count">
+      <thead><tr><th scope="col">单次 AI 信号占比</th><th scope="col">次数</th><th scope="col">占总次数</th></tr></thead>
+      <tbody id="signal-bands"></tbody>
+    </table>
+    <h2><span id="signal-sites">各平台的检测次数</span><span class="muted">高亮标出最多的一档</span></h2>
+    <table id="signal-matrix" aria-labelledby="signal-sites">
+      <thead><tr id="signal-head"><th scope="col">平台</th></tr></thead>
+      <tbody id="signal-rows"></tbody>
+    </table>
+    <details class="more">
+      <summary>这些数字怎么算？</summary>
+      <p class="hint">单次检测中，带 AI 信号的句子占检测总字数的比例，取整后决定分档。低于 0.5% 也会显示为 0%。信号无法说明文字是谁写的。</p>
+      <p class="hint">每档次数除以本时段的全文检测次数，得到「占总次数」。各档分别取整，相加可能略高或略低于 100%。平台内有并列时一起高亮。</p>
+      <p class="hint">只计知乎、B 站和豆瓣的全文检测，含完整字幕。分档次数只保存在本机。</p>
+    </details>
   </div>
   <p id="signal-coverage" class="hint"></p>
   <div class="foot-total"><span class="muted">累计完成检测</span><div><b id="foot-count"></b> 次</div><span id="foot-chars"></span></div>
