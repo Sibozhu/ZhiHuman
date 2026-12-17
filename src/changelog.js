@@ -9,6 +9,11 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "0.24.0", date: "2026-12-17", kind: "feature", items: [
+    { text: "「今日检测」移到侧边栏顶部，有结果时收成一行。点开可查看近 7 天或 28 天的 AI 信号分布，按知乎、B 站、豆瓣分别看。" },
+    { text: "每个时段有 20 次全文检测后显示分布。新版从现在起在本机按天、平台和信号档位记次数，不上传这份汇总。原有检测足迹保留。" },
+    { text: "使用统计和帖子信息的选项仍在设置里。有待发记录时，展开「查看并删除待发记录」即可查看或删除。" },
+  ] },
   { version: "0.23.0", date: "2026-12-16", kind: "feature", items: [
     { text: "Chrome 版默认开启使用统计，只发送检测次数、字数和分数分布等汇总，附一个随机编号用来去重和限流，不含账号、正文和网址。侧边栏会用一张卡片说明，点「关闭」或在设置里都能关掉。「分享检测过的帖子信息」默认关闭，侧边栏会单独问一次，同意后才发送。" },
     { text: "新增官网的「申诉公示」，任何帖子都照常检测。知乎、B 站和豆瓣的标记悬停时显示「有人申诉」或「申诉」，侧边栏的检测结果下方直接显示这些入口，你在网页上确认后才会提交。人乎不支持用于学术论文和作业的审查。" },

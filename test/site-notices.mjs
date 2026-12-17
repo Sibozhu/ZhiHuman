@@ -99,7 +99,7 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   // The side panel's own names: the switch and the card.
   const panelHtml = readFileSync(join(ROOT, "static", "sidepanel.html"), "utf8");
   assert.ok(POLICY.includes("打开「切换页面时自动检测」并授权后，还有你切换到的每个网页的正文（随时可以关掉）") && panelHtml.includes("<span>切换页面时自动检测<small>"));
-  assert.ok(POLICY.includes("点侧边栏的「今日检测」卡片") && panelHtml.includes("今日检测<span class=\"muted\">近 7 天"));
+  assert.ok(POLICY.includes("点侧边栏的「今日检测」卡片") && panelHtml.includes("今日检测</span>"));
   // PRIVACY.md points at the page itself, not at the redirect under docs/.
   assert.equal(readFileSync(join(ROOT, "PRIVACY.md"), "utf8").trim(), "# 人乎（ZhiHuman）隐私政策\n\n[查看政策原文](https://zhihuman.web.app/privacy/)");
 });

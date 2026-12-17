@@ -54,12 +54,12 @@ export function fields(r, build) {
   return rows;
 }
 
-export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
+export function mountCommunity({ privacy = "" } = {}) {
   if (!endpoint) return;
   for (const a of document.querySelectorAll("a.stats-what")) a.href = privacy;
-  const share = el("share-counts"), progress = el("share-progress"), posts = el("share-posts"), note = el("posts-progress");
+  const share = el("share-counts"), progress = el("share-progress"), posts = el("share-posts");
   // Post records exist only with the cloud collector; the loopback trial sends counts.
-  if (!cloud) { el("posts-row").remove(); el("posts-ask").remove(); el("waiting").remove(); }
+  if (!cloud) { el("posts-row").remove(); el("posts-ask").remove(); }
   const ask = el("posts-ask");
   let shown = PAGE;
   // The card that says the counts are on was on screen in this panel. The question about posts is then left for
@@ -130,7 +130,7 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     return box;
   }
   const part = (focused) => (!focused ? null : focused.tagName === "SUMMARY" ? "summary" : focused.tagName === "A" ? "a" : "button");
-  const none = make("span", "暂无待发送的记录。"), more = make("button", "", "link");
+  const more = make("button", "", "link");
   more.onclick = () => {
     const from = shown;
     shown += PAGE;
@@ -162,7 +162,6 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     }
     for (const e of old) if (!next.includes(e)) e.remove();
     next.forEach((node, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] ?? null); });
-    if (items.length) none.remove(); else if (!none.isConnected) box.prepend(none);
     if (items.length > shown) {
       more.textContent = "显示更多";
       if (!more.isConnected) box.append(more);
@@ -199,8 +198,6 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     if (telling) noticed = true;
     el("stats-note").hidden = !telling && !leaving;
     share.checked = on;
-    // "Only on this device" is true of the footprint page while nothing of it is counted for sending.
-    el("foot-local").hidden = on;
     let q = null;
     try { q = JSON.parse(localStorage.getItem(QUEUE)); } catch { /* damaged queue */ }
     if (!q || typeof q !== "object") q = null;
@@ -210,25 +207,26 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     const problem = on && unreachable(q) ? "暂时连不上统计服务。" : "";
     progress.textContent = problem;
     progress.hidden = !problem;
-    el("shared-state").textContent = !on ? "没有分享统计，以上数字只在本机。" : problem ? "使用统计已开启，" + problem : "使用统计已开启，谢谢支持。";
     if (!cloud) return;
     const sharingPosts = posting(), asking = on && postsChoice() === null && !noticed;
     if (asking && ask.hidden) moved();
     ask.hidden = !asking;
     posts.disabled = !on;
     posts.checked = sharingPosts;
-    note.hidden = !sharingPosts;
-    el("waiting").hidden = !sharingPosts;
-    if (!sharingPosts) return;
-    const items = waiting(q);
-    note.textContent = "要发送的帖子信息可以在检测足迹里查看和删除。";
+    const details = el("waiting"), items = sharingPosts ? waiting(q) : [];
+    if (!items.length) {
+      if (details.contains(document.activeElement)) posts.focus();
+      details.open = false;
+    }
+    details.hidden = !items.length;
     el("waiting-clear").hidden = !items.length;
-    list(items);
+    // Leave titles and author details out of the DOM until the disclosure is opened.
+    if (details.open) list(items);
+    else el("waiting-list").replaceChildren();
   }
   // A click from the keyboard (detail 0) has no pointer that something could move under.
   el("note-ok").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); refresh(); };
   el("note-off").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); decide(false); };
-  el("shared-settings").onclick = openSettings;
   share.disabled = false;
   share.onchange = () => decide(share.checked);
   if (cloud) {
@@ -242,18 +240,18 @@ export function mountCommunity({ openSettings = () => {}, privacy = "" } = {}) {
     yes.onclick = (e) => { if (e.detail > 1 || performance.now() < steady) return; decidePosts(true); };
     el("posts-no").onclick = () => decidePosts(false);
     posts.onchange = () => decidePosts(posts.checked);
+    el("waiting").ontoggle = refresh;
     el("waiting-clear").onclick = () => {
       if (!confirm("删除本机全部待发送的帖子信息？")) return;
       discardPosts();
       refresh();
-      el("waiting-title").focus();
+      posts.focus();
     };
   }
   window.addEventListener("storage", e => {
     if (!e.key || [SHARE, POSTS, NOTICE, QUEUE].includes(e.key)) refresh();
   });
   el("community").hidden = false;
-  el("shared").hidden = false;
   PULSE_SYNC: mountSyncNow({ url: cloud, section: el("community") });
   refresh();
 }

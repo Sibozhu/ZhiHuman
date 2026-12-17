@@ -19,19 +19,34 @@ const long = (c) => Array.from({ length: 12 }, () => `${c}${sentence}`.repeat(6)
 const fp = (paragraphs) => createHash("sha256").update(paragraphs.join("").replace(/\s+/g, "")).digest("hex").slice(0, 24);
 
 function setup({ name, platform, scoreIdentity = null, remember = null, staged = true } = {}) {
-  const posted = [], records = [], acts = [], usage = []; let sharing = true;
+  const posted = [], records = [], acts = [], usage = [], signals = []; let sharing = true;
   const feed = initFeed({ name, jobPrefix: `${platform}:`, staged, restDelayMs: 0, ensureWorker: async () => {}, postToWorker: (m) => posted.push(m), bilingual: true, scoreIdentity, remember,
     chunkStats: (r) => ({ chars: r.chars, weakChars: r.weak, strongChars: 0, sents: 2, flagged: 0, strong: 0 }), thresholds: () => ({ ai: 0.5, token: 0.4, strong: 0.8 }),
-    isEnabled: () => true, onUsage: (n) => usage.push(n), platform, posts: () => sharing, onPost: (r) => records.push(r), onAct: (...a) => acts.push(a) });
+    isEnabled: () => true, onUsage: (n, pct, full) => { usage.push(n); if (full) signals.push(pct); }, platform, posts: () => sharing, onPost: (r) => records.push(r), onAct: (...a) => acts.push(a) });
   const connect = (incognito = false) => { const sent = []; let listener = null, gone = null;
     onConnect({ name, sender: { tab: { id: 1, incognito } }, postMessage: (m) => sent.push(m), onMessage: { addListener: (fn) => { listener = fn; } }, onDisconnect: { addListener: (fn) => { gone = fn; } } });
     return { sent, say: (m) => listener(m), close: () => gone(), results: () => sent.filter((m) => m.type === "result") }; };
   // The worker answers the job last posted. A fifth of every chunk is flagged, so the score is 20.
-  const work = () => { const job = posted.at(-1); job.chunks.forEach((c, i) => feed.onWorkerMessage({ type: "chunk", job: job.job, index: i, ms: 1, result: { chars: c.length, weak: c.length / 5, pAi: 0.1, bodyTokens: 500, tokens: 512, sentences: [] } })); feed.onWorkerMessage({ type: "done", job: job.job }); };
+  const work = (truncated = false) => { const job = posted.at(-1); job.chunks.forEach((c, i) => feed.onWorkerMessage({ type: "chunk", job: job.job, index: i, ms: 1, result: { truncated, chars: c.length, weak: c.length / 5, pAi: 0.1, bodyTokens: 500, tokens: 512, sentences: [] } })); feed.onWorkerMessage({ type: "done", job: job.job }); };
   const finish = async () => { await tick(); while (feed.pending) { work(); await tick(); } };
-  return { feed, posted, records, acts, usage, connect, work, finish, share: (on) => { sharing = on; feed.setEnabled(); } };
+  return { feed, posted, records, acts, usage, signals, connect, work, finish, share: (on) => { sharing = on; feed.setEnabled(); } };
 }
 const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id), title: "一个问题", author: { id: "someone", name: "某人" }, n: { like: 12000 }, approx: ["like"], scope: "full", where: "list", ...more });
+
+{
+  const h = setup({ name: "zhihu-feed", platform: "zhihu" });
+  h.share(false);
+  const reader = h.connect();
+  for (const [i, sc] of ["head", "excerpt", undefined, "full", "full"].entries()) {
+    reader.say({ type: "score", key: "k" + i, paragraphs: short("甲" + i), sc });
+    await tick();
+    h.work(i === 3);
+  }
+  assert.equal(h.usage.length, 5);
+  assert.deepEqual(h.signals, [20]);
+  assert.deepEqual(h.records, []);
+  ok("only confirmed full results without truncation contribute a local bin, even with sharing off");
+}
 
 { // The record itself.
   const fact = { s: 37, c: 500, sents: 9, fp: "ab".repeat(12) }, now = Date.UTC(2026, 11, 15, 12);

@@ -55,6 +55,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v0.24.0",
+      "zh": { "title": "检测足迹里的信号分布", "detail": "今日检测移到顶部，足迹里可分平台查看近 7 天或 28 天的全文检测分布。" },
+      "en": { "title": "Signal distribution in your activity", "detail": "Today’s checks move to the top. Compare full checks by platform over 7 or 28 days." }
+    },
+    {
+      "kind": "release",
       "ref": "v0.23.0",
       "zh": { "title": "使用统计与申诉公示", "detail": "Chrome 版默认开启使用统计，帖子信息单独征求同意；标记和侧边栏可进入申诉公示。" },
       "en": { "title": "Usage statistics and the appeals board", "detail": "Usage statistics are on by default in Chrome, post information is asked for separately, and badges and the side panel lead to the appeals board." }

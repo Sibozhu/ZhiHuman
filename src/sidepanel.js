@@ -488,7 +488,8 @@ function onJobMessage(m) {
     if (!els.stop.disabled) setStatus(`正在检测第 ${Math.min(m.index + 2, job.chunks.length)}/${job.chunks.length} 块…`);
   } else if (m.type === "done") {
     if (scoring && !els.stop.disabled && job.results.filter(Boolean).length === job.chunks.length)
-      reportUsage(sourceOf(job.source), countTextChars(job.chunks.join("\n")), job.summary?.pct, !job.auto);
+      reportUsage(sourceOf(job.source), countTextChars(job.chunks.join("\n")), job.summary?.pct, !job.auto,
+        !job.head && !job.video?.multiPart && !job.groups && !job.results.some(r => r.truncated));
     scoring = false; remember(job); renderSummary(true); finish("检测完成。");
   } else if (m.type === "cancelled") {
     scoring = false; renderSummary(true); finish("已停止,上面是已完成部分的结果。");
@@ -721,7 +722,7 @@ async function analyseVideo({ tabId, tab, key, auto }, run) {
   if (!punctuated) notes.push("字幕没有标点,结果按段给出。");
   notes.push("照 AI 稿子念的视频更可能有 AI 信号，即兴说话一般不会。");
   const title = r.title + (r.part ? ` · P${r.part.p} ${r.part.title}` : "");
-  await analyse({ paragraphs: paragraphs.map((p) => p.text), title, source: "subtitles", tabId, key, auto, url, head, locatable: true, notes, video: { paragraphs, unit: punctuated ? "句" : "段", want: { bvid: r.bvid, aid: r.aid, p: r.part?.p ?? 1 } } }, run);
+  await analyse({ paragraphs: paragraphs.map((p) => p.text), title, source: "subtitles", tabId, key, auto, url, head, locatable: true, notes, video: { paragraphs, multiPart: !!r.part, unit: punctuated ? "句" : "段", want: { bvid: r.bvid, aid: r.aid, p: r.part?.p ?? 1 } } }, run);
 }
 
 // Take the video to the start of a scored passage: a flagged sentence, or the chunk when none is given.
@@ -1006,12 +1007,12 @@ els.page.addEventListener("click", () => {
 });
 showInput();
 const normalWindow = ext.windows.getCurrent().then(w => w.incognito === false && !ext.extension?.inIncognitoContext).catch(() => false);
-function reportUsage(source, chars, pct, manual) {
-  normalWindow.then(ok => { if (ok) toEngine({ t: "activity", source, chars, pct, manual }); });
+function reportUsage(source, chars, pct, manual, full = false) {
+  normalWindow.then(ok => { if (ok) toEngine({ t: "activity", source, chars, pct, manual, full }); });
 }
 normalWindow.then(ok => { if (ok) {
   mountActivity(() => reportUsage("clear"), !!endpoint);
-  mountCommunity({ openSettings: () => { $("footprint").hidden = true; showSettings(true, "community"); }, privacy: new URL("privacy/#stats", SITE).href });
+  mountCommunity({ privacy: new URL("privacy/#stats", SITE).href });
 } });
 
 // The settings replace the main view; the switches in them keep working while hidden.
