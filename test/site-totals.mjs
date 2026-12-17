@@ -139,7 +139,8 @@ try {
   });
   await valley.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await valley.goto("http://127.0.0.1:8787/");
-  await valley.waitForSelector(".has-valley .valley-toggle", { visible: true });
+  await valley.waitForSelector(".has-valley .valley", { visible: true });
+  assert.equal(await valley.$(".valley-toggle"), null, "no floating control on the landscape");
   await valley.waitForSelector(".dateline .live");
   const clearSky = () => valley.$eval(".valley", c => {
     const sky = c.getContext("2d").getImageData(0, 0, c.width, Math.floor(c.height * .16));
@@ -149,20 +150,22 @@ try {
   const capture = () => valley.$eval(".valley", c => c.toDataURL());
   const first = await capture();
   await valley.waitForFunction(old => document.querySelector(".valley").toDataURL() !== old, {}, first);
-  await valley.click(".valley-toggle");
+  await valley.evaluate(() => window.scrollTo({ top: innerHeight * 1.5, behavior: "instant" }));
+  await valley.waitForFunction(() => document.querySelector(".valley").getBoundingClientRect().bottom < 0);
+  await valley.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const frozen = await capture();
   await valley.evaluate(() => new Promise(resolve => setTimeout(resolve, 180)));
-  assert.ok(await capture() === frozen, "the motion control freezes the current scene");
-  await valley.click(".valley-toggle");
+  assert.ok(await capture() === frozen, "offscreen mountains stop drawing");
+  await valley.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await valley.waitForFunction(old => document.querySelector(".valley").toDataURL() !== old, {}, frozen);
   await valley.setViewport({ width: 1280, height: 800 });
   await valley.waitForFunction(() => document.querySelector(".valley").width >= 1280);
   assert.ok(await clearSky(), "the empty sky survives a resize");
   await valley.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-  await valley.waitForSelector(".landscape:not(.has-valley) .valley-toggle[hidden]");
+  await valley.waitForSelector(".landscape:not(.has-valley)");
   assert.ok(await valley.$eval(".landscape", el => getComputedStyle(el, "::before").content !== "none"));
   await valley.close();
-  console.log("ok   valley animates alongside live totals, pauses, resumes and respects reduced motion");
+  console.log("ok   valley animates alongside live totals, stops offscreen, resumes and respects reduced motion");
   assert.deepEqual(errors, []);
   console.log("ok   snapshot, responsive first screen, cadence, slow request, visibility, correction, retry and guide links");
 } finally {

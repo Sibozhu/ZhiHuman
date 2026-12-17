@@ -300,12 +300,6 @@ function home() {
     </div>
     ${homeTotals()}
   </div>
-  <button type="button" class="valley-toggle" aria-label="暂停山景动画" hidden>
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <path class="pause-icon" d="M4 2h2.5v12H4zm5.5 0H12v12H9.5z"/>
-      <path class="play-icon" d="M4 2 14 8 4 14Z"/>
-    </svg>
-  </button>
 </section>
 <section class="scene" id="install">
   <div class="wrap intro">

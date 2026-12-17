@@ -13,14 +13,3 @@
   .has-valley .valley { visibility: visible; }
   .landscape.has-valley::before, .landscape.has-valley::after { content: none; }
 }
-.valley-toggle {
-  position: absolute; right: 16px; bottom: max(16px, env(safe-area-inset-bottom));
-  display: grid; place-items: center; padding: 0; width: 38px; height: 38px;
-  cursor: pointer; background: color-mix(in srgb, var(--paper) 93%, transparent);
-  border: 1px solid var(--rule); border-radius: 50%; color: var(--ink-2);
-}
-.valley-toggle::before { content: ""; position: absolute; inset: -4px; }
-.valley-toggle:hover, .valley-toggle:focus-visible { color: var(--blue); border-color: currentColor; }
-.valley-toggle[hidden], .valley-toggle:not(.paused) .play-icon, .valley-toggle.paused .pause-icon { display: none; }
-@media (prefers-reduced-motion: reduce) { .valley-toggle { display: none; } }
-@media (max-height: 510px) { .valley-toggle { right: 8px; bottom: 6px; } }

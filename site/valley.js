@@ -4,8 +4,7 @@
   "use strict";
   const hero = document.querySelector(".landscape");
   const canvas = hero?.querySelector(".valley");
-  const toggle = hero?.querySelector(".valley-toggle");
-  if (!canvas || !toggle || !window.IntersectionObserver || !window.ResizeObserver) return;
+  if (!canvas || !window.IntersectionObserver || !window.ResizeObserver) return;
   const inkURL = new URL("ink.svg", document.currentScript.src);
   if (inkURL.protocol === "file:") return;
 
@@ -145,11 +144,10 @@
     ctx.putImageData(pixels, 0, 0, 0, firstRow, width, height - firstRow);
   }
 
-  let visible = false, paused = false, loading = false, failed = false, dirty = true;
+  let visible = false, loading = false, failed = false, dirty = true;
   let frame = 0, last = null, time = 0;
   function fallback() {
     hero.classList.remove("has-valley");
-    toggle.hidden = true;
     pixels = wash = null;
     canvas.width = canvas.height = 1;
     dirty = true;
@@ -167,7 +165,7 @@
         .catch(() => { failed = true; fallback(); });
       return;
     }
-    if (dirty || !paused) frame = requestAnimationFrame(tick);
+    frame = requestAnimationFrame(tick);
   }
   function tick(now) {
     frame = 0;
@@ -180,7 +178,6 @@
         paint(time);
         if (dirty) {
           hero.classList.add("has-valley");
-          toggle.hidden = false;
           dirty = false;
         }
       } catch {
@@ -188,15 +185,9 @@
         return fallback();
       }
     }
-    if (!paused) frame = requestAnimationFrame(tick);
+    frame = requestAnimationFrame(tick);
   }
 
-  toggle.addEventListener("click", () => {
-    paused = !paused;
-    toggle.setAttribute("aria-label", paused ? "播放山景动画" : "暂停山景动画");
-    toggle.classList.toggle("paused", paused);
-    schedule();
-  });
   function resize() { dirty = true; schedule(); }
   new ResizeObserver(resize).observe(canvas);
   new IntersectionObserver(([entry]) => {
