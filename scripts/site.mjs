@@ -90,6 +90,16 @@ const SITE = new URL((process.env.SITE_URL || `https://${owner.toLowerCase()}.gi
 const CANONICAL = new URL(process.env.CANONICAL_URL || (REPO === "Sibozhu/ZhiHuman" ? "https://zhihuman.web.app/" : SITE.href));
 // A build for another address than the website's own is the old copy: its pages are redirects (see the top).
 const MIRROR = SITE.href !== CANONICAL.href;
+// Opt in only after both aggregate documents are being updated. Old deployments and local previews
+// keep their original readers, which also serve as a fallback when streams are blocked.
+const live = !MIRROR && process.env.SITE_LIVE === "1";
+const stream = live ? (await import("esbuild")).buildSync({
+  entryPoints: [join(ROOT, "site", "stream.js")], format: "esm", platform: "browser",
+  target: "es2020", minify: true, bundle: true, write: false, legalComments: "eof",
+}).outputFiles[0].contents : null;
+const streamHash = live && createHash("sha1").update(stream).digest("hex").slice(0, 8);
+const feedScript = (base = "") => live ?
+  `<script src="${base}assets/live.js?v=${stamp("live.js")}" data-stream="${BASE}assets/stream.js?v=${streamHash}" defer></script>` : "";
 const SCRIPT_FILE = "downloads/zhihuman-zhihu.user.js";
 const DSH_FILE = "downloads/zhihuman-dsh.tgz";
 const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
@@ -149,7 +159,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${new URL(path, CANONICAL).href}">
 <meta property="og:image" content="${new URL("assets/zhihu-hero.jpg", CANONICAL).href}">`}
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#ffffff">${live && (!path || path === "allowlist/") ? '\n<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>' : ""}
 <script src="${up}assets/theme.js?v=${stamp("theme.js")}"></script>
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<style>${wordmarkStyle}\n${readFileSync(join(ROOT, "site", "valley.css"), "utf8")}</style>`}
@@ -276,7 +286,7 @@ function home() {
   return page({
     path: "", title: "ZhiHuman · 检测中文里的 AI 写作痕迹",
     description: "人乎是一款在电脑上检测中文 AI 写作痕迹的工具。安装浏览器扩展，在知乎、B 站和豆瓣查看结果。",
-    scripts: progressScript() + installScript() + `<script src="assets/valley.js?v=${stamp("valley.js")}" defer></script>`,
+    scripts: feedScript() + progressScript() + installScript() + `<script src="assets/valley.js?v=${stamp("valley.js")}" defer></script>`,
     body: `
 <section class="landscape" aria-labelledby="hero-title">
   <canvas class="valley" aria-hidden="true"></canvas>
@@ -794,7 +804,7 @@ function boardPage() {
   return page({
     path: "allowlist/", title: TEXT.boardPageTitle, robots: APPEALS_INDEXABLE, csp: true,
     description: TEXT.lede,
-    scripts: appealsScript("../"),
+    scripts: feedScript("../") + appealsScript("../"),
     body: `
 <section class="wrap page-head appeals-head">
   <h1>${esc(TEXT.boardTitle)}</h1>
@@ -994,6 +1004,10 @@ export function buildSite(out) {
   for (const [, file] of wordmarkFonts) {
     const notice = file + "-OFL.txt";
     copyFileSync(join(ROOT, "site", "fonts", notice), join(out, "assets", notice));
+  }
+  if (live) {
+    copyFileSync(join(ROOT, "site", "live.js"), join(out, "assets", "live.js"));
+    writeFileSync(join(out, "assets", "stream.js"), stream);
   }
   // The static CSS mask and optional homepage motion use the same ink.svg.
   if (!MIRROR) copyFileSync(join(ROOT, "site", "valley.js"), join(out, "assets", "valley.js"));

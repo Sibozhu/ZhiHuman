@@ -287,8 +287,6 @@ function appeals() {
       }
       if (s.paused === true) paused();
     }
-    counts();
-
     function paused() {
       run++; // A list request can still be in flight when the state response arrives.
       loading = false;
@@ -376,7 +374,43 @@ function appeals() {
       location.assign(R.reviewPath(key));
     });
     input.addEventListener("input", () => say(note, ""));
-    restart();
+
+    let midnight, previous;
+    function original() {
+      clearTimeout(midnight);
+      sorts.hidden = false;
+      counts();
+      restart();
+    }
+    if (!window.followTotals) return original();
+
+    // Only a confirmed empty board can skip the list. Non-empty lists still pass through the
+    // endpoint's moderation filters. A vote updates the totals without moving rows under the pointer.
+    sorts.hidden = true;
+    progress(status, "正在读取申诉…");
+    window.followTotals("board", null, s => {
+      const day = 86400000, shift = 8 * 3600000, now = Date.now() + shift;
+      const today = Math.floor(now / day) === s.day ? s.today : 0;
+      totals.hidden = false;
+      totals.setAttribute("aria-busy", "false");
+      for (const k of keys) say($('[data-stat="' + k + '"]', totals), number(k === "today" ? today : s[k]));
+      clearTimeout(midnight);
+      if (today) midnight = setTimeout(() => say($('[data-stat="today"]', totals), "0"), day - now % day);
+      const before = previous;
+      previous = s;
+      if (s.paused) return paused();
+      if (!s.claims) {
+        run++;
+        pageNo = 0;
+        loading = false;
+        sorts.hidden = more.hidden = paging.hidden = last.hidden = true;
+        list.textContent = "";
+        say(status, "暂无申诉。");
+      } else if (!before || before.paused || before.claims !== s.claims) {
+        sorts.hidden = false;
+        restart();
+      }
+    }, original);
   }
 
   // ---------------------------------------------------------------------------------------------------------------

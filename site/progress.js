@@ -80,48 +80,58 @@ if (pulse) {
       : (when ? "上次读取 " + when + "，" : "") + "暂时连不上统计服务，稍后自动重试";
   }
 
-  const opened = Date.now();
-  let timer, busy = false, visible = !window.IntersectionObserver, failures = 0, next = 0;
-  function schedule() {
-    clearTimeout(timer);
-    if (busy || document.hidden || !visible) return;
-    const wait = next - Date.now();
-    if (wait > 0) timer = setTimeout(schedule, wait);
-    else refresh();
-  }
-  async function refresh() {
-    busy = true;
-    const start = Date.now();
-    try {
-      const response = await fetch(pulse.dataset.pulse, {
-        cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!response.ok) throw Error();
-      const totals = await response.json();
-      if (!valid(totals)) throw Error();
-      show(totals);
+  if (window.followTotals) {
+    window.followTotals("hero", pulse.querySelector("[data-count]"), values => {
+      show(values);
       lastRead = Date.now();
-      failures = 0;
       say(true);
-      const interval = start - opened < 300000 ? 800 : 2400;
-      next = Math.max(lastRead + 200, start + interval * (0.9 + Math.random() * 0.2));
-    } catch {
-      failures++;
-      say(false);
-      next = Date.now() + Math.min(60000, 5000 * 2 ** failures);
-    } finally {
-      busy = false;
-      schedule();
+    }, poll);
+  } else poll();
+
+  function poll() {
+    const opened = Date.now();
+    let timer, busy = false, visible = !window.IntersectionObserver, failures = 0, next = 0;
+    function schedule() {
+      clearTimeout(timer);
+      if (busy || document.hidden || !visible) return;
+      const wait = next - Date.now();
+      if (wait > 0) timer = setTimeout(schedule, wait);
+      else refresh();
     }
+    async function refresh() {
+      busy = true;
+      const start = Date.now();
+      try {
+        const response = await fetch(pulse.dataset.pulse, {
+          cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!response.ok) throw Error();
+        const totals = await response.json();
+        if (!valid(totals)) throw Error();
+        show(totals);
+        lastRead = Date.now();
+        failures = 0;
+        say(true);
+        const interval = start - opened < 300000 ? 800 : 2400;
+        next = Math.max(lastRead + 200, start + interval * (0.9 + Math.random() * 0.2));
+      } catch {
+        failures++;
+        say(false);
+        next = Date.now() + Math.min(60000, 5000 * 2 ** failures);
+      } finally {
+        busy = false;
+        schedule();
+      }
+    }
+    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("pageshow", schedule);
+    if (window.IntersectionObserver) {
+      new IntersectionObserver((entries) => {
+        visible = entries.at(-1).isIntersecting;
+        schedule();
+      }).observe(pulse.querySelector("[data-count]"));
+    }
+    schedule();
   }
-  document.addEventListener("visibilitychange", schedule);
-  window.addEventListener("pageshow", schedule);
-  if (window.IntersectionObserver) {
-    new IntersectionObserver((entries) => {
-      visible = entries.at(-1).isIntersecting;
-      schedule();
-    }).observe(pulse.querySelector("[data-count]"));
-  }
-  schedule();
 }
