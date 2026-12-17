@@ -32,7 +32,7 @@ try {
     const base = "http://" + host;
     const url = base + "/v1/" + target;
     const values = n => board ? {claims: n, votes: 0, today: n, day: Math.floor((Date.now()+28800000)/86400000)}
-      : {detections: n, chars: n*42, activeDays: 2};
+      : {detections: n, chars: n*42, activeDays: 2, signalSum: 1250, signal80: 10};
     const write = async n => {
       const fields = Object.fromEntries(Object.entries(values(n)).map(([k,v])=>[k,{integerValue:String(v)}]));
       const reply = await fetch(url, {method: "PATCH", headers: {Authorization:"Bearer owner","Content-Type":"application/json"}, body:JSON.stringify({fields})});
@@ -95,8 +95,12 @@ try {
     } else {
       await write(234);
       await until(234);
+      assert.equal(await page.$eval("[data-mean]", e => e.textContent),"5.3");
+      assert.equal(await page.$eval("[data-high]", e => e.textContent),"4.3");
       await write(120);
       await until(120);
+      assert.equal(await page.$eval("[data-mean]", e => e.textContent),"10.4");
+      assert.equal(await page.$eval("[data-high]", e => e.textContent),"8.3");
     }
     assert.deepEqual([reads,fallback,errors],[1,0,[]]);
     broken=true;
