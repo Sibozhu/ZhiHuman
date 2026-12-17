@@ -281,20 +281,22 @@ assert.equal(R.checkExcerpt("…他一直在说 wwwwww. 笑死我了，这个视
 for (const s of ["看www.example.com", " www.x.cn", "（www.x.cn）", "：www.x.cn", "Awww. 和 www.x.cn"]) assert.equal(R.checkExcerpt(around(s)).code, "link", s);
 assert.equal(R.checkExcerpt("www.example.com 这个网站上面有很多内容，值得去看一看的。").code, "link");
 
-// 8. The builds a one-click appeal may name: released pairs only, from 0.23.0 on, and the extension's own.
+// 8. Known models accept their first supported extension version and later versions.
 {
   const model = JSON.parse(readFileSync(new URL("../models_ms/inference_config.json", import.meta.url), "utf8")).name;
   const version = JSON.parse(readFileSync(new URL("../static/manifest.json", import.meta.url), "utf8")).version;
-  assert.ok(R.BUILDS.some((b) => b.m === model && b.x === version), "BUILDS has this build of the extension (" + model + ", " + version + "): add it before release");
-  assert.ok(R.knownBuild(model, version));
-  for (const b of R.BUILDS) {
-    assert.deepEqual(Object.keys(b).sort(), ["m", "x"]);
-    assert.match(b.m, R.MODEL_RE); assert.match(b.x, R.VERSION_RE);
+  assert.ok(R.knownBuild(model, version), "the current extension can appeal with this model");
+  assert.equal(new Set(R.MIN_BUILDS.map((b) => b.m)).size, R.MIN_BUILDS.length, "one minimum per model");
+  for (const b of R.MIN_BUILDS) {
     assert.ok(R.versionAtLeast(b.x, "0.23.0"), b.x);
+    assert.ok(R.knownBuild(b.m, b.x), "the first compatible version is included");
   }
+  for (const v of ["0.23.0", "0.23.1", "0.24.2", "0.100.0", "1.0", "1.0.0.65535"])
+    assert.equal(R.knownBuild("laya-multilingual-zh-ai-detector-023", v), true, v);
+  for (const v of ["0.9.100", "0.22.65535", "0.023.1", "0.24.65536", "0.24.2-beta", "1.0.0.0.0", "", null, 23])
+    assert.equal(R.knownBuild(model, v), false, String(v));
   assert.equal(R.knownBuild("verified-human", version), false);
   assert.equal(R.knownBuild(model, "0.22.9"), false);
-  assert.equal(R.knownBuild(model, "0.23.1"), false, "not yet released");
   assert.equal(R.knownBuild(model + "x", version), false);
   assert.equal(R.knownBuild(null, version), false);
   assert.ok(R.versionAtLeast("0.23.0", "0.23.0") && R.versionAtLeast("0.23.0.1", "0.23") && R.versionAtLeast("1.0", "0.23.0"));
@@ -312,7 +314,7 @@ assert.equal(R.checkExcerpt("www.example.com 这个网站上面有很多内容�
   assert.ok(R.excerptLength(ex) <= 300 && R.excerptLength(ex + sentence(99)) > 300, "as far as 300 characters allow");
   assert.ok(ex.endsWith("。"), "cut at a sentence end");
   // The same text gives the same excerpt whatever the score and the model.
-  const h = { url: "https://www.zhihu.com/answer/456", text: ex, s: 82, sc: "full", m: R.BUILDS[0].m, x: R.BUILDS[0].x };
+  const h = { url: "https://www.zhihu.com/answer/456", text: ex, s: 82, sc: "full", m: R.MIN_BUILDS[0].m, x: R.MIN_BUILDS[0].x };
   assert.equal(R.checkHandoff({ ...h, v: 1, s: 3 }).text, R.checkHandoff({ ...h, v: 1, s: 97, sc: "head" }).text);
   assert.equal(R.excerptFromStart(long), ex);
   // A first sentence with a telephone number or a link: from the next sentence on.
@@ -379,7 +381,7 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
 // 11. The one-click hand-off.
 {
   const text = "这是扩展从正文开头取出的摘录，长度够了，也没有特殊字符。";
-  const h = { url: "https://www.zhihu.com/question/1/answer/456", text, s: 82, sc: "head", m: R.BUILDS[0].m, x: R.BUILDS[0].x };
+  const h = { url: "https://www.zhihu.com/question/1/answer/456", text, s: 82, sc: "head", m: R.MIN_BUILDS[0].m, x: R.MIN_BUILDS[0].x };
   const url = R.handoffUrl(h);
   assert.ok(url.startsWith("https://zhihuman.web.app/review/new/#d="));
   const back = R.decodeHandoff(url.slice(url.indexOf("#")));
@@ -390,6 +392,7 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   assert.equal(ok.ok, true); assert.equal(ok.key, "zhihu:answer:456"); assert.equal(ok.text, text);
   assert.equal(R.checkHandoff({ ...back, m: "verified-human" }).code, "build");
   assert.equal(R.checkHandoff({ ...back, x: "0.22.0" }).code, "build");
+  assert.ok(R.checkHandoff({ ...back, x: "0.100.1" }).ok);
   for (const bad of [{ ...back, v: 2 }, { ...back, extra: 1 }, { ...back, s: 101 }, { ...back, s: 8.5 }, { ...back, sc: "all" }, { ...back, url: "https://b23.tv/x" },
     { ...back, text: "短" }, { ...back, text: text + U(0x200b) }, { ...back, m: "bad model name" }, (({ s, ...rest }) => rest)(back), null, []])
     assert.equal(R.checkHandoff(bad).code, "invalid", JSON.stringify(bad));
@@ -403,15 +406,16 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   const vid = "AAAAAAAAAAAAAAAAAAAAAA", token = "XXXX.DUMMY.TOKEN.XXXX", pass = "1765800000." + "n".repeat(22) + "." + "s".repeat(43);
   const text = "从原文里复制的一段文字，长度够二十个字了吧，应该够了。";
   const web = { op: "submit", src: "web", url: "https://zhuanlan.zhihu.com/p/789?utm=1", text, vid, token, xb: "v1" };
-  const ext = { ...web, src: "ext", url: "https://movie.douban.com/review/17948149/", s: 82, sc: "full", m: R.BUILDS[0].m, x: R.BUILDS[0].x };
+  const ext = { ...web, src: "ext", url: "https://movie.douban.com/review/17948149/", s: 82, sc: "full", m: R.MIN_BUILDS[0].m, x: R.MIN_BUILDS[0].x };
   const req = (o) => R.checkRequest(JSON.stringify(o));
   assert.deepEqual(req(web), { ok: true, op: "submit", src: "web", key: "zhihu:article:789", appeal: { key: "zhihu:article:789", p: "zhihu", t: "article", id: "789" }, text, vid, token });
   const e = req(ext);
   assert.equal(e.key, "douban:www:17948149"); assert.equal(e.appeal.t0, "movie");
-  assert.deepEqual(e.score, { s: 82, sc: "full", m: R.BUILDS[0].m, v: R.BUILDS[0].x });
+  assert.deepEqual(e.score, { s: 82, sc: "full", m: R.MIN_BUILDS[0].m, v: R.MIN_BUILDS[0].x });
   fails(req({ ...web, s: 82 }), "invalid", "a score from the form");
   fails(req({ ...ext, m: "verified-human" }), "build");
   fails(req({ ...ext, x: "0.22.0" }), "build");
+  assert.deepEqual(req({ ...ext, x: "0.100.1" }).score, { ...e.score, v: "0.100.1" });
   fails(req({ ...ext, s: 100.5 }), "invalid");
   fails(req({ ...web, url: "https://b23.tv/abc" }), "url");
   fails(req({ ...web, text: "短" }), "length");
@@ -505,7 +509,7 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
       p: { stringValue: "douban" }, t: { stringValue: "www" }, id: { stringValue: "17948149" }, t0: { stringValue: "movie" },
       status: { stringValue: "open" }, vis: { booleanValue: true }, at: { integerValue: "1797696000000" }, nsub: { integerValue: "3" },
       h: { integerValue: "12" }, a: { integerValue: "7" }, n: { integerValue: "19" },
-      xe: { mapValue: { fields: { text: { stringValue: "扩展取出的摘录" }, s: { integerValue: "82" }, sc: { stringValue: "head" }, m: { stringValue: R.BUILDS[0].m }, v: { stringValue: "0.23.0" }, at: { integerValue: "1797696000000" } } } },
+      xe: { mapValue: { fields: { text: { stringValue: "扩展取出的摘录" }, s: { integerValue: "82" }, sc: { stringValue: "head" }, m: { stringValue: R.MIN_BUILDS[0].m }, v: { stringValue: "0.23.0" }, at: { integerValue: "1797696000000" } } } },
       xh: { arrayValue: { values: [{ stringValue: "web" }] } },
       rep: { integerValue: "2" }, kept: { booleanValue: true },
     },
@@ -513,7 +517,7 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   };
   const claim = R.claimFromDoc(doc);
   assert.deepEqual(claim, { key: "douban:www:17948149", p: "douban", t: "www", id: "17948149", t0: "movie", at: 1797696000000, nsub: 3, h: 12, a: 7, n: 19,
-    xe: { text: "扩展取出的摘录", s: 82, sc: "head", m: R.BUILDS[0].m, v: "0.23.0", at: 1797696000000 }, xh: ["web"] });
+    xe: { text: "扩展取出的摘录", s: 82, sc: "head", m: R.MIN_BUILDS[0].m, v: "0.23.0", at: 1797696000000 }, xh: ["web"] });
   assert.deepEqual(R.publicClaim(claim), claim, "the endpoint's claim passes as it is");
   assert.equal(R.claimFromDoc({ ...doc, fields: { ...doc.fields, vis: { booleanValue: false } } }), null);
   assert.equal(R.claimFromDoc({ ...doc, fields: { ...doc.fields, status: { stringValue: "hidden" } } }), null);
@@ -531,7 +535,7 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   assert.deepEqual(R.boardFromDoc({ name: "x", fields: { paused: { booleanValue: true } } }), { paused: true });
   assert.deepEqual(R.boardFromDoc({ name: "x", fields: { paused: { stringValue: "true" } } }), { paused: false });
   assert.deepEqual(R.boardFromDoc(null), { paused: false });
-  assert.equal(R.scoreLine(claim.xe), "提交人的人乎扩展测得：82% AI（模型 " + R.BUILDS[0].m + "，扩展 0.23.0；只测了开头）");
+  assert.equal(R.scoreLine(claim.xe), "提交人的人乎扩展测得：82% AI（模型 " + R.MIN_BUILDS[0].m + "，扩展 0.23.0；只测了开头）");
   assert.equal(R.scoreLine({ s: 5, sc: "full", m: "m", v: "0.23.0" }), "提交人的人乎扩展测得：5% AI（模型 m，扩展 0.23.0）");
   assert.equal(R.scoreLine({ s: 60, sc: "excerpt", m: "m", v: "0.23.0" }), "提交人的人乎扩展测得：60% AI（模型 m，扩展 0.23.0；只测了折叠摘要）");
   assert.equal(R.dayOf(1797696000000), "2026-12-20");
@@ -597,7 +601,7 @@ assert.deepEqual(R.ERRORS, {
   url: "只收知乎回答或专栏、B 站视频、豆瓣评论的帖子地址；短链请先在浏览器里打开，再复制地址栏里的地址。",
   link: "摘录里不能有网址。",
   personal: "摘录里不能有手机号、身份证号或邮箱。",
-  build: "这个扩展版本还没有登记，可以改用网站表单提交。",
+  build: "当前模型或扩展版本不支持一键申诉，可以改用网站表单提交。",
   notAccepted: "这篇帖子不再接受申诉。",
   already: "你已经申诉过这篇",
   verify: "人机验证没有通过，请再试一次。",

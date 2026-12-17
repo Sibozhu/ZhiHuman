@@ -151,7 +151,7 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   // whole result, only while the list's switch is on and the build is one the board takes. Nothing is fetched.
   const realFetch = globalThis.fetch; let fetches = 0;
   globalThis.fetch = async () => { fetches++; throw new Error("no requests"); };
-  const BUILD = R.BUILDS[0];
+  const BUILD = R.MIN_BUILDS[0];
   let on = true, build = BUILD;
   const offer = { excerpt: R.excerptFromStart, url: (o) => cardOffer({ ...o, m: build.m, x: build.x }), on: () => on };
   const body = (c) => [`${c}第一句是开头，讲的是图书馆的事情。`, "第二句接着讲，书架之间的距离太窄了，推车过不去。", "后面还有很多很多的内容，一直写下去。".repeat(30)];

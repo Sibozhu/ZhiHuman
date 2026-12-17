@@ -100,6 +100,7 @@ export function forgetOld() {
   } catch { try { localStorage.removeItem(QUEUE); } catch { /* storage unavailable */ } }
 }
 const empty = () => ({ detections: 0, manual: 0, chars: 0, activeDays: 0, scores: Array(101).fill(0) });
+const validDay = n => Number.isSafeInteger(n) && n >= 0 && n <= 1000000;
 const sameBuild = (a, b) => a.v === b.v && a.model === b.model && a.th.length === b.th.length && a.th.every((x, i) => x === b.th[i]);
 // The builds that `posts` point at, in their order, and the records pointing at them anew.
 function compact(builds, posts) {
@@ -154,6 +155,9 @@ export function outbox(url, send = fetch, now = Date.now) {
         (fresh && a.activeDays >= LIMITS.activeDays)) return;
     if (manual) a.manual++;
     if (fresh) { q.last = today; a.activeDays++; }
+    // Only a counted detection can date this batch. Do not infer a date for old queues
+    // from the upload time (a retry can reach the server on another day).
+    if (google) a.lastDay = Math.floor((time + 8 * 3600000) / DAY);
     a.detections++; a.chars += chars; a.scores[score]++;
     save(q);
   }
@@ -192,7 +196,8 @@ export function outbox(url, send = fetch, now = Date.now) {
   }
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
-    const keys = Object.keys(batch).sort().join();
+    if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
+    const keys = Object.keys(batch).filter(k => k !== "lastDay").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -241,6 +246,7 @@ export function outbox(url, send = fetch, now = Date.now) {
         q.install ??= crypto.randomUUID();
         const {detections,manual,activeDays,chars,scores}=q.pending;
         q.batch={schema:4,id:crypto.randomUUID(),install:q.install,detections,manual,activeDays,chars,scores};
+        if (validDay(q.pending.lastDay)) q.batch.lastDay = q.pending.lastDay;
         const posts = posting() ? carried(q.pending, time) : null;
         if (posts) Object.assign(q.batch, { schema: 6 }, posts);
       } else q.batch = { schema: 3, id: crypto.randomUUID(), ...q.pending };

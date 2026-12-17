@@ -55,6 +55,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v0.24.2",
+      "zh": { "title": "使用统计区分当天检测和补报", "detail": "每批汇总附上最近一次检测的北京日期，不含具体时刻，发送频率不变。" },
+      "en": { "title": "Distinguish same-day checks from delayed reports", "detail": "Usage statistics include the Beijing date of the last check in each batch. No time of day or additional requests." }
+    },
+    {
+      "kind": "release",
       "ref": "v0.24.1",
       "zh": { "title": "检测足迹同时展示三档结果", "detail": "单次信号占比和检测次数分列显示，按平台标出最常见的结果。" },
       "en": { "title": "All three signal ranges at a glance", "detail": "See the count and share of checks in each range and the most frequent results on each platform." }

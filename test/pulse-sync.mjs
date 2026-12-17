@@ -42,7 +42,8 @@ function collector(forced = []) {
     const f = forced.shift();
     if (f === "lost") throw Error("reply lost");
     if (f) return Response.json(f);
-    const keys = Object.keys(b).sort().join();
+    if ("lastDay" in b) assert.ok(Number.isSafeInteger(b.lastDay) && b.lastDay >= 0 && b.lastDay <= 1000000);
+    const keys = Object.keys(b).filter(k => k !== "lastDay").sort().join();
     const ok = b.schema === 4 ? keys === "activeDays,chars,detections,id,install,manual,schema,scores" :
       b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections, time);
     if (!ok || b.detections < 1 || b.id === b.install) return Response.json({ error: "invalid" });
