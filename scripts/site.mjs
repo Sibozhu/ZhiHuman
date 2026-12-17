@@ -43,9 +43,6 @@ const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
 // of it between releases, and a link to a tag that does not exist yet is a 404.
 const RELEASED = roadmap.updates.find((u) => u.kind === "release")?.ref;
 if (!/^v\d+\.\d+\.\d+$/.test(RELEASED ?? "")) throw Error("site/roadmap.json: the first release in updates needs a ref like v0.21.0");
-// The line drawing behind the first screen, inline as in the design so that its two halves take their own colours.
-const INK = readFileSync(join(ROOT, "site/ink.svg"), "utf8").trim().replace(/^<svg[^>]*>/, '<svg class="art" viewBox="0 0 1440 760" preserveAspectRatio="none" fill="none" aria-hidden="true">');
-if (!INK.startsWith('<svg class="art"')) throw Error("site/ink.svg must start with its <svg> tag");
 // A page and its stylesheet or script are cached for an hour each. The address carries the file's hash, so a page
 // never meets the other release's file.
 const stamp = (file) => createHash("sha1").update(readFileSync(join(ROOT, "site", file))).digest("hex").slice(0, 8);
@@ -93,6 +90,16 @@ const SITE = new URL((process.env.SITE_URL || `https://${owner.toLowerCase()}.gi
 const CANONICAL = new URL(process.env.CANONICAL_URL || (REPO === "Sibozhu/ZhiHuman" ? "https://zhihuman.web.app/" : SITE.href));
 // A build for another address than the website's own is the old copy: its pages are redirects (see the top).
 const MIRROR = SITE.href !== CANONICAL.href;
+// Opt in only after both aggregate documents are being updated. Old deployments and local previews
+// keep their original readers, which also serve as a fallback when streams are blocked.
+const live = !MIRROR && process.env.SITE_LIVE === "1";
+const stream = live ? (await import("esbuild")).buildSync({
+  entryPoints: [join(ROOT, "site", "stream.js")], format: "esm", platform: "browser",
+  target: "es2020", minify: true, bundle: true, write: false, legalComments: "eof",
+}).outputFiles[0].contents : null;
+const streamHash = live && createHash("sha1").update(stream).digest("hex").slice(0, 8);
+const feedScript = (base = "") => live ?
+  `<script src="${base}assets/live.js?v=${stamp("live.js")}" data-stream="${BASE}assets/stream.js?v=${streamHash}" defer></script>` : "";
 const SCRIPT_FILE = "downloads/zhihuman-zhihu.user.js";
 const DSH_FILE = "downloads/zhihuman-dsh.tgz";
 const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
@@ -114,11 +121,24 @@ export const ACADEMIC = {
   guide: "<strong>人乎不支持用于学术审查。</strong>论文照样能检测，但人乎是读帖子时的参考，不为审查学术论文、学位论文和作业而做；请不要用结果判断一篇论文或一份作业是不是 AI 写的，也不要据此举报或处分任何人。",
 };
 
+// These two Google Fonts text subsets only cover the home page title and tagline.
+// Rebuild the relevant subset with text= when the copy changes. Inline them on the
+// home page only. The other pages deliberately allow no fonts in their CSP.
+const wordmarkFonts = [
+  ["Noto Serif SC Wordmark", "notoserifsc", 700],
+  ["Caveat", "caveat", 400],
+];
+const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
+  const data = readFileSync(join(ROOT, "site", "fonts", file + ".woff2")).toString("base64");
+  return `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("data:font/woff2;base64,${data}") format("woff2"); }`;
+}).join("\n");
+
 // One navigation for every page, the home page's. The brand links home; appealing starts on the board. 安装 leads to
 // the overview of the ways to install, except on the home page, where those ways are further down the same page. An
 // item is marked on its own page ("page") and on the pages that belong to it ("true"): the install guides under 安装,
 // the appeal pages and the form under 申诉公示.
-const NAV = [["install/", "安装", /^install\/./, "#other-installs"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", TEXT.boardTitle, /^(review|submit)\//]];
+const appearance = readFileSync(join(ROOT, "site", "appearance.html"), "utf8").trim();
+const NAV = [["install/", "安装", /^install\/./, "#install"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", TEXT.boardTitle, /^(review|submit)\//]];
 const current = (p, path, within) => (p === path ? ' aria-current="page"' : within?.test(path) ? ' aria-current="true"' : "");
 // `robots: false` asks search engines not to index the page; `canonical: false` leaves out the canonical address
 // and the sharing tags (the appeal page answers for every appeal's address). `csp: true` is for the pages served
@@ -139,17 +159,18 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${new URL(path, CANONICAL).href}">
 <meta property="og:image" content="${new URL("assets/zhihu-hero.jpg", CANONICAL).href}">`}
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff">${live && (!path || path === "allowlist/") ? '\n<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>' : ""}
+<script src="${up}assets/theme.js?v=${stamp("theme.js")}"></script>
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">
+<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<style>${wordmarkStyle}\n${readFileSync(join(ROOT, "site", "valley.css"), "utf8")}</style>`}
 </head>
-<body${path === "" ? ' class="v2"' : ""}>
+<body>
 <a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
-    <nav aria-label="网站导航">${nav}${ext(GH, "GitHub", "gh")}</nav>
+    <a class="brand${path ? "" : " home-brand"}" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎${path ? '<span class="english">（ZhiHuman）</span>' : ""}</span></a>
+    <nav aria-label="网站导航"><div class="section-links">${nav}</div>${ext(GH, "GitHub", "gh")}</nav>
+    ${appearance}
   </div>
 </header>
 ${csp ? `<script src="${up}assets/header.js?v=${HEADER_V}"></script>` : HEADER_SCRIPT}
@@ -192,7 +213,7 @@ function platformGallery() {
       <a class="platform-shot" href="assets/${esc(image)}" aria-label="放大${esc(zh.name)}示例图" data-shot>
         <img src="assets/${esc(image)}" width="${width}" height="${height}" alt="${esc(zh.alt)}" loading="lazy" decoding="async">
       </a>
-      <p>${esc(zh.alt)}。</p>
+      <p>${esc(zh.scope)} <a href="install/chrome/#${platformSection(zh.name)}">${esc(zh.name)}指南 →</a></p>
     </div>`);
   return `<div class="gallery" id="platforms">
     <div class="example-tabs" hidden>${tabs.join("")}</div>
@@ -245,24 +266,83 @@ function progressBoard(full = false) {
   </div>`;
 }
 
+// All three values are from one snapshot. Keep the reading order even without CSS or JS.
+function homeTotals() {
+  if (!pulseUrl) return "";
+  const active = snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—";
+  const letters = snapshot ? chars(snapshot.chars) : "—";
+  const count = snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—";
+  return `<div class="usage" role="group" aria-label="累计使用数据" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}>
+      <div class="dateline"><span data-status>${snapshot ? "更新中" : "读取中"}</span></div>
+      <div class="figures">
+        <div class="tally-item volume"><b data-count style="--digits:${count.length}">${count}</b><span>累计检测次数</span></div>
+        <div class="tally-item letters"><b data-chars style="--digits:${letters.length}">${letters}</b><span>累计检测字数</span></div>
+        <div class="tally-item devices"><b data-active style="--digits:${active.length}">${active}</b><span>累计活跃设备日</span></div>
+      </div>
+    </div>`;
+}
+
 function home() {
   return page({
-    path: "", title: "人乎（ZhiHuman） · 在本机查看 AI 写作信号",
-    description: "人乎在本机查看 AI 写作信号，已适配知乎、B 站和豆瓣作品与社区。",
-    scripts: progressScript() + installScript(),
+    path: "", title: "ZhiHuman · 检测中文里的 AI 写作痕迹",
+    description: "人乎是一款在电脑上检测中文 AI 写作痕迹的工具。安装浏览器扩展，在知乎、B 站和豆瓣查看结果。",
+    scripts: feedScript() + progressScript() + installScript() + `<script src="assets/valley.js?v=${stamp("valley.js")}" defer></script>`,
     body: `
-<section class="scene">${INK}<div class="wrap"><span class="eyebrow"><span aria-hidden="true">人 乎　 /　 开 源 文 本 检 测</span><span class="sr">人乎 / 开源文本检测</span></span><h1>字里行间，<wbr><span style="white-space:nowrap">读出 AI 的痕迹。</span></h1><div class="desc">在知乎、B 站和豆瓣，边读边看 AI 写作信号。<br>本机推理，正文留在浏览器里。</div>${phoneHint()}<div class="home-actions">${chromeStoreButton()}<a href="#start" class="btn">开始使用 ↘</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p><p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>${pulseUrl ? `<div class="metric" role="group" aria-label="检测统计" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}><div>全网已经完成的检测次数 <span class="demo-tag" data-status>${snapshot ? "正在更新" : "正在读取"}</span></div><span class="number" data-count>${snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—"}</span><div class="aux"><span><b data-chars>${snapshot ? chars(snapshot.chars) : "—"}</b>累计检测字数</span><span><b data-active>${snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—"}</b>累计活跃设备日</span></div><a href="#method" class="caption">匿名计数 · 每日汇总 · 查看口径 ↘</a></div>` : ""}</div></section><section class="wrap home-hero" id="other-installs" aria-label="平台示例和其他安装方式">
+<section class="landscape" aria-labelledby="hero-title">
+  <canvas class="valley" aria-hidden="true"></canvas>
+  <div class="summit">
+    <div class="identity">
+      <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
+      <p class="purpose" lang="en"><span class="pen"><span class="accent">No Time<svg viewBox="0 0 166 16" preserveAspectRatio="none" aria-hidden="true"><path d="M2 11.4C31.8 3.9 115.4 -2.4 160 3.6C163.9 4 165 5.2 162.7 5.7C110.8 2.2 45 8.7 6.8 14.7C3.9 15.4 -1.7 12.8 2 11.4Z"/><path d="M33 14.8Q76 5 137.5 7Q78 8.2 36.6 16Z" opacity=".8"/></svg></span> for AI Slop<span class="ellipsis"> ...</span></span></p>
+      <div class="go">
+        <a class="btn primary get-extension" href="${CHROME_STORE}" target="_blank" rel="noopener">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="12" r="4.4"/><path d="M12 7.6h9.5M15.8 14.2 11 22.4M8.2 14.2 3.4 6"/></svg>
+          安装 Chrome 扩展
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>
+        </a>
+        <div class="take">
+          <button type="button" class="btn primary" data-copy-link hidden>
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg>
+            复制扩展链接，到电脑安装
+          </button>
+          <input class="copy-link" readonly aria-label="Chrome 扩展安装链接" hidden>
+          <span class="copy-status" role="status"></span>
+        </div>
+      </div>
+    </div>
+    ${homeTotals()}
+  </div>
+</section>
+<section class="scene" id="install">
+  <div class="wrap intro">
+    <div>
+      <h2>字里行间，读出 AI 的痕迹。</h2>
+      <p class="desc"><span>在知乎、B 站和豆瓣查看 AI 写作信号。</span>本机检测，正文留在浏览器里。</p>
+      ${phoneHint()}
+      <div class="home-actions"><a class="btn primary" href="install/chrome/">Chrome 安装指南 ${arrow}</a><a href="#other-installs" class="btn">其他版本 ↓</a></div>
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p><p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>
+    </div>
+    <figure class="excerpt-demo" aria-label="知乎回答效果示意。文字与分数均为示例。">
+      <div class="sample-top">
+        <span>知乎回答 · 示例节选</span>
+        <button class="sample-badge" aria-pressed="true" aria-label="切换示例句子高亮，示例分数 38% AI"><span aria-hidden="true"><i></i></span>38% AI</button>
+      </div>
+      <blockquote>我最喜欢雨后的山。<mark>远处的山峦若隐若现，宛如一幅徐徐展开的水墨画。</mark>我爸却指着山脚说：“车来了。”</blockquote>
+      <figcaption>分数为示例，点按可切换高亮</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="wrap home-hero" id="start" aria-label="使用示例和其他安装方式">
   <div class="product">
     <div>
-      <strong>知乎　/　B 站　/　豆瓣</strong>
       <h2>分数就在内容旁边。</h2>
-      <p>从一条回答、一段字幕，到一篇长评。每条内容单独检测，点击示例切换平台。</p>
-      <p class="home-note">首次下载约 653 MB 模型 · 200 字起 · 本机推理</p>
+      <p>打开扩展侧边栏，下载约 653 MB 的模型。<br>在「自动标记」里选择平台并授权。</p>
+      <p>满 200 字开始检测。把鼠标移到三个圆点上，就能看到检测进度。</p>
+      <a href="install/chrome/#auto-mark">设置自动标记 →</a>
     </div>
     ${platformGallery()}
   </div>
-  <nav class="channel-strip" aria-label="其他安装方式">
+  <nav id="other-installs" class="channel-strip" aria-label="其他安装方式">
     <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
     <a href="install/tampermonkey/"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
     <a href="install/dsh/"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
@@ -270,18 +350,11 @@ function home() {
   </nav>
 </section>
 
-<section class="wrap progress-section" id="start">
-  <div class="progress-heading"><h2>开始使用</h2><a href="install/chrome/">Chrome 安装指南 →</a></div>
-  <p>安装后打开侧边栏，下载模型。在「自动标记」管理平台并按需授权。将鼠标移到三个圆点上可查看处理阶段。</p>
-  <div class="platform-grid">${roadmap.platforms.map(({ zh }) =>
-    `<article class="platform-card platform-copy"><h3>${esc(zh.name)}</h3><p>${esc(zh.scope)}</p>
-    <a href="install/chrome/#${platformSection(zh.name)}">详细指南 →</a></article>`).join("")}</div>
-</section>
-
 <section class="wrap progress-section split" id="read">
   <div>
     <h2>怎么读检测结果</h2>
-    <p>卡片上的百分比表示有 AI 写作信号的句子占已检测文字的比例。「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。检测可能误报或漏报，结果仅供阅读参考。</p>
+    <p>「67% AI」表示已检测的文字中，约 67% 来自带有 AI 写作信号的句子。它不代表作者有 67% 的概率使用了 AI。</p>
+    <p>带「…」的是初步结果。「仅开头」表示后续检测中断。</p>
   </div>
   <div>
     <h2>内容被误报了？</h2>
@@ -292,18 +365,17 @@ function home() {
 
 <section class="wrap progress-section" id="progress">
   <div class="progress-heading">
-    <h2>下一站，你来接手？</h2>
+    <h2>参与开发</h2>
     <a href="roadmap/">完整路线图 →</a>
   </div>
-  <p>在 Issue 留言认领，或提供能公开复测的样本。英文检测因误报偏高暂时关闭。</p>
-  <div class="tickets">${[...roadmap.tasks, { name: "英文评测", issue: roadmap.englishIssue, scope: "提供有公开出处的英文原文，帮助排查误报。" }].map(({name, issue, scope}) =>
-    `<a href="${GH}/issues/${issue}"><small>Issue #${issue} ↗</small><h3>${esc(name)}</h3>${esc(scope)}</a>`).join("")}</div>
+  <p>选一个平台，在 GitHub 留言认领。英文检测因误报偏高暂时关闭，欢迎提供公开样本。</p>
+  <div class="tickets">${[...roadmap.tasks, { name: "英文评测", issue: roadmap.englishIssue }].map(({name, issue}) =>
+    `<a href="${GH}/issues/${issue}">${esc(name)} <small>#${issue} ↗</small></a>`).join("")}</div>
 </section>
 <dialog class="shot-dialog" aria-label="扩展演示截图">
   <form method="dialog"><button>关闭</button></form>
   <img alt="">
-</dialog>${pulseUrl ? `
-<details id="method" class="wrap insights"><summary>社区数字怎样计算？</summary><p>计入的是没有关闭使用统计的 Chrome 版安装里的有效检测，实际完成的检测比这里多（Firefox、油猴等版本不上报，关闭统计的也不计）。长文预览与最终结果合计一次，缓存复用不计。活跃设备日按浏览器配置统计，同一配置一天有检测计一日，不能用来推算人数。统计按收件日汇总，可能包含离线补发。数字入库后，本页十几秒内跟上。<a href="privacy/#stats">隐私说明</a></p></details>` : ""}`,
+</dialog>`,
   });
 }
 
@@ -404,7 +476,7 @@ function installIndex() {
   });
 }
 
-function installGuide({ channel, title, intro, actions = "", body, copy = false, hint = false }) {
+function installGuide({ channel, title, intro, actions = "", body, copy = false, hint = false, shortcuts = [] }) {
   return page({
     path: `install/${channel}/`, title: `${title} · 人乎（ZhiHuman）`,
     description: intro,
@@ -415,6 +487,8 @@ function installGuide({ channel, title, intro, actions = "", body, copy = false,
   <p class="lead">${intro}</p>
   ${hint ? phoneHint() : ""}
   ${actions ? `<div class="install-actions">${actions}</div>` : ""}
+  ${shortcuts.length ? `<nav class="guide-shortcuts" aria-label="本页导航">${shortcuts.map(([id, label]) =>
+    `<a href="#${esc(id)}">${esc(label)}</a>`).join("")}</nav>` : ""}
 </section>
 <section class="wrap prose guide-body">
 ${body}
@@ -434,6 +508,7 @@ ${body}
 function chromeGuide() {
   return installGuide({
     channel: "chrome", title: "安装 Chrome 扩展",
+    shortcuts: [["first-use", "首次使用"], ["auto-mark", "自动标记"], ["zhihu", "知乎"], ["bilibili", "B 站"], ["douban", "豆瓣"], ["pdf", "PDF"], ["update", "更新"]],
     intro: "需要 Chrome 121 或更新版本。",
     hint: true,
     actions: `${chromeStoreButton()}<a href="#manual-install">手动安装 ZIP</a>`,
@@ -573,6 +648,7 @@ function macosGuide() {
   const keyD = kbd("⌃⌥⌘D"), keyS = kbd("⌃⌥⌘S");
   return installGuide({
     channel: "macos", title: "安装 macOS 桌面版",
+    shortcuts: [["first-open", "首次打开"], ["damaged", "提示已损坏"], ["first-run", "设置模型和权限"], ["use", "日常使用"], ["update", "更新"], ["uninstall", "卸载"]],
     intro: "菜单栏里的小组件，在任何应用里检测文字。Apple 芯片和 Intel 的 Mac 都可以用。安装后要在系统设置里放行一次，再按需要打开两项权限，下面一步一步说明。",
     actions: `<a class="btn primary" href="${esc(desktopDmg("arm64"))}">下载 Apple 芯片版 v${esc(desktopVersion)} ${arrow}</a><a class="btn" href="${esc(desktopDmg("x64"))}">下载 Intel 版 ${arrow}</a><a href="#download">我的 Mac 是哪一种？</a>`,
     copy: true,
@@ -728,14 +804,15 @@ function boardPage() {
   return page({
     path: "allowlist/", title: TEXT.boardPageTitle, robots: APPEALS_INDEXABLE, csp: true,
     description: TEXT.lede,
-    scripts: appealsScript("../"),
+    scripts: feedScript("../") + appealsScript("../"),
     body: `
 <section class="wrap page-head appeals-head">
   <h1>${esc(TEXT.boardTitle)}</h1>
   <p class="lead">${esc(TEXT.lede)}</p>
-  <div class="aux">${["claims", "votes", "today"].map((k) => `
-    <span><b data-stat="${k}">—</b>${esc(TEXT.stats[k])}</span>`).join("")}
+  <div class="aux" data-totals hidden aria-busy="true" aria-label="申诉统计">${["claims", "votes", "today"].map((k) => `
+    <span><b data-stat="${k}"></b>${esc(TEXT.stats[k])}</span>`).join("")}
   </div>
+  <p class="fine" data-count-error role="status"></p>
   <div class="cta"><a class="btn primary" href="../review/new/">${esc(TEXT.submitButton)} ${arrow}</a><a class="btn" href="#how">怎么提交申诉</a></div>
 </section>
 <section class="wrap board" id="appeals" data-page="board" ${appealsData()}>
@@ -749,7 +826,7 @@ function boardPage() {
   <ol class="claims" data-list></ol>
   <div class="board-more"><button type="button" class="btn" data-more hidden>${esc(TEXT.more)}</button></div>
   <p class="fine" data-last hidden>${esc(TEXT.lastPage)}</p>
-  <p class="fine">${esc(TEXT.listNote)}</p>
+  <p class="fine" data-paging hidden>${esc(TEXT.listNote)}</p>
   <noscript><p class="empty">申诉列表需要浏览器允许运行脚本。</p></noscript>
 </section>
 <section class="wrap prose appeals-how" id="how">
@@ -924,8 +1001,16 @@ export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "changelog", "roadmap", "install", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
-  // Nothing refers to this file any more (the drawing is inline). It stays for one release: a stylesheet cached from
-  // the previous one still asks for it.
+  for (const [, file] of wordmarkFonts) {
+    const notice = file + "-OFL.txt";
+    copyFileSync(join(ROOT, "site", "fonts", notice), join(out, "assets", notice));
+  }
+  if (live) {
+    copyFileSync(join(ROOT, "site", "live.js"), join(out, "assets", "live.js"));
+    writeFileSync(join(out, "assets", "stream.js"), stream);
+  }
+  // The static CSS mask and optional homepage motion use the same ink.svg.
+  if (!MIRROR) copyFileSync(join(ROOT, "site", "valley.js"), join(out, "assets", "valley.js"));
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
   const pages = [["", home], ["roadmap/", roadmapPage], ["install/", installIndex], ["install/chrome/", chromeGuide], ["install/firefox/", firefoxGuide],
     ["install/tampermonkey/", tampermonkeyGuide], ["install/dsh/", dshGuide], ["install/macos/", macosGuide],
@@ -943,6 +1028,7 @@ export function buildSite(out) {
   writeFileSync(join(out, "assets", "appeals.js"), APPEALS_JS);
   copyFileSync(join(ROOT, "site", "submit.js"), join(out, "assets", "submit.js"));
   copyFileSync(join(ROOT, "site", "install.js"), join(out, "assets", "install.js"));
+  if (!MIRROR) copyFileSync(join(ROOT, "site", "theme.js"), join(out, "assets", "theme.js"));
   copyFileSync(join(ROOT, "site", "header.js"), join(out, "assets", "header.js"));
   copyFileSync(join(ROOT, "site", "progress.js"), join(out, "assets", "progress.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));

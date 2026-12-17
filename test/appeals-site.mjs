@@ -48,7 +48,7 @@ buildAt(mirror, {});
 
 await test("the website builds its pages, the board's three pages and the files installed copies fetch", () => {
   for (const f of ["index.html", "404.html", "allowlist/index.html", "allowlist/schema.json", "allowlist.json", "review/claim.html", "review/new/index.html", "submit/index.html",
-    "privacy/index.html", "assets/site.css", "assets/grain.svg", "assets/appeals.js", "assets/submit.js", "assets/icon.svg", "assets/zhihu-question.png"]) {
+    "privacy/index.html", "assets/site.css", "assets/theme.js", "assets/grain.svg", "assets/appeals.js", "assets/submit.js", "assets/icon.svg", "assets/zhihu-question.png"]) {
     assert.ok(existsSync(join(site, f)), f);
   }
   // The old extension keeps the newer of its packed list and this one: empty, dated the day the allowlist ended.
@@ -116,7 +116,7 @@ await test("the appeals pages are written for their CSP: no inline script, style
     assert.ok(!/<script(?![^>]*\ssrc=)[^>]*>/.test(html), `${f}: inline script`);
     assert.ok(!/\sstyle=/.test(html) && !/<style\b/.test(html), `${f}: inline style`);
     assert.ok(!/\son[a-z]+=/.test(html), `${f}: inline handler`);
-    for (const [, src] of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)) assert.match(src, /^(\/|\.\.\/)+assets\/(appeals|submit|header)\.js(\?v=[0-9a-f]{8})?$/, `${f}: ${src}`);
+    for (const [, src] of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)) assert.match(src, /^(\/|\.\.\/)+assets\/(appeals|submit|header|theme)\.js(\?v=[0-9a-f]{8})?$/, `${f}: ${src}`);
     assert.ok(!html.includes("challenges.cloudflare.com"), `${f}: Turnstile is loaded only after consent, by the script`);
   }
   assert.ok(!/url\(\s*["']?data:/.test(read(site, "assets/site.css")), "the stylesheet asks for nothing img-src 'self' refuses");
@@ -140,7 +140,7 @@ await test("fixed text: titles, the board's rules word for word, red line 1 on a
   const boardHtml = read(site, "allowlist/index.html");
   assert.ok(boardHtml.includes(`<h1>${T.boardTitle}</h1>`) && boardHtml.includes(escHtml(T.lede)));
   for (const r of T.rules) assert.ok(boardHtml.includes(`<li>${escHtml(r)}</li>`), r);
-  for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<span><b data-stat="${k}">—</b>${T.stats[k]}</span>`), k);
+  for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<span><b data-stat="${k}"></b>${T.stats[k]}</span>`), k);
   assert.ok(boardHtml.includes('id="how"') && boardHtml.includes('href="../review/new/"'));
   // Both of the extension's entries (decision 21): beside a list card's score and in the side panel.
   assert.ok(boardHtml.includes(`把指针停在列表卡片的检测标记上点「申诉」，或在侧边栏的检测结果下方点「${escHtml(T.appealButton)}」`), "how to appeal names the card (its chip on hover) and the side panel");
@@ -1014,6 +1014,42 @@ await test("what the endpoint or Firestore holds stays text: markup in excerpts,
 
 // ---------------------------------------------------------------------------------------------------------------
 // The board.
+
+await test("board: confirmed zero totals, empty list and independent failures are different states", async () => {
+  const s = new StandIn();
+  let noStats = false, noList = false;
+  s.get = query => {
+    if (query.get("op") === "state") return noStats ? { ok: false, error: "network" } : { ok: true, claims: 0, votes: 0, today: 0 };
+    return noList ? { ok: false, error: "network" } : { ok: true, items: [], more: false };
+  };
+  const page = await tab(s);
+  const stats = () => page.$$eval("[data-stat]", els => els.map(el => el.innerText));
+  await go(page, "/allowlist/");
+  await untilText(page, "暂无申诉。");
+  await until(page, () => document.querySelector("[data-totals]").ariaBusy === "false");
+  assert.deepEqual(await stats(), ["0", "0", "0"]);
+  const empty = await text(page);
+  for (const label of [T.listNote, T.sorts.new, T.more, R.ERRORS.network]) assert.ok(!empty.includes(label));
+  assert.equal(gets(page, "list").length, 1);
+  assert.equal(gets(page, "state").length, 1);
+  noList = true;
+  await go(page, "/allowlist/");
+  await untilText(page, "申诉列表暂时无法读取");
+  assert.ok(!(await text(page)).includes("暂无申诉"));
+  noList = false;
+  await page.click("[data-status] button");
+  await untilText(page, "暂无申诉。");
+  noStats = true;
+  await go(page, "/allowlist/");
+  await untilText(page, "统计暂时无法读取");
+  await untilText(page, "暂无申诉。");
+  assert.equal(await page.$eval("[data-totals]", el => el.hidden), true);
+  noStats = false;
+  await page.click("[data-count-error] button");
+  await until(page, () => document.querySelector("[data-stat]").innerText === "0");
+  assert.deepEqual(await stats(), ["0", "0", "0"]);
+  await clean(page);
+});
 
 await test("the board: fewest votes first, the order remembered, no excerpts, ten pages at most, find by link", async () => {
   const s = new StandIn();
