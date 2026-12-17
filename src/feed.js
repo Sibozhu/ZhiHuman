@@ -299,7 +299,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         const entry = { result: summarise(c.results.filter(Boolean)), flagged: c.readers && !zhihu ? [] : flaggedOf(c.chunks, c.results) };
         // A detection that counts: computed now and whole, for an ordinary window, not a reader's request for sentences.
         const counted = !c.quiet && !c.detail && !c.cancelling && c.results.filter(Boolean).length === c.chunks.length;
-        if (counted) onUsage?.(c.chars, entry.result.pct);
+        if (counted) onUsage?.(c.chars, entry.result.pct, c.full && !c.results.some(r => r.truncated));
         if (counted) { try { noteFacts(c, entry.result); } catch { /* Statistics must not interrupt a result. */ } }
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
@@ -454,7 +454,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         return;
       }
       const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text, meta) : staged);
-      const job = { ...reader, chars, chunks, cacheKey, used, textType, split, detail, readers: share ? [reader] : null };
+      const job = { ...reader, full: m.sc === "full", chars, chunks, cacheKey, used, textType, split, detail, readers: share ? [reader] : null };
       const saved = share ? paused.get(cacheKey) : null;
       if (saved) {
         paused.delete(cacheKey);

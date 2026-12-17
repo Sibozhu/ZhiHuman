@@ -55,7 +55,7 @@ const shot = async (panel, name) => { if (shots) await panel.screenshot({ path: 
 // "待发 N 次", no "满 5 次", no "下次" (the owner, 2026-12-16). The batch list of the test build's 立即同步 is not here.
 const TIMING = /上次|下次|待发 ?\d|满 ?\d|\d+ ?次|\d+ ?条|小时|分钟|送达/;
 const quiet = async (panel) => {
-  const words = await panel.evaluate(() => ["#community", "#shared", "#waiting-title", "#waiting > .hint", "#stats-note", "#posts-ask"].map((s) => document.querySelector(s)?.textContent ?? "").join(" | "));
+  const words = await panel.evaluate(() => ["#share-counts-about", "#share-posts-about", "#share-progress", "#waiting-title", "#stats-note", "#posts-ask"].map((s) => document.querySelector(s)?.textContent ?? "").join(" | "));
   assert.equal(TIMING.test(words), false, words);
 };
 const pause = (ms) => new Promise(r => setTimeout(r, ms));
@@ -82,6 +82,80 @@ const withStandIn = (from, name) => {
 };
 const middle = (panel, sel, part = 0.5) => panel.$eval(sel, (e, part) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * part]; }, part);
 try {
+  // An old history is still readable. No distribution is inferred from it.
+  await open(new URL("../dist/", import.meta.url).pathname, async panel => {
+    await panel.setViewport({ width: 320, height: 760 });
+    const seed = async mode => panel.evaluate(mode => {
+      const now = new Date();
+      const key = offset => {
+        const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12);
+        return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+      };
+      const days = Object.fromEntries([18, 51, 25, 44, 49, 23, 37].map((n, i) => [key(i - 6), n]));
+      days[key(-7)] = 40;
+      const dist = [[12,4,2],[28,16,7],[18,6,1],[25,12,7],[31,13,5],[13,6,4],[26,4,0]];
+      const signals = { [key(-7)]: { zhihu: [0, 0, 40] } };
+      if (mode === "sample") signals[key(0)] = { zhihu: [18, 1, 0] };
+      if (mode === "ready") dist.forEach((v, i) => { signals[key(i-6)] = { [["zhihu","bili","douban"][i % 3]]: v }; });
+      const data = { days, total: 287, chars: 362513, manual: 34, automatic: 253, sources: { zhihu: 132, bili: 100, douban: 48, web: 7 }, reuse: 33 };
+      if (mode !== "legacy") data.signals = signals;
+      localStorage.setItem("activity-v1", JSON.stringify(data));
+      dispatchEvent(new StorageEvent("storage", { key: "activity-v1" }));
+    }, mode);
+    await seed("legacy");
+    await panel.waitForFunction(() => document.querySelector("#today").textContent === "37");
+    const height = () => panel.$eval("#activity", e => e.offsetHeight);
+    const tall = await height();
+    assert.ok(await panel.evaluate(() => document.querySelector("#activity").getBoundingClientRect().bottom <= document.querySelector("#btn-page").getBoundingClientRect().top));
+    await shot(panel, "signals-home.png");
+    for (const id of ["summary", "answer-list"]) {
+      await panel.evaluate(id => { document.getElementById(id).hidden = false; }, id);
+      assert.ok(await height() < tall * 0.7);
+      assert.equal(await visible(panel, "#all-time"), false);
+      assert.equal(await fits(panel), true);
+      await panel.evaluate(id => { document.getElementById(id).hidden = true; }, id);
+      assert.equal(await height(), tall);
+    }
+    await panel.click("#activity");
+    assert.equal(await visible(panel, "#signal-empty"), true);
+    assert.equal(await text(panel, "#foot-count"), "287");
+    assert.equal(await panel.$("#footprint #waiting, #shared"), null);
+    await seed("sample");
+    await panel.waitForFunction(() => document.querySelector("#signal-progress").value === 19);
+    await shot(panel, "signals-empty.png");
+    await seed("ready");
+    await panel.waitForSelector("#signal-report", { visible: true });
+    assert.equal(await text(panel, "#signal-rate"), "64");
+    assert.equal(await text(panel, "#signal-count"), "240 次全文检测里有 153 次");
+    assert.equal(await panel.$$eval("#signal-dots .lit", els => els.length), 64);
+    assert.equal(await fits(panel), true);
+    await shot(panel, "signals-320.png");
+    await panel.click('#signal-bands button[data-band="2"]');
+    assert.equal(await text(panel, "#signal-count"), "240 次全文检测里有 26 次");
+    await panel.click("#signal-period button:nth-child(2)");
+    assert.equal(await text(panel, "#signal-count"), "280 次全文检测里有 66 次");
+    await panel.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
+    assert.equal(await fits(panel), true);
+    await shot(panel, "signals-dark.png");
+    await seed("legacy");
+    await panel.waitForSelector("#signal-empty", { visible: true });
+    await panel.evaluate(() => {
+      const data = JSON.parse(localStorage.getItem("activity-v1"));
+      data.signals = { [Object.keys(data.days)[1]]: { zhihu: [20, 0, 0] } };
+      localStorage.setItem("activity-v1", JSON.stringify(data));
+      dispatchEvent(new StorageEvent("storage", { key: "activity-v1" }));
+    });
+    await panel.waitForSelector("#signal-report", { visible: true });
+    assert.equal(await text(panel, "#signal-rate"), "0");
+    await panel.click('#signal-bands button[data-band="0"]');
+    assert.equal(await text(panel, "#signal-rate"), "100");
+    assert.equal(await fits(panel), true);
+    await panel.keyboard.press("Escape");
+    assert.equal(await panel.evaluate(() => document.activeElement.id), "activity");
+    assert.equal(await store(panel, "outbox-cloud-v4"), null);
+  });
+  console.log("ok - signal distribution: upgrade, 19/20 boundary, live update, period, bands, compact results and dark 320 px");
+
   // 1. No collector in the build: no card, no question, no settings section, no note on the welcome page, and
   // nothing kept, whatever the storage of an earlier build says.
   await open(new URL("../dist/", import.meta.url).pathname, async (panel, note) => {
@@ -205,7 +279,7 @@ try {
     assert.equal(await text(panel, "#share-posts-about"), "愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过；不含正文，只留一个无法还原的指纹。默认关闭。详情");
     assert.equal(/公开帖子|不含你的账号|不带安装编号/.test(await text(panel, "#community")), false);
     // No status line while nothing is wrong: nothing about when the first batch leaves or how much is waiting.
-    assert.deepEqual([await visible(panel, "#share-progress"), await visible(panel, "#posts-progress"), await text(panel, "#share-progress")], [false, false, ""]);
+    assert.deepEqual([await visible(panel, "#share-progress"), await visible(panel, "#waiting-title"), await text(panel, "#share-progress")], [false, false, ""]);
     await quiet(panel);
     // Only the switch and its title switch it. The long explanation is text to read: a click in it changes nothing.
     assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [[...e.labels].map(l => l.textContent), document.getElementById(e.getAttribute("aria-describedby")).closest("label")])), [[["分享使用统计"], null], [["分享检测过的帖子信息"], null]]);
@@ -256,12 +330,12 @@ try {
     // In the settings: post records on, then the counts off, which takes post records and everything waiting with it.
     await panel.click("#btn-settings");
     await panel.click("#share-posts");
-    assert.deepEqual([await store(panel, "share-posts-v1"), await visible(panel, "#posts-progress"), await text(panel, "#posts-progress")], ["1", true, "要发送的帖子信息可以在检测足迹里查看和删除。"]);
+    assert.deepEqual([await store(panel, "share-posts-v1"), await visible(panel, "#waiting")], ["1", false], "an empty queue has no UI");
     await shot(panel, "panel-settings.png");
     await panel.click("#share-counts");
     assert.deepEqual(await stored(panel), ["0", "0", "1", null]);
     assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[false, false], [false, true]], "post records cannot be on without the counts");
-    assert.deepEqual([await visible(panel, "#share-progress"), await visible(panel, "#posts-progress")], [false, false]);
+    assert.deepEqual([await visible(panel, "#share-progress"), await visible(panel, "#waiting-title")], [false, false]);
     // Keyboard: the settings open with focus on the back button, and Escape leaves them.
     // An off switch is visible on its own: 3.4:1 against the page (the colour settles after a short transition).
     await panel.waitForFunction(() => getComputedStyle(document.querySelector("#share-counts")).backgroundColor === "rgb(134, 140, 149)", { timeout: 3000 });
@@ -273,11 +347,10 @@ try {
     await panel.waitForFunction(() => document.querySelector("#btn-page"));
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, false], "neither is shown again");
     await panel.click("#activity");
-    assert.deepEqual([await text(panel, "#shared-state"), await visible(panel, "#waiting")], ["没有分享统计，以上数字只在本机。", false]);
-    // "Only on this device" stands next to the heading while nothing is counted for sending, and not otherwise.
-    assert.equal(await visible(panel, "#foot-local"), true);
+    assert.equal(await panel.$("#shared, #footprint #waiting"), null);
+    assert.equal(await text(panel, "#foot-local"), "本机足迹");
     await panel.evaluate(() => { localStorage.setItem("share-cloud-v4", "1"); dispatchEvent(new StorageEvent("storage", { key: "share-cloud-v4" })); });
-    assert.deepEqual([await visible(panel, "#foot-local"), await text(panel, "#shared-state")], [false, "使用统计已开启，谢谢支持。"]);
+    assert.equal(await panel.$("#shared, #footprint #waiting"), null);
   });
   console.log("ok - store build: counts on and said so once, first thing; the posts question on its own the next time, unhighlighted; explanations do not switch; off deletes; keyboard, 320 px, no Google host permission");
 
@@ -437,7 +510,15 @@ try {
       pending: { detections: 30, manual: 0, chars: 9000, activeDays: 1, scores: Array(101).fill(0), builds: [made, { ...made, v: "0.23.1" }], posts: [zhihu, bili, ...more] } };
     await put(panel, waiting);
     await panel.click("#activity");
-    assert.deepEqual([await visible(panel, "#waiting"), await text(panel, "#waiting h2"), await visible(panel, "#waiting-clear")], [true, "待发送的帖子信息", true]);
+    assert.equal(await visible(panel, "#waiting"), false);
+    assert.equal(await panel.$$eval("#foot-week > div", els => els.length), 7);
+    await panel.click("#foot-back");
+    await panel.click("#btn-settings");
+    assert.equal(await panel.$eval("#waiting", details => details.open), false);
+    assert.equal(await panel.$("#waiting-list .post"), null);
+    await panel.click("#waiting-title");
+    await panel.waitForSelector("#waiting-list .post");
+    assert.deepEqual([await visible(panel, "#waiting"), await text(panel, "#waiting-title"), await visible(panel, "#waiting-clear")], [true, "查看并删除待发记录", true]);
     const heads = () => panel.$$eval("#waiting-list .post > summary", els => els.map(e => [...e.children].map(c => c.textContent)));
     assert.deepEqual((await heads()).slice(0, 3), [["豆瓣 · 影评 · 50%", "一部慢电影", "已发出，等待确认"], ["知乎 · 回答 · 72%", "社区图书馆怎么改进？"], ["B 站 · 视频 · 3%", "标题未读到"]]);
     assert.deepEqual([(await heads()).length, await panel.$$eval("#waiting-list .post", els => els.filter(e => e.open).length), await text(panel, "#waiting-list > button")], [20, 0, "显示更多"]);
@@ -484,16 +565,15 @@ try {
     await panel.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
     await panel.setViewport({ width: 360, height: 760 });
     // A batch out and not confirmed, an earlier delivery, 31 detections waiting: none of it is the reader's to watch.
-    assert.equal(await text(panel, "#shared-state"), "使用统计已开启，谢谢支持。");
+    assert.equal(await panel.$("#shared-state"), null);
     await quiet(panel);
-    assert.equal(await panel.$$eval("#foot-week > div", els => els.length), 7);
     // One record deleted: gone from this computer, the others stay.
     assert.deepEqual(await panel.$$eval("#waiting-list .post:nth-of-type(2) p > *", els => els.map(e => [e.textContent, e.tagName, e.getAttribute("href")])), [["打开这个帖子", "A", "https://www.zhihu.com/answer/111"], ["删除这条", "BUTTON", null]]);
     // By keyboard, the way a reader deletes several in a row: focus moves to the row that took the deleted one's place.
     await panel.focus("#waiting-list .post:nth-of-type(2) p button");
     await panel.keyboard.press("Enter");
     let q = await queue(panel);
-    assert.deepEqual([q.pending.posts.length, q.pending.posts[0].id, q.batch.posts.length, JSON.stringify(q).includes('"111"'), await text(panel, "#waiting h2")], [25, "BV1xx411c7mD", 1, false, "待发送的帖子信息"]);
+    assert.deepEqual([q.pending.posts.length, q.pending.posts[0].id, q.batch.posts.length, JSON.stringify(q).includes('"111"'), await text(panel, "#waiting-title")], [25, "BV1xx411c7mD", 1, false, "查看并删除待发记录"]);
     assert.deepEqual(await focus(), [1, "SUMMARY", "B 站 · 视频 · 3%"], "after a delete, focus is on the next row");
     // "再显示": focus goes to the first of the rows that were added.
     await panel.focus("#waiting-list > button");
@@ -502,18 +582,22 @@ try {
     assert.deepEqual((await focus()).slice(0, 2), [20, "SUMMARY"]);
     // The one in the batch that is waiting. Its button and the note above the list say what deleting it can and
     // cannot do: it may have arrived already. The batch keeps its id and its counts and goes without records.
-    assert.equal(await text(panel, "#waiting > .hint"), "要发送的就是下面这些，点开可查看全部内容或删除。");
+    assert.equal(await panel.$("#footprint #waiting, #waiting > .hint"), null);
     assert.deepEqual(await panel.$$eval("#waiting-list .post:nth-of-type(-n+2) p button", els => els.map(e => e.textContent)), ["删除（可能已送达）", "删除这条"]);
     await panel.click("#waiting-list .post:nth-of-type(1) > summary");
     await panel.click("#waiting-list .post:nth-of-type(1) p button");
     q = await queue(panel);
     assert.deepEqual([q.batch.schema, q.batch.posts, q.batch.builds, q.batch.id, q.batch.detections, q.pending.posts.length], [4, undefined, undefined, uuid(11), 6, 25]);
     // 清空记录 deletes the whole queue, post records included, and says so.
+    await panel.click("#btn-back");
+    await panel.click("#activity");
     const clearing = [];
     panel.once("dialog", d => { clearing.push(d.message()); d.dismiss(); });
     await panel.click("#foot-clear");
     assert.deepEqual([clearing, (await queue(panel)).pending.posts.length], [["清空本机检测足迹和全部待发送的内容？"], 25]);
-    // All of them: asked first, as for 清空记录 next to it. "取消" deletes nothing.
+    await panel.click("#foot-back");
+    await panel.click("#btn-settings");
+    // "取消" deletes nothing.
     const asked = [];
     panel.once("dialog", d => { asked.push(d.message()); d.dismiss(); });
     await panel.click("#waiting-clear");
@@ -521,26 +605,28 @@ try {
     panel.once("dialog", d => d.accept());
     await panel.focus("#waiting-clear");
     await panel.keyboard.press("Enter");
-    assert.equal(await panel.evaluate(() => document.activeElement.id), "waiting-title", "focus is not dropped when the button goes away");
+    assert.equal(await panel.evaluate(() => document.activeElement.id), "share-posts", "focus returns to the switch when the list goes away");
     q = await queue(panel);
-    assert.deepEqual([q.pending.posts, q.pending.builds, q.pending.detections, await text(panel, "#waiting h2"), await visible(panel, "#waiting-clear")], [undefined, undefined, 31, "待发送的帖子信息", false]);
-    assert.equal(await text(panel, "#waiting-list"), "暂无待发送的记录。");
+    assert.deepEqual([q.pending.posts, q.pending.builds, q.pending.detections, await text(panel, "#waiting-title"), await visible(panel, "#waiting-clear")], [undefined, undefined, 31, "查看并删除待发记录", false]);
+    assert.equal(await visible(panel, "#waiting"), false);
+    assert.equal(await text(panel, "#waiting-list"), "");
     // Switching post records off removes every record from this computer, wherever it was waiting.
     await put(panel, waiting);
+    await panel.click("#waiting-title");
+    await panel.waitForSelector("#waiting-list .post");
     assert.equal((await heads()).length, 27, "how many are shown survives a redraw");
-    await panel.click("#shared-settings");
-    assert.deepEqual([await visible(panel, "#settings"), await text(panel, "#posts-progress")], [true, "要发送的帖子信息可以在检测足迹里查看和删除。"]);
+    assert.equal(await visible(panel, "#settings"), true);
     // What the collector said of the last batch (how many it kept, or "conflict") is not the reader's business here:
     // the line stays the same.
     for (const last of [{ receivedPosts: undefined, receivedMore: true }, { receivedPosts: 0 }]) {
       await put(panel, { ...waiting, ...last });
-      assert.equal(await text(panel, "#posts-progress"), "要发送的帖子信息可以在检测足迹里查看和删除。");
+      assert.equal(await text(panel, "#waiting-title"), "查看并删除待发记录");
     }
     // The collector's host cannot be reached from this network: said in the status line, as the privacy page
     // promises.
-    // That problem is the only thing the line under the switch ever says, and the footprint page says it too.
+    // That problem is the only thing the line under the switch ever says.
     await put(panel, { ...waiting, unreached: 2 });
-    assert.deepEqual([await visible(panel, "#share-progress"), await text(panel, "#share-progress"), await text(panel, "#shared-state")], [true, "暂时连不上统计服务。", "使用统计已开启，暂时连不上统计服务。"]);
+    assert.deepEqual([await visible(panel, "#share-progress"), await text(panel, "#share-progress")], [true, "暂时连不上统计服务。"]);
     await shot(panel, "panel-settings-unreachable.png");
     await put(panel, { ...waiting, unreached: 1 });
     assert.deepEqual([await visible(panel, "#share-progress"), await text(panel, "#share-progress")], [false, ""]);
@@ -603,10 +689,10 @@ try {
     assert.deepEqual((await queue(panel)).pending.posts, all, "the model host's check of the queue keeps every record with a day in the window");
     await reopen(panel);
     await panel.click("#btn-settings");
-    assert.deepEqual([await visible(panel, "#community"), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), await text(panel, "#posts-progress")],
-      [true, [[true, false], [true, false]], "要发送的帖子信息可以在检测足迹里查看和删除。"], "the switches are there whatever the queue holds");
-    await panel.click("#btn-back");
-    await panel.click("#activity");
+    assert.deepEqual([await visible(panel, "#community"), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), await text(panel, "#waiting-title")],
+      [true, [[true, false], [true, false]], "查看并删除待发记录"], "the switches are there whatever the queue holds");
+    await panel.click("#waiting-title");
+    await panel.waitForSelector("#waiting-list .post");
     const lines = () => panel.$$eval("#waiting-list .post", els => els.map(e => [e.querySelector("summary").textContent, [...e.querySelectorAll("button")].map(b => b.textContent).join()]));
     assert.deepEqual(await lines(), [["知乎 · 专栏文章 · 10%一篇专栏 1", "删除这条"], ["无法显示的记录", "删除这条"], ["无法显示的记录", "删除这条"], ["知乎 · 专栏文章 · 10%一篇专栏 2", "删除这条"], ["无法显示的记录", "删除这条"], ["无法显示的记录", "删除这条"]]);
     // A good one is deleted next to them, then each bad one by its own button.
@@ -734,8 +820,12 @@ try {
       await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-cloud-v4")).pending.posts.find(r => r.id === "9001").act === "clicked", { timeout: 5000 });
       // And the reader's own view of both. (A tab in the background is not drawn, and a click waits for that.)
       await panel.bringToFront();
-      await panel.click("#activity");
-      assert.equal(await text(panel, "#waiting h2"), "待发送的帖子信息");
+      assert.deepEqual(Object.values(JSON.parse(await store(panel, "activity-v1")).signals), [{ douban: [1, 0, 2] }], "the complete short comment counts locally too, independently of post sharing");
+      assert.ok(!JSON.stringify(await queue(panel)).includes('"signals"'));
+      await panel.click("#btn-settings");
+      await panel.click("#waiting-title");
+      await panel.waitForSelector("#waiting-list .post");
+      assert.equal(await text(panel, "#waiting-title"), "查看并删除待发记录");
       await quiet(panel);
       // In the order they were scored: the one whose text was in the page went first.
       assert.deepEqual(await panel.$$eval("#waiting-list .post > summary", els => els.map(e => [...e.children].map(c => c.textContent))), [["豆瓣 · 影评 · 0%", "一部慢电影 9002"], ["豆瓣 · 影评 · 100%", "一部慢电影 9001"]]);

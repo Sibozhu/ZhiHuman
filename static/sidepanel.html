@@ -19,6 +19,14 @@
   <div class="row"><button id="note-ok" class="primary">知道了</button><button id="note-off">关闭</button></div>
 </section>
 
+<button id="activity" hidden aria-label="查看检测足迹">
+  <span class="today-tag"><svg width="22" height="18" viewBox="0 0 30 20" aria-hidden="true"><path d="M1 11H7L11 3L16 17L20 8L23 11H29" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>今日检测</span>
+  <span class="today-count"><b id="today"></b> 次</span>
+  <span class="muted" id="all-time"></span>
+  <span id="week" aria-hidden="true"></span>
+  <span class="today-link"><span>检测足迹</span> ›</span>
+</button>
+
 <section id="bili-offer" hidden>
   <p id="offer-copy"></p>
   <div class="row"><button id="btn-bili-on" class="primary">开启自动标记</button><button id="btn-bili-no" class="link">暂不开启</button></div>
@@ -96,11 +104,6 @@
 
 <ol id="chunks"></ol>
 
-<button id="activity" hidden aria-label="查看检测足迹">
-  <span class="row"><svg width="27" height="20" viewBox="0 0 30 20" aria-hidden="true"><path d="M1 11H7L11 3L16 17L20 8L23 11H29" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>今日检测<span class="muted">近 7 天　›</span></span>
-  <span class="row"><b id="today"></b>次<span id="week"></span></span>
-  <span class="muted" id="all-time"></span>
-</button>
 <section id="posts-ask" class="ask" hidden>
   <h2>也分享检测过的帖子信息？</h2>
   <p>愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。<a id="posts-what" class="link stats-what" target="_blank" rel="noopener">详情</a></p>
@@ -111,7 +114,31 @@
 </div>
 
 <div id="footprint" hidden>
-  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted" id="foot-local">仅存本机</span></header>
+  <header><button id="foot-back" class="icon" aria-label="返回">‹</button><h1>检测足迹</h1><span class="muted" id="foot-local">本机足迹</span></header>
+  <div id="signal-period" role="group" aria-label="统计时段">
+    <button aria-pressed="true">近 7 天</button><button aria-pressed="false">近 28 天</button>
+    <span class="muted" id="signal-dates"></span>
+  </div>
+  <div id="signal-empty" hidden>
+    <b id="signal-prompt"></b>
+    <progress id="signal-progress" aria-label="全文检测次数"></progress>
+    <p class="hint" id="signal-tip"></p>
+  </div>
+  <div id="signal-report" hidden>
+    <div class="signal-hero" aria-live="polite" aria-atomic="true">
+      <strong><span id="signal-rate"></span>%</strong>
+      <div><b id="signal-title"></b><br><span id="signal-count" class="muted"></span></div>
+    </div>
+    <div id="signal-dots" aria-hidden="true"></div>
+    <div id="signal-bands" role="group" aria-label="选择 AI 信号占比"></div>
+    <h2>分平台看 <span id="signal-selected" class="muted"></span></h2>
+    <div id="signal-rows"></div>
+    <div class="signal-note">
+      <b id="signal-example"></b>
+      <p class="hint">只统计知乎、B 站和豆瓣的全文检测，含完整字幕。信号占比经过取整，无法说明文字是谁写的。</p>
+    </div>
+  </div>
+  <p id="signal-coverage" class="hint"></p>
   <div class="foot-total"><span class="muted">累计完成检测</span><div><b id="foot-count"></b> 次</div><span id="foot-chars"></span></div>
   <h2>近 7 天 <span id="foot-week-total" class="muted"></span></h2>
   <div id="foot-week"></div>
@@ -123,16 +150,9 @@
     <div class="row muted"><span id="foot-start"></span><span id="foot-day"></span></div>
   </details>
   <details class="more"><summary>如何统计</summary>
-    <p class="hint">每完成一次检测计一次，复用的结果和无痕窗口不计。记录只在本机，可以随时清空。</p>
+    <p class="hint">每完成一次检测计一次，复用的结果和无痕窗口不计。信号分布从升级后开始，按天和平台在本机汇总近 28 天的分档次数，不上传这份汇总。摘要、节选和截断结果不计入分布。</p>
     <p id="foot-reuse" class="hint"></p>
   </details>
-  <section id="shared" hidden><h2>分享给人乎的统计</h2><p id="shared-state" class="hint"></p><button id="shared-settings" class="link">在设置里更改</button></section>
-  <section id="waiting" hidden>
-    <h2 id="waiting-title" tabindex="-1">待发送的帖子信息</h2>
-    <p class="hint">要发送的就是下面这些，点开可查看全部内容或删除。</p>
-    <div id="waiting-list"></div>
-    <button id="waiting-clear" class="link" hidden>全部删除</button>
-  </section>
   <button id="foot-clear" class="link">清空记录</button>
 </div>
 <div id="settings" hidden>
@@ -152,7 +172,11 @@
 <div id="posts-row">
 <div class="sw"><label for="share-posts">分享检测过的帖子信息</label><input type="checkbox" class="tog" id="share-posts" aria-describedby="share-posts-about" disabled></div>
 <p id="share-posts-about" class="hint">愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过；不含正文，只留一个无法还原的指纹。默认关闭。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
-<p id="posts-progress" class="hint" hidden></p>
+<details id="waiting" class="more" hidden>
+  <summary id="waiting-title">查看并删除待发记录</summary>
+  <div id="waiting-list"></div>
+  <button id="waiting-clear" class="link" hidden>全部删除</button>
+</details>
 </div>
 </section>
 <h3>模型</h3>

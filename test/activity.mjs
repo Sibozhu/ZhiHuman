@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { activity, record, day, sourceOf } from "../src/activity.js";
+import { activity, record, day, sourceOf, distribution } from "../src/activity.js";
 const db = new Map();
 globalThis.localStorage = { getItem: k => db.get(k), setItem: (k, v) => db.set(k, v), removeItem: k => db.delete(k) };
 for (let i = 0; i < 100; i++) record("zhihu", 300, new Date(2026, 0, i + 1));
@@ -28,3 +28,21 @@ record("clear");
 assert.equal(db.size, 0);
 assert.equal(activity().total, 0);
 console.log("ok - local daily totals, every day kept, cache, clear");
+
+const today = day(now);
+record("zhihu", 500, now, true); // Upgrading does not assign old results a range.
+for (const pct of [0, 1, 49, 50, 100, -1, 101, false, 0.5, null]) record("zhihu", 300, now, false, pct);
+for (const site of ["input", "web", "reuse", "unknown"]) record(site, 300, now, true, 0);
+record("bili", 900, now, true, 5);
+record("douban", 600, now, false, 0);
+assert.deepEqual(activity().signals, { [today]: { zhihu: [1, 2, 2], bili: [0, 1, 0], douban: [1, 0, 0] } });
+assert.deepEqual(distribution(activity(), [today]).totals, [2, 3, 2]);
+assert.equal(distribution(activity(), [day(now, -1)]).n, 0);
+record("zhihu", 300, new Date(2026, 0, 127), false, 33);
+assert.equal(Object.keys(activity().signals).length, 2);
+record("web", 300, new Date(2026, 0, 128));
+assert.deepEqual(activity().signals, { [day(now, 27)]: { zhihu: [0, 1, 0] } });
+assert.equal(activity().days[today], 15);
+record("clear");
+assert.equal(db.size, 0);
+console.log("ok - private signal bins, boundaries, legacy totals and 28 days");

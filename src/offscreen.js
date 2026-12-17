@@ -21,10 +21,10 @@ import { cardOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
 
 const outgoing = outbox(endpoint);
-function record(source, chars, pct, manual = false) {
+function record(source, chars, pct, manual = false, full = false) {
   try {
     if (source === "clear") { outgoing.clear(); forgetCovers(); }
-    recordLocal(source, chars, new Date(), manual);
+    recordLocal(source, chars, new Date(), manual, full ? pct : null);
     if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual);
     if (endpoint) schedulePulse();
   } catch { /* Statistics must not interrupt inference. */ }
@@ -210,7 +210,7 @@ const feed = initFeed({
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
   onTiming: (rec) => timed("zhihu", rec),
-  onUsage: (chars, pct) => record(chars ? "zhihu" : "reuse", chars, pct),
+  onUsage: (chars, pct, full) => record(chars ? "zhihu" : "reuse", chars, pct, false, full),
   onStats: (tabId, s) => { if (tabId == null) return; if (s) stats.set(tabId, s); else stats.delete(tabId); broadcast({ t: "stats", tabId, stats: s }); },
 });
 
@@ -246,7 +246,7 @@ ext.runtime.onConnect.addListener((port) => { if (port.name === "bili-feed") che
 const biliFeed = initFeed({
   ...postRecords("bili"),
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
-  onUsage: (chars, pct) => record(chars ? "bili" : "reuse", chars, pct),
+  onUsage: (chars, pct, full) => record(chars ? "bili" : "reuse", chars, pct, false, full),
   gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
   // Results belong to the model and thresholds of the version that made them (the store starts over for each
   // version). A video with nothing to score yet (no subtitles) is looked at again after a day.
@@ -272,7 +272,7 @@ const doubanFeed = initFeed({
   ...postRecords("douban"),
   name: "douban-feed", jobPrefix: "douban:", tabsUrl: DOUBAN_MATCHES,
   onTiming: (rec) => timed("douban", rec),
-  onUsage: (chars, pct) => record(chars ? "douban" : "reuse", chars, pct),
+  onUsage: (chars, pct, full) => record(chars ? "douban" : "reuse", chars, pct, false, full),
   // Let the page submit another visible review before starting the remainder.
   restDelayMs: 40,
   staged: (text, meta) => text.length > DOUBAN_PREVIEW_CHARS || (meta.competing && text.length > 2400),
@@ -303,7 +303,7 @@ ext.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((m) => {
     touch();
     if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats], speed, doubanReads });
-    else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct, m.manual === true);
+    else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct, m.manual === true, m.full === true);
     else if (m.t === "speed-clear") {
       speed = []; doubanReads.total = 0; doubanReads.refused = 0;
       try { localStorage.removeItem(SPEED); } catch { /* storage unavailable */ }
