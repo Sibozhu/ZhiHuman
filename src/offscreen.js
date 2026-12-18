@@ -1,5 +1,5 @@
 import { record as recordLocal, SOURCES } from "./activity.js";
-import { QUEUE, SHARE, POSTS, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
+import { QUEUE, SHARE, POSTS, EXTRA, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { coverStore, OLD_KEY } from "./cover_store.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
@@ -62,7 +62,7 @@ if (endpoint) {
       syncFeeds();
     }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
-    if (!e.key || [SHARE,POSTS,QUEUE].includes(e.key)) schedulePulse();
+    if (!e.key || [SHARE,POSTS,QUEUE,EXTRA].includes(e.key)) schedulePulse();
   });
   // Nothing of the retired comparison experiment outlives the update: not its consent, not its reports.
   forgetOld();

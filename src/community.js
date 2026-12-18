@@ -1,20 +1,23 @@
 import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
 // The cloud queue owns a random rate-limit key. Clearing the queue removes it.
 import { day } from "./activity.js";
+import { HOUR, earlyDeadline, mergeDelay, observe, finishWindow, track, freezeTimings, countRequest, closeTimings, deferTimings } from "./pulse_study.js";
+export const pilot = typeof __PULSE_PILOT__ !== "undefined" && __PULSE_PILOT__ === true;
+export const EXTRA = "pilot-early-v1";
 // Sharing is inactive in builds without an explicitly configured collector.
 export const cloud = typeof __PULSE_URL__ !== "undefined" && __PULSE_URL__ || "";
 const LOOPBACK = "http://127.0.0.1:8787/v1/counts";
 export const endpoint = typeof __PULSE_TEST__ !== "undefined" && __PULSE_TEST__ ? LOOPBACK : cloud;
 // The first batch is due half an hour after the first counted detection (test builds: a minute), later ones a day apart.
 const QUICK = typeof __PULSE_QUICK__ !== "undefined" && __PULSE_QUICK__ === true;
-export const SHARE = cloud ? "share-cloud-v4" : "share-counts-v3";
-export const QUEUE = cloud ? "outbox-cloud-v4" : "outbox-v3";
+export const SHARE = pilot?"pilot-share-v1":cloud ? "share-cloud-v4" : "share-counts-v3";
+export const QUEUE = pilot?"pilot-outbox-v1":cloud ? "outbox-cloud-v4" : "outbox-v3";
 // Two tiers. The daily counts are on wherever a collector is configured, until the reader switches them off. Records
 // of detected posts (src/post_record.js) are a separate choice that starts off and needs an explicit yes; they
 // exist wherever the cloud collector does, and not in the loopback trial, which sends counts only.
-export const POSTS = "share-posts-v1";
+export const POSTS = pilot?"pilot-posts-v1":"share-posts-v1";
 // Set once the reader has seen the card that says the counts are on.
-export const NOTICE = "stats-notice-v1";
+export const NOTICE = pilot?"pilot-notice-v1":"stats-notice-v1";
 // The choice made for the comparison experiment of earlier builds is not a choice about post records: its keys
 // are removed, and nothing is read from them.
 const RETIRED = ["post-comparison-v1", "automatic-detail-v1"];
@@ -50,7 +53,8 @@ export const choice = () => stored(SHARE);
 // The counts are shared unless the reader said no. Nothing leaves sooner than half an hour after the first detection
 // that was counted (see `add`), nor with fewer than MIN_DETECTIONS detections, and switching them off deletes what
 // was waiting and the installation's random number.
-export const sharing = () => !!endpoint && choice() !== false;
+export const sharing = () => !!endpoint && (pilot ? choice() === true : choice() !== false);
+export const accelerated = () => pilot && sharing() && stored(EXTRA)===true;
 export const postsChoice = () => stored(POSTS);
 export const posting = () => !!cloud && sharing() && postsChoice() === true;
 // Two batches in a row were given up without one answer from the collector, each after five tries or more: its host
@@ -59,7 +63,12 @@ export const unreachable = (q) => q?.unreached >= 2;
 // When the queue `q` wants the model host woken (offscreen.js sets the alarm for it, never sooner than half a
 // minute from now), or null: only while the counts are on and a batch is waiting or MIN_DETECTIONS are pending. A
 // first batch that was due with fewer is due at once when the count reaches MIN_DETECTIONS.
-export const dueAt = (q) => sharing() && (q?.batch || q?.pending?.detections >= MIN_DETECTIONS) ? q.next : null;
+export function dueAt(q, at=Date.now()){
+  if(!sharing() || !q?.batch && !(q?.pending?.detections>=MIN_DETECTIONS))return null;
+  if(q.earlyAvailable===true && accelerated() && !posting() && !q.pending?.posts?.length && q.pending?.detections>=50)
+    return earlyDeadline(q,at)??q.next;
+  return q.next;
+}
 
 // Post records without their builds are nothing: a part that loses its last record loses both, and a batch is
 // then the plain counts again.
@@ -127,7 +136,8 @@ function leaveOld(pending, time) {
   return true;
 }
 export function outbox(url, send = fetch, now = Date.now) {
-  const google = /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url);
+  const relay = pilot && url===cloud;
+  const google = relay || /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url);
   let controller;
   const canSend = () => url && sharing();
   const read = () => JSON.parse(localStorage.getItem(QUEUE) || "null");
@@ -138,6 +148,7 @@ export function outbox(url, send = fetch, now = Date.now) {
   function settle(q, time) {
     let moved = false;
     if (q.next > time + HORIZON) { q.next = time + HORIZON; moved = true; }
+    if (relay && q.regularAt > time + HORIZON) { q.regularAt=time+HORIZON; moved=true; }
     if (q.batch && !(q.frozen <= time)) { q.frozen = time; moved = true; }
     return moved;
   }
@@ -159,6 +170,14 @@ export function outbox(url, send = fetch, now = Date.now) {
     // from the upload time (a retry can reach the server on another day).
     if (google) a.lastDay = Math.floor((time + 8 * 3600000) / DAY);
     a.detections++; a.chars += chars; a.scores[score]++;
+    if(relay && q.confirmed){
+      track(q,time);
+      if(!q.batch && time>=q.next && q.studyWindow)finishWindow(q,time);
+      if(time<q.next)observe(q,time);
+      if(posting() && q.studyWindow)q.studyWindow.excluded=true;
+      if(a.detections>=50 && q.earlyAvailable && !posting() && !q.candidate)
+        q.candidate=time+mergeDelay();
+    }
     save(q);
   }
   // One record per post in a batch: a later result for the same post takes the place of the earlier one. `build`
@@ -209,16 +228,35 @@ export function outbox(url, send = fetch, now = Date.now) {
   // answered "conflict": it holds this batch as it was sent earlier, with post records that were no longer on this
   // computer when the answer came, so no number is known and `receivedMore` says that it may hold more than this
   // computer does.
-  function delivered(id, posts) {
+  function delivered(id, posts, early=false, available=false) {
     const latest = read();
     if (latest?.batch?.id !== id) return;
     latest.received = latest.batch.detections;
+    if(relay){
+      closeTimings(latest,now());
+      latest.acks=(latest.acks||0)+1;
+      if(early)latest.boosts=(latest.boosts||0)+1;
+    }
     delete latest.receivedPosts; delete latest.receivedMore;
     if (google && posting()) { if (posts == null) latest.receivedMore = true; else latest.receivedPosts = posts; }
     delete latest.attempt; delete latest.heard; delete latest.unreached;
     delete latest.batch;
-    latest.confirmed = now();
-    latest.next = latest.confirmed + after();
+    if(relay && early && latest.regularAt){
+      latest.extraUntil=latest.frozen+DAY+30000;
+      latest.next=Math.max(latest.regularAt,latest.frozen+2*HOUR);
+      latest.suppressed=true;
+    }else{
+      latest.confirmed = now();
+      latest.next = latest.confirmed + after();
+      if(relay){
+        latest.earlyAvailable=available;
+        delete latest.suppressed;
+        delete latest.candidate;
+        delete latest.studyWindow;
+        if(latest.pending.detections>=50 && available && !posting())latest.candidate=now()+mergeDelay();
+      }
+    }
+    delete latest.regularAt;
     save(latest);
   }
   async function flush() {
@@ -235,13 +273,21 @@ export function outbox(url, send = fetch, now = Date.now) {
     // in a row (fourteen days) and the collector is taken to be out of reach from here: see below. A batch that was
     // tried fewer than five times (a computer that was asleep most of the week) says nothing either way.
     if (q.batch && time - q.frozen > 7 * DAY) {
+      if(relay)closeTimings(q,time,true);
       if (q.heard) delete q.unreached; else if (q.attempt >= 5) q.unreached = (q.unreached || 0) + 1;
-      delete q.batch; delete q.attempt; delete q.heard; changed = true;
+      delete q.batch; delete q.attempt; delete q.heard; delete q.regularAt; changed = true;
     }
     if (changed) save(q);
-    if (time < q.next) return;
+    if (time < (dueAt(q,time)??q.next)) return;
     if (!q.batch) {
+      if(relay && time>=q.next && q.studyWindow){
+        finishWindow(q,time);
+        save(q);
+      }
       if (q.pending.detections < MIN_DETECTIONS) return;
+      if(relay)freezeTimings(q,q.earlyAvailable && accelerated() && !posting());
+      if(relay && time<q.next)q.regularAt=q.next;
+      delete q.candidate;
       if (google) {
         q.install ??= crypto.randomUUID();
         const {detections,manual,activeDays,chars,scores}=q.pending;
@@ -263,12 +309,22 @@ export function outbox(url, send = fetch, now = Date.now) {
     // has been out of reach for fourteen days (a network that blocks its host), once a day, until something answers.
     q.attempt=(q.attempt||0)+1;
     q.next = time + (unreachable(q) ? DAY : Math.min(6*3600000,60000*2**Math.min(q.attempt,9)));
+    const early = relay && !!q.regularAt && time<q.regularAt;
+    if(early){
+      // If the ACK is lost, confirm the very same id via the regular lane
+      // at the original deadline. Never route an uncertain batch elsewhere.
+      q.next=q.regularAt;
+    }
+    if(relay){
+      countRequest(q);
+      q.requests=(q.requests||0)+1;
+    }
     save(q);
     controller = new AbortController();
     try {
       const r = await send(url, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
-        cache: "no-store", redirect: google ? "follow" : "error", headers: { "Content-Type": google ? "text/plain;charset=UTF-8" : "application/json" },
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(google?90000:10000)]), body: JSON.stringify(q.batch) });
+        cache: "no-store", redirect: google && !relay ? "follow" : "error", headers: { "Content-Type": google ? "text/plain;charset=UTF-8" : "application/json" },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(relay?15000:google?90000:10000)]), body: JSON.stringify(early?{...q.batch,early:true}:q.batch) });
       // A reply that is not a success (a proxy's 403, a server error) did not come from the collector: as if
       // nothing had answered.
       const reply = r.ok ? await r.json() : null;
@@ -276,7 +332,23 @@ export function outbox(url, send = fetch, now = Date.now) {
       // The id back: the collector holds exactly the body that was just sent, whatever was removed here meanwhile.
       // It says how many of its post records it stored.
       const sent = q.batch.posts?.length || 0;
-      if (reply.id === q.batch.id) return delivered(q.batch.id, Number.isInteger(reply.received) && reply.received >= 0 && reply.received <= sent ? reply.received : sent);
+      if (reply.id === q.batch.id) return delivered(q.batch.id, Number.isInteger(reply.received) && reply.received >= 0 && reply.received <= sent ? reply.received : sent, reply.early===true, reply.earlyAvailable===true);
+      if(early){
+        const saved=read();
+        if(saved?.batch?.id!==q.batch.id || reply.error!=="defer" || saved.attempt!==1)return;
+        // Only an explicit refusal of the first attempt guarantees nothing was committed.
+        const p=saved.pending,b=saved.batch;
+        if(p.detections+b.detections>LIMITS.detections || p.chars+b.chars>LIMITS.chars || p.activeDays+b.activeDays>LIMITS.activeDays)return;
+        if(!p.detections)p.lastDay=b.lastDay;
+        for(const k of ["detections","chars","manual","activeDays"])p[k]+=b[k];
+        b.scores.forEach((n,i)=>p.scores[i]+=n);
+        deferTimings(saved);
+        saved.next=saved.regularAt;
+        saved.suppressed=true;
+        delete saved.attempt; delete saved.batch; delete saved.regularAt;
+        save(saved);
+        return;
+      }
       // "conflict": the collector holds this id with other contents. That happens only when post records of a batch
       // it had already received were no longer on this computer when the batch was sent again. It is in.
       if (reply.error === "conflict") return delivered(q.batch.id, null);
@@ -293,7 +365,10 @@ export function outbox(url, send = fetch, now = Date.now) {
       // "invalid": a collector that does not take them), they are left behind and the counts go under the same id
       // at the next retry. Plain counts that are refused will never be accepted: do not keep sending them.
       if ((reply.error==="invalid" || reply.error==="size") && q.batch.schema===6) withoutPosts(saved.batch);
-      else if (reply.error==="invalid") { delete saved.batch; delete saved.attempt; delete saved.heard; saved.next=now()+DAY; }
+      else if (reply.error==="invalid") {
+        if(relay)closeTimings(saved,now(),true);
+        delete saved.batch; delete saved.attempt; delete saved.heard; saved.next=now()+DAY;
+      }
       save(saved);
     } finally { controller = null; }
   }

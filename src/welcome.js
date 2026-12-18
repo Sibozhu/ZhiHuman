@@ -1,5 +1,5 @@
 import { ext } from "./ext.js";
-import { endpoint } from "./community.js";
+import { endpoint, pilot } from "./community.js";
 // Shown once after installing. The button opens the side panel and starts the model download there.
 const MODEL = __MODEL__;
 const $ = (id) => document.getElementById(id);
@@ -21,5 +21,6 @@ $("start").addEventListener("click", async () => {
 });
 if (!MODEL.remote) { $("start").hidden = true; $("next").hidden = false; }
 $("stats-note").hidden = !endpoint;
+if(pilot)$("stats-note").firstChild.textContent="回传内测默认关闭。可在侧边栏同意通过 Cloudflare 向 Google 分享每日汇总，再到设置单独开启提前回传。";
 // The same page the side panel's statistics card points to.
 $("stats-what").href = new URL("privacy/#stats", __SITE__).href;

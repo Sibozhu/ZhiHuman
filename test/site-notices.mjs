@@ -97,12 +97,12 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   const parts = body.split(/(?=<h[23] id=)/).filter((s) => s.trim());
   const ids = [];
   for (const part of parts) {
-    const id = /^<h[23] id="([a-z]+)"/.exec(part)?.[1];
+    const id = /^<h[23] id="([a-z-]+)"/.exec(part)?.[1];
     assert.ok(id, part.slice(0, 60));
     ids.push(id);
     // The two sharing items share one opening, with no 「细节」 of its own; it is counted like the others.
     const m = id === "stats" ? /^<h2 id="stats">使用统计与帖子信息<\/h2>\s*(<p>[^]*?<\/p>)\s*$/.exec(part)
-      : /^<h[23] id="[a-z]+">[^<]+<\/h[23]>\s*((?:<p>[\s\S]*?<\/p>\s*){1,2})<details>\s*<summary>细节<\/summary>[\s\S]*<\/details>\s*$/.exec(part);
+      : /^<h[23] id="[a-z-]+">[^<]+<\/h[23]>\s*((?:<p>[\s\S]*?<\/p>\s*){1,2})<details>\s*<summary>细节<\/summary>[\s\S]*<\/details>\s*$/.exec(part);
     assert.ok(m, `${id}: a sentence or two, then 细节`);
     // One or two sentences: at most two 。, and nothing after the last one.
     const opening = text(m[1]).replace(/\s+/g, " ");
@@ -120,8 +120,10 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   for (const s of ["Google", "Cloudflare", "Hugging Face", "魔搭", "B 站", "豆瓣", "PDF 所在网站", "「反馈问题或建议」", "飞书", "版本、浏览器和运行方式"]) assert.ok(parties.includes(s), `parties: ${s}`);
   const panel = readFileSync(join(ROOT, "src", "sidepanel.js"), "utf8");
   assert.ok(panel.includes('"https://my.feishu.cn/share/base/form/') && /"版本": __VERSION__, "浏览器":[^\n]*"运行方式"/.test(panel), "what the page says of the form is what the panel does");
-  assert.deepEqual(ids, ["local", "stats", "usage", "posts", "appeals", "models", "userscript", "macos", "contact"]);
-  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 8);
+  assert.deepEqual(ids, ["local", "stats", "sync-pilot", "usage", "posts", "appeals", "models", "userscript", "macos", "contact"]);
+  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 9);
+  const pilot = POLICY.split('id="sync-pilot"')[1].split('id="usage"')[0];
+  for (const s of ["都默认关闭", "Cloudflare", "正式汇总", "50 次", "15～30 分钟", "至少间隔 2 小时", "试算和请求计数不上传"]) assert.ok(pilot.includes(s), s);
   assert.ok(!/<details[^>]*\sopen\b/.test(POLICY), "none opened in the source");
   // What a store's privacy policy must say is still there, inside.
   for (const s of ["保存多久", "长期保存", "卸载扩展会删除它在本机保存的全部数据", "B 站封面的本机检测结果和摘录", "Google LLC（美国）", "Cloudflare, Inc.（美国）", "卸载扩展", "不再记录", "有限使用", "mailto:siboz1995@gmail.com", "https://github.com/Sibozhu/ZhiHuman/issues"]) assert.ok(POLICY.includes(s), s);
@@ -240,7 +242,7 @@ try {
     for (const width of [1440, 390]) {
       const page = await open("privacy/", width);
       const state = await page.$$eval("main details", (ds) => ds.map((d) => ({ open: d.open, hidden: [...d.children].filter((c) => c.tagName !== "SUMMARY").every((c) => !c.checkVisibility()), summary: d.firstElementChild.tagName + " " + d.firstElementChild.textContent, h: d.firstElementChild.getBoundingClientRect().height })));
-      assert.equal(state.length, 8);
+      assert.equal(state.length, 9);
       for (const s of state) {
         assert.deepEqual([s.open, s.hidden, s.summary], [false, true, "SUMMARY 细节"]);
         assert.ok(s.h >= 44, `a 44 px target (${s.h})`);

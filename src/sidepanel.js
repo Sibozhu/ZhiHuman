@@ -1,4 +1,4 @@
-import { endpoint } from "./community.js";
+import { endpoint, pilot } from "./community.js";
 import { mountCommunity } from "./community_panel.js";
 import { mountActivity } from "./activity_panel.js";
 import { sourceOf } from "./activity.js";
@@ -79,7 +79,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
   const net = document.getElementById("foot-net");
   if (net) {
     const a = document.createElement("a"); a.href = new URL("privacy/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.className = "link"; a.textContent = "详情";
-    net.append((endpoint ? "除了发送使用统计，" : "") + "联网只用于" + (REMOTE ? "下载模型、" : "")
+    net.append((pilot ? "除了经你同意的使用统计和帖子信息，" : endpoint ? "除了发送使用统计，" : "") + "联网只用于" + (REMOTE ? "下载模型、" : "")
       + "每天更新一次被申诉帖子的名单，以及读取你要检测的 PDF、B 站字幕和豆瓣正文。", a);
   }
   const foot = document.getElementById("foot-allow");
