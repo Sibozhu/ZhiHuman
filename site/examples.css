@@ -13,6 +13,11 @@
 .setup[open] summary:before { content: "−" }
 .setup div{margin-top:6px;max-width:31em}.setup a{white-space:nowrap}
 #start { padding-block: 35px 14px }
+@media (min-width: 901px) { #other-installs { grid-template-columns: repeat(5, minmax(0,1fr)) } }
+@media (max-width: 900px) {
+  #other-installs { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  #other-installs a:first-child { grid-column: 1 / -1 }
+}
 #platforms,#reader { --page: #fff; --main: #171f2b; --dim: #748193; --sep: #e9ecf0; --zf: #1268df; --zp: #eaf3ff; --bf: #ec5c8f; --df: #16804c; --link: #316999; --dg: #f0f6f3; --stars: #ed9521; font-family: var(--sans); min-width: 0 }
 :root[data-tone=dark] :is(#platforms,#reader) { --page: #1d232c; --main: #f3f3f4; --dim: #a7b0be; --sep: #383f49; --zf: #86b8ff; --zp: #243955; --bf: #ff85b1; --df: #6cc895; --link: #88bae4; --dg: #1d3029; --stars: #ffb04a }
 :is(#platforms,#reader) button:not(.example-badge) { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0 }

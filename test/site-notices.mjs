@@ -194,7 +194,7 @@ await test("privacy: the anchors that pages, the extension and the READMEs link 
 // ---------------------------------------------------------------------------------------------------------------
 // 2. 「不用于学术审查」.
 
-const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "privacy/edge/", "changelog/"];
+const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/edge/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "privacy/edge/", "changelog/"];
 await test("academic: the home page's line under the install links, and nothing else on it", () => {
   const home = read("index.html");
   const line = `<p class="academic-note"><svg class="cap" viewBox="0 0 24 24"`;
@@ -204,6 +204,31 @@ await test("academic: the home page's line under the install links, and nothing 
   assert.ok(note.includes('<a href="install/chrome/#academic">为什么 →</a>'));
   assert.ok(note.includes('aria-hidden="true"'), "the icon is not read out");
   assert.match(home, /<p class="home-note"><a href="install\/chrome\/#manual-install">商店打不开？用 ZIP 安装<\/a>[^\n]*?<\/p>\s*<details class="setup">[^]*?<\/details>\s*<p class="academic-note">/, "with the install links and setup instructions");
+});
+
+await test("Edge: a working ZIP before publication, the real store version afterwards", async () => {
+  const { edgeBadge, edgeListing, roadmap } = await import("../scripts/roadmap.mjs");
+  const site = "https://zhihuman.web.app/";
+  const store = roadmap.edgeStore;
+  const guide = read("install/edge/index.html");
+  assert.ok(read("index.html").includes('href="install/edge/"'));
+  assert.ok(read("install/index.html").includes('href="edge/"'));
+  assert.ok(guide.includes("/releases/latest/download/zhihuman-edge.zip"));
+  for (const phrase of ["edge://extensions", "manifest.json", "../../privacy/edge/", "重新加载"]) assert.ok(guide.includes(phrase));
+  assert.equal(guide.includes("microsoftedge.microsoft.com/addons/detail/"), store.published);
+  assert.equal(guide.includes("暂未上架"), !store.published);
+  assert.ok(read("privacy/edge/index.html").includes('id="platforms"'));
+  for (const [file, lang] of [["README.md", "zh"], ["README.en.md", "en"]]) {
+    const md = readFileSync(join(ROOT, file), "utf8");
+    assert.ok(md.includes(edgeBadge(lang, site)));
+    assert.ok(md.includes("chrome-web-store/v/") && md.includes("label=Chrome%20Web%20Store&"));
+    const pending = edgeBadge(lang, site, { ...store, published: false });
+    assert.ok(pending.includes(site + "install/edge/") && !pending.includes(store.id));
+    const published = { ...store, published: true };
+    const live = edgeBadge(lang, site, published);
+    assert.ok(live.includes(edgeListing(published)) && live.includes("query=%24.version"));
+    assert.ok(edgeListing(published).endsWith("/detail/" + store.id));
+  }
 });
 
 await test("Chrome: installation options and first use are distinct and accessible", () => {
