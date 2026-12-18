@@ -534,11 +534,14 @@ ${body}
   });
 }
 
+const firstDownload = `<li>从 v1.1.0 起，首次安装时引导页会自动从魔搭下载约 653 MB 的模型。可以暂停和续传，下载时就能点示例分数查看高亮。</li>
+    <li>浏览器报告省流模式、蜂窝网络或离线时，请联网后点<strong>下载模型</strong>。部分手机热点无法识别，使用热点时请留意流量。</li>`;
+
 function chromeGuide() {
   return installGuide({
     channel: "chrome", title: "安装 Chrome 扩展",
     shortcuts: [["first-use", "首次使用"], ["auto-mark", "自动标记"], ["zhihu", "知乎"], ["bilibili", "B 站"], ["douban", "豆瓣"], ["pdf", "PDF"], ["update", "更新"]],
-    intro: "需要 Chrome 121 或更新版本。当前检测中文，首次从魔搭下载约 653 MB 模型，支持断点续传。",
+    intro: "需要 Chrome 121 或更新版本。当前检测中文，首次需从魔搭下载约 653 MB 的模型。",
     hint: true,
     actions: `${chromeStoreButton()}<a href="#manual-install">商店打不开？用 ZIP 安装</a>`,
     body: `
@@ -558,8 +561,8 @@ function chromeGuide() {
 
   <h2 id="first-use">首次使用</h2>
   <ol>
-    <li>安装后会打开引导页，点<strong>打开侧边栏并下载</strong>。也可以在 Chrome 工具栏的扩展程序菜单点<strong>人乎</strong>，打开侧边栏。</li>
-    <li>如果下载还没开始，点侧边栏的<strong>下载模型</strong>。下载期间可以先<a href="../../#install">试试两条示例回答</a>，点分数看哪些句子带有信号。</li>
+    ${firstDownload}
+    <li>如使用 v1.0.0，请点<strong>打开侧边栏并下载</strong>。关闭了引导页也可以从工具栏打开<strong>人乎</strong>，在侧边栏继续下载。<a href="../../#install">试读示例回答</a></li>
     <li>模型就绪后打开<a href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">知乎推荐页</a>，在满 200 字的回答旁看标记。也可以打开文章，点<strong>检测当前页面</strong>，或把文字粘贴到侧边栏。</li>
   </ol>
 
@@ -587,7 +590,7 @@ function chromeGuide() {
   <p>还可以查看读书笔记、日记、广播、首页动态、活动详情和豆列长文。小组列表按需读取公开主帖，详情页仅在能确认访客可读时分别检测主帖与长回复。小组单帖明确要求登录时会跳过该帖。遇到限流时，悬停「暂缓读取」查看预计恢复时间。搜索页会标记可识别的长文和摘要，跳过普通作品条目。「摘要」表示只检测了页面显示的片段。通过侧边栏的<strong>自动标记 → 豆瓣</strong>可以关闭这项功能。</p>
 
   <h2 id="update">更新扩展</h2>
-  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。收到 v1.0.0 后，请在侧边栏点<strong>更新模型</strong>。如果已装好 v0.24.1 的模型，只需从魔搭下载约 618 MB。下载中断后可以续传。</p>
+  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。已装好人乎 0.8 模型的用户升级到 v1.1.0 无需重新下载。若仍在使用 v0.24.1 的模型，请在侧边栏点<strong>更新模型</strong>，从魔搭下载约 618 MB。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的页面。</p>`,
   });
 }
@@ -607,7 +610,8 @@ function firefoxGuide() {
 
   <h2>首次使用</h2>
   <ol>
-    <li>安装后会打开一个引导页，点<strong>打开侧边栏并下载</strong>。也可以点工具栏里的<strong>人乎</strong>图标，在侧边栏里点<strong>下载模型</strong>。首次下载约 653 MB。</li>
+    ${firstDownload}
+    <li>若已关闭引导页，点工具栏里的<strong>人乎</strong>，在侧边栏继续下载。</li>
     <li>准备好后，点工具栏图标可以检测当前页面、选区或粘贴文字。</li>
     <li>刷知乎时，回答旁会自动出现检测标记。在侧栏开启<strong>在网页中高亮</strong>后，展开一条回答或点它的标记即可高亮其中有 AI 信号的句子。</li>
   </ol>
