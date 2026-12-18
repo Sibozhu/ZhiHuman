@@ -1017,16 +1017,17 @@ ${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>$
 </section>`,
   });
 }
-function privacyPage() {
+function privacyPage(edge = false) {
+  const heading = edge ? "Microsoft Edge 版隐私政策" : "隐私政策";
   return page({
-    path: "privacy/", title: "隐私政策 · 人乎（ZhiHuman）", csp: true,
-    description: "人乎（ZhiHuman）处理哪些数据、保存在哪里、会连接哪些外部服务。",
+    path: edge ? "privacy/edge/" : "privacy/", title: heading + " · 人乎（ZhiHuman）", csp: true,
+    description: edge ? "Microsoft Edge 版人乎的本机检测、使用统计、帖子分享、公开申诉和删除方式。" : "人乎（ZhiHuman）处理哪些数据、保存在哪里、会连接哪些外部服务。",
     body: `
 <section class="wrap page-head guide-head">
-  <h1>隐私政策</h1>
+  <h1>${heading}</h1>
 </section>
 <section class="wrap prose guide-body policy">
-${readFileSync(join(ROOT, "site", "privacy.html"), "utf8")}
+${readFileSync(join(ROOT, "site", edge ? "privacy-edge.html" : "privacy.html"), "utf8")}
 </section>`,
   });
 }
@@ -1034,7 +1035,7 @@ ${readFileSync(join(ROOT, "site", "privacy.html"), "utf8")}
 export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "changelog", "roadmap", "install", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "privacy/edge", "changelog", "roadmap", "install", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
   // Keep the license URL for older cached copies of the home page.
   for (const notice of ["notoserifsc-OFL.txt", "caveat-OFL.txt"]) {
     copyFileSync(join(ROOT, "site", "fonts", notice), join(out, "assets", notice));
@@ -1048,7 +1049,7 @@ export function buildSite(out) {
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
   const pages = [["", home], ["roadmap/", roadmapPage], ["install/", installIndex], ["install/chrome/", chromeGuide], ["install/firefox/", firefoxGuide],
     ["install/tampermonkey/", tampermonkeyGuide], ["install/dsh/", dshGuide], ["install/macos/", macosGuide],
-    ["allowlist/", boardPage], ["review/new/", newAppealPage], ["submit/", submitForward], ["privacy/", privacyPage], ["changelog/", changelogPage]];
+    ["allowlist/", boardPage], ["review/new/", newAppealPage], ["submit/", submitForward], ["privacy/", privacyPage], ["privacy/edge/", () => privacyPage(true)], ["changelog/", changelogPage]];
   for (const [path, render] of pages) writeFileSync(join(out, path, "index.html"), MIRROR ? moved(path) : render());
   // Every appeal's address is answered by this one page (the hosting rewrite of /review/**). The old copy has none:
   // its 404 page sends an appeal's address on.

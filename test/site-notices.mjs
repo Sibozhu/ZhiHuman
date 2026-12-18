@@ -74,6 +74,17 @@ await test("了解人乎 links to the same published works from the home page an
 // ---------------------------------------------------------------------------------------------------------------
 // 1. The privacy page.
 
+await test("Edge privacy notice covers the store build and both existing extension entry points", () => {
+  const edge = read("privacy/edge/index.html");
+  const index = read("privacy/index.html");
+  assert.ok(index.includes('href="edge/"') && index.includes('href="edge/#stats"'));
+  assert.ok(edge.includes("Microsoft Edge 版隐私政策") && !edge.includes("Chrome 正式版"));
+  for (const text of ["使用统计默认开启", "默认都关闭", "随机安装编号", "提前回传", "作者昵称", "长期保存", "删除", "Cloudflare", "Google", "ModelScope", "English summary"])
+    assert.ok(edge.includes(text), text);
+  for (const [, id] of edge.matchAll(/href="#([a-zA-Z0-9_-]+)"/g))
+    assert.ok(edge.includes('id="' + id + '"'), id);
+});
+
 await test("privacy: 「一眼看懂」 comes first, 6–7 points of one sentence each, with what the owner asked for", () => {
   const at = POLICY.indexOf('<h2 id="glance">一眼看懂</h2>');
   assert.ok(at > 0 && at < POLICY.indexOf("<h2", at + 1) && POLICY.indexOf("<h2") === at, "the first heading");
@@ -183,7 +194,7 @@ await test("privacy: the anchors that pages, the extension and the READMEs link 
 // ---------------------------------------------------------------------------------------------------------------
 // 2. 「不用于学术审查」.
 
-const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "changelog/"];
+const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "privacy/edge/", "changelog/"];
 await test("academic: the home page's line under the install links, and nothing else on it", () => {
   const home = read("index.html");
   const line = `<p class="academic-note"><svg class="cap" viewBox="0 0 24 24"`;
