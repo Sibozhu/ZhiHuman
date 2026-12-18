@@ -9,6 +9,9 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.3.0", date: "2026-12-19", kind: "feature", items: [
+    { text: "设置中新增「分享分平台汇总」，默认关闭。开启后，仅将此后各平台的检测次数和分数总和随使用统计发送。可以单独关闭，无需分享帖子信息。" },
+  ] },
   { version: "1.2.2", date: "2026-12-18", kind: "feature", items: [
     { text: "知乎、B 站和豆瓣优先检测鼠标停留或键盘选中的内容。B 站会优先处理正在播放的视频。" },
     { text: "等字幕或豆瓣长评时提前加载本机模型。检测规则不变时，升级后可沿用本周的 B 站封面结果。" },

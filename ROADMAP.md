@@ -5,6 +5,7 @@
 
 ## 最近进展
 
+- **可单独选择分享分平台汇总。** Chrome 和 Edge 的「分享分平台汇总」默认关闭。开启后，仅将此后各平台的检测次数和 AI 信号分数总和随使用统计发送，无需分享帖子信息。 [v1.3.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.3.0)
 - **优先检测正在看的内容，模型可在后台下载。** 知乎、B 站和豆瓣优先处理鼠标停留或键盘选中的内容。关闭引导页和侧边栏后，模型仍会下载。回到侧边栏即可查看进度。 [v1.2.2](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.2.2)
 - **首次安装自动下载模型，边下边看示例。** 引导页支持暂停和续传。检测到省流模式、蜂窝网络或离线时，等你手动开始。点示例分数即可试用句子高亮。 [v1.1.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.1.0)
 - **浏览器扩展升级至人乎 0.8 模型。** 在侧边栏更新模型，检测仍在本机完成。新旧模型都支持一键申诉。使用统计按北京日期区分当天检测和补报。 [v1.0.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.0.0)

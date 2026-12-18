@@ -31,7 +31,7 @@ const buildAt = (out, env) => {
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return r;
 };
-const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "changelog/"];
+const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/edge/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "changelog/"];
 const APPEAL_PAGES = ["allowlist/index.html", "review/claim.html", "review/new/index.html"];
 const read = (out, f) => readFileSync(join(out, f), "utf8");
 const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

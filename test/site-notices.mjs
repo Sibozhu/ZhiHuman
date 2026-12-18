@@ -74,6 +74,17 @@ await test("了解人乎 links to the same published works from the home page an
 // ---------------------------------------------------------------------------------------------------------------
 // 1. The privacy page.
 
+await test("Edge privacy notice covers the store build and both existing extension entry points", () => {
+  const edge = read("privacy/edge/index.html");
+  const index = read("privacy/index.html");
+  assert.ok(index.includes('href="edge/"') && index.includes('href="edge/#stats"'));
+  assert.ok(edge.includes("Microsoft Edge 版隐私政策") && !edge.includes("Chrome 正式版"));
+  for (const text of ["使用统计默认开启", "默认都关闭", "随机安装编号", "提前回传", "作者昵称", "长期保存", "删除", "Cloudflare", "Google", "ModelScope", "English summary"])
+    assert.ok(edge.includes(text), text);
+  for (const [, id] of edge.matchAll(/href="#([a-zA-Z0-9_-]+)"/g))
+    assert.ok(edge.includes('id="' + id + '"'), id);
+});
+
 await test("privacy: 「一眼看懂」 comes first, 6–7 points of one sentence each, with what the owner asked for", () => {
   const at = POLICY.indexOf('<h2 id="glance">一眼看懂</h2>');
   assert.ok(at > 0 && at < POLICY.indexOf("<h2", at + 1) && POLICY.indexOf("<h2") === at, "the first heading");
@@ -129,8 +140,8 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   for (const s of ["Google", "Cloudflare", "Hugging Face", "魔搭", "B 站", "豆瓣", "PDF 所在网站", "「反馈问题或建议」", "飞书", "版本、浏览器和运行方式"]) assert.ok(parties.includes(s), `parties: ${s}`);
   const panel = readFileSync(join(ROOT, "src", "sidepanel.js"), "utf8");
   assert.ok(panel.includes('"https://my.feishu.cn/share/base/form/') && /"版本": __VERSION__, "浏览器":[^\n]*"运行方式"/.test(panel), "what the page says of the form is what the panel does");
-  assert.deepEqual(ids, ["local", "stats", "adaptive", "sync-pilot", "usage", "posts", "appeals", "models", "userscript", "macos", "contact"]);
-  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 10);
+  assert.deepEqual(ids, ["local", "stats", "adaptive", "sync-pilot", "usage", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
+  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 11);
   const adaptive = POLICY.split('id="adaptive"')[1].split('id="sync-pilot"')[0];
   for(const rule of [/默认关闭/, /Cloudflare/, /50 次新检测/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
   const pilot = POLICY.split('id="sync-pilot"')[1].split('id="usage"')[0];
@@ -183,7 +194,7 @@ await test("privacy: the anchors that pages, the extension and the READMEs link 
 // ---------------------------------------------------------------------------------------------------------------
 // 2. 「不用于学术审查」.
 
-const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "changelog/"];
+const PAGES = ["", "roadmap/", "install/", "install/chrome/", "install/edge/", "install/firefox/", "install/tampermonkey/", "install/dsh/", "install/macos/", "allowlist/", "review/new/", "privacy/", "privacy/edge/", "changelog/"];
 await test("academic: the home page's line under the install links, and nothing else on it", () => {
   const home = read("index.html");
   const line = `<p class="academic-note"><svg class="cap" viewBox="0 0 24 24"`;
@@ -193,6 +204,31 @@ await test("academic: the home page's line under the install links, and nothing 
   assert.ok(note.includes('<a href="install/chrome/#academic">为什么 →</a>'));
   assert.ok(note.includes('aria-hidden="true"'), "the icon is not read out");
   assert.match(home, /<p class="home-note"><a href="install\/chrome\/#manual-install">商店打不开？用 ZIP 安装<\/a>[^\n]*?<\/p>\s*<details class="setup">[^]*?<\/details>\s*<p class="academic-note">/, "with the install links and setup instructions");
+});
+
+await test("Edge: a working ZIP before publication, the real store version afterwards", async () => {
+  const { edgeBadge, edgeListing, roadmap } = await import("../scripts/roadmap.mjs");
+  const site = "https://zhihuman.web.app/";
+  const store = roadmap.edgeStore;
+  const guide = read("install/edge/index.html");
+  assert.ok(read("index.html").includes('href="install/edge/"'));
+  assert.ok(read("install/index.html").includes('href="edge/"'));
+  assert.ok(guide.includes("/releases/latest/download/zhihuman-edge.zip"));
+  for (const phrase of ["edge://extensions", "manifest.json", "../../privacy/edge/", "重新加载"]) assert.ok(guide.includes(phrase));
+  assert.equal(guide.includes("microsoftedge.microsoft.com/addons/detail/"), store.published);
+  assert.equal(guide.includes("暂未上架"), !store.published);
+  assert.ok(read("privacy/edge/index.html").includes('id="platforms"'));
+  for (const [file, lang] of [["README.md", "zh"], ["README.en.md", "en"]]) {
+    const md = readFileSync(join(ROOT, file), "utf8");
+    assert.ok(md.includes(edgeBadge(lang, site)));
+    assert.ok(md.includes("chrome-web-store/v/") && md.includes("label=Chrome%20Web%20Store&"));
+    const pending = edgeBadge(lang, site, { ...store, published: false });
+    assert.ok(pending.includes(site + "install/edge/") && !pending.includes(store.id));
+    const published = { ...store, published: true };
+    const live = edgeBadge(lang, site, published);
+    assert.ok(live.includes(edgeListing(published)) && live.includes("query=%24.version"));
+    assert.ok(edgeListing(published).endsWith("/detail/" + store.id));
+  }
 });
 
 await test("Chrome: installation options and first use are distinct and accessible", () => {
@@ -272,7 +308,7 @@ try {
     for (const width of [1440, 390]) {
       const page = await open("privacy/", width);
       const state = await page.$$eval("main details", (ds) => ds.map((d) => ({ open: d.open, hidden: [...d.children].filter((c) => c.tagName !== "SUMMARY").every((c) => !c.checkVisibility()), summary: d.firstElementChild.tagName + " " + d.firstElementChild.textContent, h: d.firstElementChild.getBoundingClientRect().height })));
-      assert.equal(state.length, 10);
+      assert.equal(state.length, 11);
       for (const s of state) {
         assert.deepEqual([s.open, s.hidden, s.summary], [false, true, "SUMMARY 细节"]);
         assert.ok(s.h >= 44, `a 44 px target (${s.h})`);

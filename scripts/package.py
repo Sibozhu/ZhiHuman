@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from shutil import copyfile
 from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -66,6 +67,10 @@ def write_zip(target, base, source=None):
 write_zip(out / "zhihuman-chrome.zip", root)
 # Chrome Web Store: the store requires manifest.json at the root of the ZIP.
 write_zip(out / "zhihuman-chrome-web-store.zip", dist)
+# Edge uses the same MV3 build. Keep manifest.json at the root for Partner Center
+# and for readers loading the extracted folder from edge://extensions.
+copyfile(out / "zhihuman-chrome-web-store.zip", out / "zhihuman-edge.zip")
+print(f"v{manifest['version']} release/zhihuman-edge.zip (same files as Chrome Web Store)")
 # Firefox: loaded as a temporary add-on straight from the ZIP, manifest.json at the root. Built by npm run build:firefox.
 firefox = root / "dist-firefox"
 if (firefox / "manifest.json").is_file():

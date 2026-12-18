@@ -21,7 +21,7 @@ const send=async (url,opts)=>{
   if(url===gate) {
     assert.equal(batch.schema,4);
     assert.equal(typeof batch.lastDay,"number");
-    assert.deepEqual(Object.keys(batch).sort(),["id","install","schema","activeDays","manual","chars","scores","lastDay","detections",...(batch.early?["early"]:[])].sort());
+    assert.deepEqual(Object.keys(batch).sort(),["id","install","schema","activeDays","manual","chars","scores","lastDay","detections",...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
   }
   sent.push({url,batch});
   if (handler) return handler(batch,opts);
@@ -69,12 +69,13 @@ assert.equal(sent.at(-1).url,direct);
 assert(!state().earlyAvailable);
 values.set(POSTS,"0");add(50);await flush(wake());
 assert(state().earlyAvailable);
-time+=3*hour;add(51);
+time+=3*hour;values.set(next.PLATFORM_SHARE,"1");for(let i=0;i<51;i++)box.add(201,45,false,"douban");
 const deadline=state().next;
 handler=()=>Response.json({error:"defer"});
 await flush(wake());assert.equal(wake(),deadline);assert.equal(state().pending.detections,51);
 handler=null;await flush(wake());
 assert.equal(sent.at(-1).batch.detections,51);
+assert.deepEqual(sent.at(-1).batch.platforms,[0,0,0,0,51,2295,0,0]);values.delete(next.PLATFORM_SHARE);
 time+=3*hour;add(55);
 const normal=state().next;
 handler=()=>{throw Error("ACK lost");};

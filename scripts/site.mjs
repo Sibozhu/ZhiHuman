@@ -24,7 +24,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LIST, TEXT } from "../src/appeal_rules.js";
 import { CHANGELOG, compareVersions } from "../src/changelog.js";
-import { about, publicationDate, roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
+import { about, publicationDate, roadmap, updateLink, recommendLink, sampleLink, edgeListing, syncRoadmapDocs } from "./roadmap.mjs";
 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
 // The totals as they stand when the site is built: the first screen shows them at once and then follows the
@@ -95,6 +95,8 @@ const appealsData = () => `data-endpoint="${esc(APPEALS_ENDPOINT)}" data-sitekey
 // The newest published extension release, whatever version main has reached. Desktop releases are published with
 // --latest=false, so "latest" is always an extension release.
 const ZIP = `${GH}/releases/latest/download/zhihuman-chrome.zip`;
+const EDGE_ZIP = `${GH}/releases/latest/download/zhihuman-edge.zip`;
+const EDGE_STORE = edgeListing();
 const FIREFOX_ZIP = `${GH}/releases/latest/download/zhihuman-firefox.zip`;
 const CHROME_STORE = "https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio";
 const [owner, repoName] = REPO.split("/");
@@ -374,6 +376,7 @@ function home() {
 </section>
 <section class="wrap home-hero" id="start" aria-label="其他安装方式">
   <nav id="other-installs" class="channel-strip" aria-label="其他安装方式">
+    <a href="install/edge/"><strong>Microsoft Edge ${arrow}</strong><span>${EDGE_STORE ? "商店或 ZIP 安装" : "下载 ZIP 安装"}</span></a>
     <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
     <a href="install/tampermonkey/"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
     <a href="install/dsh/"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
@@ -478,6 +481,7 @@ function copyBox(id, text, label) {
 // The ways to install, in the order of the overview page: who each one suits, in one sentence.
 const CHANNELS = [
   { channel: "chrome", name: "Chrome 扩展", suits: "适合大多数人：从商店安装、自动更新，在知乎、B 站和豆瓣边读边看分数。", recommended: true },
+  { channel: "edge", name: "Microsoft Edge", suits: EDGE_STORE ? "从 Microsoft Edge Add-ons 安装并自动更新，也可手动安装 ZIP。" : "下载并解压 ZIP，在 Edge 扩展页加载。手动安装后需自行更新。" },
   { channel: "firefox", name: "Firefox 版", suits: "适合用 Firefox 的人：功能和 Chrome 版相近，还没有上架，重启 Firefox 后要重新载入。" },
   { channel: "tampermonkey", name: "油猴脚本", suits: "适合已经装了 Tampermonkey、只想在知乎逐条标记回答的人。" },
   { channel: "dsh", name: "DSH Web 插件", suits: "适合用 DeepSeek Harness Web 的人：在它的面板里粘贴文字检测。" },
@@ -487,7 +491,7 @@ const CHANNELS = [
 function installIndex() {
   return page({
     path: "install/", title: "安装 · 人乎（ZhiHuman）",
-    description: "人乎的五种安装方式：Chrome 扩展、Firefox 版、油猴脚本、DSH Web 插件和 macOS 桌面版，各适合谁。",
+    description: "在 Chrome、Microsoft Edge 和 Firefox 安装人乎，也可选择油猴脚本、DSH Web 插件或 macOS 桌面版。",
     body: `
 <section class="wrap page-head">
   <h1>安装人乎</h1>
@@ -593,6 +597,33 @@ function chromeGuide() {
   <h2 id="update">更新扩展</h2>
   <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。已装好人乎 0.8 模型的用户升级到 ${esc(RELEASED)} 无需重新下载。若仍在使用 v0.24.1 的模型，请在侧边栏点<strong>更新模型</strong>，从魔搭下载约 618 MB。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的页面。</p>`,
+  });
+}
+
+function edgeGuide() {
+  const zip = `<a class="btn${EDGE_STORE ? "" : " primary"}" href="${esc(EDGE_ZIP)}">下载 Edge ZIP ${arrow}</a>`;
+  return installGuide({
+    channel: "edge", title: "安装 Microsoft Edge 扩展",
+    intro: "使用电脑上的 Microsoft Edge 检测中文。首次使用需从魔搭下载约 653 MB 的模型。",
+    hint: true,
+    actions: EDGE_STORE ? ext(EDGE_STORE, `从 Microsoft Edge Add-ons 安装 ${arrow}`, "btn primary") + zip : zip,
+    body: `
+  <p>${EDGE_STORE ? "从商店安装后，Edge 会自动更新扩展。也可以选择下方的手动安装方式。" : "Microsoft Edge Add-ons 暂未上架。现在可用 GitHub 正式版 ZIP 手动安装。"}</p>
+  <h2 id="manual-install">用 ZIP 手动安装</h2>
+  <ol>
+    <li>解压 <code>zhihuman-edge.zip</code>，将文件夹放在可以长期保留的位置。</li>
+    <li>在地址栏打开 <code>edge://extensions</code>，开启<strong>开发人员模式</strong>。</li>
+    <li>点<strong>加载解压缩的扩展</strong>，选择直接包含 <code>manifest.json</code> 的文件夹。刷新已打开的网页。</li>
+  </ol>
+  <h2 id="first-use">首次使用</h2>
+  <ol>
+    ${firstDownload}
+    <li>模型就绪后打开知乎或豆瓣，在满 200 字的内容旁查看分数。B 站需要在「自动标记」里单独开启并授权。</li>
+  </ol>
+  <p>使用统计默认开启，可在侧边栏关闭。从 v1.3.0 起可单独选择分享分平台汇总，默认关闭。<a href="../../privacy/edge/">查看 Edge 版隐私政策</a></p>
+  <h2 id="update">更新与切换版本</h2>
+  <p>手动版需要自行更新。用新版 ZIP 解压出的文件替换原文件夹内容，回到 <code>edge://extensions</code> 点击人乎卡片上的重新加载按钮，再刷新网页。</p>
+  <p>如果改用商店版，请先停用手动版，避免重复标记。两份扩展的设置、足迹和模型可能不互通。</p>`,
   });
 }
 
@@ -1017,16 +1048,17 @@ ${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>$
 </section>`,
   });
 }
-function privacyPage() {
+function privacyPage(edge = false) {
+  const heading = edge ? "Microsoft Edge 版隐私政策" : "隐私政策";
   return page({
-    path: "privacy/", title: "隐私政策 · 人乎（ZhiHuman）", csp: true,
-    description: "人乎（ZhiHuman）处理哪些数据、保存在哪里、会连接哪些外部服务。",
+    path: edge ? "privacy/edge/" : "privacy/", title: heading + " · 人乎（ZhiHuman）", csp: true,
+    description: edge ? "Microsoft Edge 版人乎的本机检测、使用统计、帖子分享、公开申诉和删除方式。" : "人乎（ZhiHuman）处理哪些数据、保存在哪里、会连接哪些外部服务。",
     body: `
 <section class="wrap page-head guide-head">
-  <h1>隐私政策</h1>
+  <h1>${edge ? "Edge 版隐私政策" : heading}</h1>
 </section>
 <section class="wrap prose guide-body policy">
-${readFileSync(join(ROOT, "site", "privacy.html"), "utf8")}
+${readFileSync(join(ROOT, "site", edge ? "privacy-edge.html" : "privacy.html"), "utf8")}
 </section>`,
   });
 }
@@ -1034,7 +1066,7 @@ ${readFileSync(join(ROOT, "site", "privacy.html"), "utf8")}
 export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "changelog", "roadmap", "install", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "privacy/edge", "changelog", "roadmap", "install", "install/chrome", "install/edge", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
   // Keep the license URL for older cached copies of the home page.
   for (const notice of ["notoserifsc-OFL.txt", "caveat-OFL.txt"]) {
     copyFileSync(join(ROOT, "site", "fonts", notice), join(out, "assets", notice));
@@ -1046,9 +1078,9 @@ export function buildSite(out) {
   // The static CSS mask and optional homepage motion use the same ink.svg.
   if (!MIRROR) copyFileSync(join(ROOT, "site", "valley.js"), join(out, "assets", "valley.js"));
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
-  const pages = [["", home], ["roadmap/", roadmapPage], ["install/", installIndex], ["install/chrome/", chromeGuide], ["install/firefox/", firefoxGuide],
+  const pages = [["", home], ["roadmap/", roadmapPage], ["install/", installIndex], ["install/chrome/", chromeGuide], ["install/edge/", edgeGuide], ["install/firefox/", firefoxGuide],
     ["install/tampermonkey/", tampermonkeyGuide], ["install/dsh/", dshGuide], ["install/macos/", macosGuide],
-    ["allowlist/", boardPage], ["review/new/", newAppealPage], ["submit/", submitForward], ["privacy/", privacyPage], ["changelog/", changelogPage]];
+    ["allowlist/", boardPage], ["review/new/", newAppealPage], ["submit/", submitForward], ["privacy/", privacyPage], ["privacy/edge/", () => privacyPage(true)], ["changelog/", changelogPage]];
   for (const [path, render] of pages) writeFileSync(join(out, path, "index.html"), MIRROR ? moved(path) : render());
   // Every appeal's address is answered by this one page (the hosting rewrite of /review/**). The old copy has none:
   // its 404 page sends an appeal's address on.

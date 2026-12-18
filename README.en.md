@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store%20%C2%B7%20Live&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome Web Store · Live"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome Web Store"></a>
+  <!-- edge:begin --><a href="https://zhihuman.web.app/install/edge/"><img src="https://img.shields.io/badge/Microsoft%20Edge%20Add--ons-Coming%20soon-64748b?style=flat-square" alt="Microsoft Edge Add-ons · Coming soon"></a><!-- edge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
@@ -19,6 +20,7 @@
 </p>
 
 <p align="center">
+  <a href="#microsoft-edge">Edge</a> ·
   <a href="#firefox">Firefox</a> ·
   <a href="#tampermonkey">Tampermonkey</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
@@ -63,6 +65,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | Optional usage totals by platform | [v1.3.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.3.0) |
 | Released | Prioritize what you’re reading and download the model in the background | [v1.2.2](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.2.2) |
 | Released | Try sample answers while the model downloads | [v1.1.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.1.0) |
 | Released | Browser extensions now use the ZhiHuman 0.8 model | [v1.0.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.0.0) |
@@ -99,13 +102,21 @@ Select **今日检测** (Today) at the top of the side panel to see the count an
 
 From v0.23.0, basic usage statistics are on by default in the Chrome extension. You can turn them off from the notice card in the side panel or in settings. About half an hour after you start using it, once five checks have accumulated, it sends the first batch of totals for checks, manual checks, characters, active days and the score distribution to the ZhiHuman statistics service (which runs on Google's cloud). Each subsequent regular batch contains at least five checks and goes out at most once every 24 hours. Starting in v1.0.0, each batch also includes the Beijing calendar date of its latest check to distinguish same-day activity from delayed reports. The time of day is omitted. Every batch carries a random batch ID and this installation's random ID, used only to recognise a batch that is sent again and to enforce delivery limits. Turning statistics off deletes the installation ID together with any unsent counts. Basic statistics never include your account, text or URLs, nor post IDs or reading actions.
 
+From v1.3.0, Chrome and Edge users can opt in to sharing [totals by platform](https://zhihuman.web.app/privacy/#platforms). This setting is off by default. Checks made after you opt in contribute counts and sums of AI signal scores for Zhihu, Bilibili, Douban and other sources. These go out in the same batches. Turning the setting off clears pending platform totals.
+
 Chrome v1.2.0 adds an optional setting to send usage totals early. It starts off. When enabled, Cloudflare forwards aggregate-only batches to Google. Once the service confirms eligibility in a regular receipt, 50 new checks trigger a 15–30 minute wait. At most one extra batch can be sent in 24 hours, at least two hours apart from any other batch. Sharing post information pauses early delivery.
 
-A second item, "分享检测过的帖子信息" (share information about detected posts), is off by default, and the side panel asks about it separately. If you agree, the same batch also carries a record for each post that was detected automatically. Its main fields are: platform, post ID, title, author, publish time, counts such as likes and comments, the score and the number of characters scored, whether you expanded or opened the post, and a fingerprint from which the text cannot be recovered (anyone who has the same text can compute the same fingerprint); the privacy policy has the full list. Records never include the text, and nothing is recorded in private windows. ZhiHuman does not read the account you are signed in to; if the detected post is one you wrote yourself, the author field is you. Records leave in the same batch as the basic statistics, and that batch carries the installation ID; the statistics service does not store that ID with the post records. It does keep rate-limit entries and receipts, so for a while after a delivery a maintainer who can read its database could match a batch, by its time, to a digest of an installation's random ID; ZhiHuman does not do this and does not use it to identify anyone. Records are kept long-term, cannot be withdrawn per person once sent, and are summed up by author (only the maintainer can see that). Records waiting to be sent can be inspected and deleted one by one in settings under “查看并删除待发记录”. Authors can ask for records about their posts to be deleted by email to [siboz1995@gmail.com](mailto:siboz1995@gmail.com) (not public) or in this project's issues (public); the maintainer then also adds the author to a do-not-record list. [Privacy policy (Chinese)](https://zhihuman.web.app/privacy/#stats)
+The separate option "分享检测过的帖子信息" (share information about detected posts) is off by default, and the side panel asks about it separately. If you agree, the same batch also carries a record for each post that was detected automatically. Its main fields are: platform, post ID, title, author, publish time, counts such as likes and comments, the score and the number of characters scored, whether you expanded or opened the post, and a fingerprint from which the text cannot be recovered (anyone who has the same text can compute the same fingerprint); the privacy policy has the full list. Records never include the text, and nothing is recorded in private windows. ZhiHuman does not read the account you are signed in to; if the detected post is one you wrote yourself, the author field is you. Records leave in the same batch as the basic statistics, and that batch carries the installation ID; the statistics service does not store that ID with the post records. It does keep rate-limit entries and receipts, so for a while after a delivery a maintainer who can read its database could match a batch, by its time, to a digest of an installation's random ID; ZhiHuman does not do this and does not use it to identify anyone. Records are kept long-term, cannot be withdrawn per person once sent, and are summed up by author (only the maintainer can see that). Records waiting to be sent can be inspected and deleted one by one in settings under “查看并删除待发记录”. Authors can ask for records about their posts to be deleted by email to [siboz1995@gmail.com](mailto:siboz1995@gmail.com) (not public) or in this project's issues (public); the maintainer then also adds the author to a do-not-record list. [Privacy policy (Chinese)](https://zhihuman.web.app/privacy/#stats)
 
 Test builds once collected a small set of records in an older format, without title or author. New versions no longer send them and the statistics service no longer accepts them; the ones already received remain stored there and are not shown.
 
 Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://zhihuman.web.app/install/chrome/) · [Manual ZIP installation (Chinese)](https://zhihuman.web.app/install/chrome/#manual-install)
+
+### Microsoft Edge
+
+[Edge guide (Chinese)](https://zhihuman.web.app/install/edge/) · [Download the Edge ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-edge.zip) · [Edge privacy](https://zhihuman.web.app/privacy/edge/#english)
+
+Extract the ZIP. Open `edge://extensions`, enable **Developer mode**, select **Load unpacked** and choose the folder containing `manifest.json`. Update manual installations yourself. Enable only one copy of ZhiHuman to avoid duplicate badges.
 
 ### Tampermonkey
 

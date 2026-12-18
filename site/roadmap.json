@@ -52,7 +52,14 @@
       }
     }
   ],
+  "edgeStore": { "id": "bihdgkdhgfdmdonaigiopfidkcfbhgpo", "published": false },
   "updates": [
+    {
+      "kind": "release",
+      "ref": "v1.3.0",
+      "zh": { "title": "可单独选择分享分平台汇总", "detail": "Chrome 和 Edge 的「分享分平台汇总」默认关闭。开启后，仅将此后各平台的检测次数和 AI 信号分数总和随使用统计发送，无需分享帖子信息。" },
+      "en": { "title": "Optional usage totals by platform", "detail": "On Chrome and Edge, you can opt in to sharing counts and sums of AI signal scores by platform. Only new checks count. These totals travel with existing usage reports. Sharing individual posts is a separate choice." }
+    },
     {
       "kind": "release",
       "ref": "v1.2.2",

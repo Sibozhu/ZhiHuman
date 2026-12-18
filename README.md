@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20%E5%95%86%E5%BA%97%E5%9C%A8%E6%9E%B6%E7%89%88&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome 商店在架版"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome Web Store"></a>
+  <!-- edge:begin --><a href="https://zhihuman.web.app/install/edge/"><img src="https://img.shields.io/badge/Microsoft%20Edge%20Add--ons-%E5%BE%85%E4%B8%8A%E6%9E%B6-64748b?style=flat-square" alt="Microsoft Edge Add-ons · 待上架"></a><!-- edge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
@@ -19,6 +20,7 @@
 </p>
 
 <p align="center">
+  <a href="#microsoft-edge">Edge</a> ·
   <a href="#firefox">Firefox</a> ·
   <a href="#油猴">油猴</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
@@ -69,6 +71,7 @@
 
 | 状态 | 条目 | 进展 |
 | --- | --- | --- |
+| 已发布 | 可单独选择分享分平台汇总 | [v1.3.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.3.0) |
 | 已发布 | 优先检测正在看的内容，模型可在后台下载 | [v1.2.2](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.2.2) |
 | 已发布 | 首次安装自动下载模型，边下边看示例 | [v1.1.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.1.0) |
 | 已发布 | 浏览器扩展升级至人乎 0.8 模型 | [v1.0.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.0.0) |
@@ -105,6 +108,8 @@
 
 从 v0.23.0 起，Chrome 正式版默认开启使用统计，可以在侧边栏或设置里关闭。开始使用约半小时后，攒满 5 次检测就向人乎的统计服务（运行在 Google 的云服务上）发送第一批汇总，包括检测次数、主动检测次数、字数、活跃天数和分数分布。从 v1.0.0 起，每批还包含该批最近一次检测的北京日期，用来区分当天使用和补报，不含具体时刻。之后每 24 小时最多一批常规汇总，每批至少 5 次检测。随机批次号用于认出重复发来的同一批，随机安装编号的哈希用于短期限流和当日活跃设备去重。关闭会删除安装编号和待发数据。使用统计不含账号、正文和网址，也不发送帖子编号或阅读动作。
 
+Chrome 和 Edge 从 v1.3.0 起可单独开启「分享分平台汇总」，默认关闭。只汇总开启后在知乎、B 站、豆瓣和其他来源的检测次数及 AI 信号分数总和，随原批次发送。关闭后清除待发的平台汇总。[分平台汇总说明](https://zhihuman.web.app/privacy/#platforms)
+
 从 Chrome v1.2.0 起，你可以另行开启「允许提前回传一批」，默认关闭。开启后纯汇总通过 Cloudflare 转交 Google。常规回执确认后，满 50 次新检测再等 15～30 分钟，每 24 小时最多额外一批，两批至少间隔 2 小时。分享帖子信息期间暂停。[提前回传说明](https://zhihuman.web.app/privacy/#adaptive)
 
 单独安装的「人乎 · 回传内测」默认不分享统计。经同意后，汇总通过 Cloudflare 转交给 Google。观察期只按常规频率回传。试发开放且你另行同意后，每 24 小时最多额外发送一批纯汇总，分享帖子信息期间暂停。不同门槛的试算仅留在本机。[内测与隐私说明](https://zhihuman.web.app/privacy/#sync-pilot)
@@ -114,6 +119,12 @@
 测试版曾收集过一小批不带标题和作者的旧格式记录。新版不再发送这种记录，统计服务也不再接受；已经收到的仍保存在统计服务里，不显示出来。
 
 商店版由 Chrome 自动更新。[Chrome 完整指南](https://zhihuman.web.app/install/chrome/) · [手动安装 ZIP](https://zhihuman.web.app/install/chrome/#manual-install)
+
+### Microsoft Edge
+
+[Edge 安装指南](https://zhihuman.web.app/install/edge/) · [下载 Edge ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-edge.zip) · [Edge 隐私政策](https://zhihuman.web.app/privacy/edge/)
+
+解压后打开 `edge://extensions`，开启「开发人员模式」，点「加载解压缩的扩展」，选择直接包含 `manifest.json` 的文件夹。手动版需自行更新。请只启用一份人乎，避免重复标记。
 
 ### 油猴
 

@@ -56,6 +56,23 @@ export const choice = () => stored(SHARE);
 // was waiting and the installation's random number.
 export const sharing = () => !!endpoint && (pilot ? choice() === true : choice() !== false);
 export const accelerated = () => (pilot || !!gate) && sharing() && stored(EXTRA)===true;
+export const PLATFORM_SHARE = "share-platforms-v1";
+export const platformSharing = () => !!cloud && !pilot && sharing() && stored(PLATFORM_SHARE) === true;
+// Alternating counts and score sums. No per-post attributes or event times.
+function validPairs(p, n) {
+  return Array.isArray(p) && p.length === 8 &&
+    p.every((x,i) => Number.isSafeInteger(x) && x >= 0 && (!(i%2) || x <= 100*p[i-1])) &&
+    p[0]+p[2]+p[4]+p[6] <= n;
+}
+export function discardPlatforms() {
+  try {
+    const q = JSON.parse(localStorage.getItem(QUEUE));
+    if (!q || ![q.pending,q.batch].some(part => part && Object.hasOwn(part,"platforms"))) return;
+    delete q.pending?.platforms;
+    delete q.batch?.platforms;
+    localStorage.setItem(QUEUE,JSON.stringify(q));
+  } catch { localStorage.removeItem(QUEUE); }
+}
 export const postsChoice = () => stored(POSTS);
 export const posting = () => !!cloud && sharing() && postsChoice() === true;
 // Two batches in a row were given up without one answer from the collector, each after five tries or more: its host
@@ -159,7 +176,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     controller?.abort();
     localStorage.removeItem(QUEUE);
   }
-  function add(chars, score, manual = false) {
+  function add(chars, score, manual = false, source) {
     if (!canSend() || !Number.isSafeInteger(chars) || chars < 1 || !Number.isInteger(score) || score < 0 || score > 100) return;
     const time = now(), today = day(new Date(time));
     const q = read() ?? { next: time + FIRST, pending: empty() };
@@ -172,6 +189,13 @@ export function outbox(url, send = fetch, now = Date.now) {
     // Only a counted detection can date this batch. Do not infer a date for old queues
     // from the upload time (a retry can reach the server on another day).
     if (google) a.lastDay = Math.floor((time + 8 * 3600000) / DAY);
+    // Only the new observation is tagged. Do not backfill a pending batch from local history.
+    if (google && platformSharing() && source) {
+      if (!validPairs(a.platforms,a.detections)) a.platforms=Array(8).fill(0);
+      const i = source==="zhihu"?0:source==="bili"?2:source==="douban"?4:6;
+      a.platforms[i]++;
+      a.platforms[i+1]+=score;
+    }
     a.detections++; a.chars += chars; a.scores[score]++;
     if(adaptive && q.confirmed && q.earlyAvailable && optedIn() && !q.suppressed &&
        !q.candidate && a.detections>=50) q.candidate=time+mergeDelay();
@@ -219,7 +243,7 @@ export function outbox(url, send = fetch, now = Date.now) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "lastDay").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -267,6 +291,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (!canSend()) { clear(); return; }
     if (controller) return;
     if (!posting()) discardPosts();
+    if (!platformSharing()) discardPlatforms();
     const q = read(), time = now();
     if (!q) return;
     let changed = settle(q, time);
@@ -295,6 +320,7 @@ export function outbox(url, send = fetch, now = Date.now) {
         q.install ??= crypto.randomUUID();
         const {detections,manual,activeDays,chars,scores}=q.pending;
         q.batch={schema:4,id:crypto.randomUUID(),install:q.install,detections,manual,activeDays,chars,scores};
+        if (platformSharing() && validPairs(q.pending.platforms,detections)) q.batch.platforms=q.pending.platforms;
         if (validDay(q.pending.lastDay)) q.batch.lastDay = q.pending.lastDay;
         const posts = posting() ? carried(q.pending, time) : null;
         if (posts) Object.assign(q.batch, { schema: 6 }, posts);
@@ -303,6 +329,7 @@ export function outbox(url, send = fetch, now = Date.now) {
       q.pending = empty();
     }
     // Post records that no longer pass (a clock that was set back) are left behind; the counts still go.
+    if (!platformSharing() || !validPairs(q.batch.platforms,q.batch.detections)) delete q.batch.platforms;
     if (google && q.batch.schema === 6 && !wellFormed(q.batch, time)) withoutPosts(q.batch);
     if (google && !wellFormed(q.batch, time)) {
       clear();
@@ -348,6 +375,10 @@ export function outbox(url, send = fetch, now = Date.now) {
         if(p.detections+b.detections>LIMITS.detections || p.chars+b.chars>LIMITS.chars || p.activeDays+b.activeDays>LIMITS.activeDays)return;
         if(!p.detections)p.lastDay=b.lastDay;
         for(const k of ["detections","chars","manual","activeDays"])p[k]+=b[k];
+        if (platformSharing() && b.platforms) {
+          p.platforms ??= Array(8).fill(0);
+          b.platforms.forEach((v,i)=>p.platforms[i]+=v);
+        }
         b.scores.forEach((n,i)=>p.scores[i]+=n);
         if(relay)deferTimings(saved);
         saved.next=saved.regularAt;
@@ -371,7 +402,8 @@ export function outbox(url, send = fetch, now = Date.now) {
       // Refused, and nothing of it was stored. If post records went with it ("size": they made it too large;
       // "invalid": a collector that does not take them), they are left behind and the counts go under the same id
       // at the next retry. Plain counts that are refused will never be accepted: do not keep sending them.
-      if ((reply.error==="invalid" || reply.error==="size") && q.batch.schema===6) withoutPosts(saved.batch);
+      if ((reply.error==="invalid" || reply.error==="size") && q.batch.platforms) delete saved.batch.platforms;
+      else if ((reply.error==="invalid" || reply.error==="size") && q.batch.schema===6) withoutPosts(saved.batch);
       else if (reply.error==="invalid") {
         if(relay)closeTimings(saved,now(),true);
         delete saved.batch; delete saved.attempt; delete saved.heard; saved.next=now()+DAY;
@@ -382,5 +414,9 @@ export function outbox(url, send = fetch, now = Date.now) {
   function stopExtra(){
     if(viaGate && !optedIn()) controller?.abort();
   }
-  return { add, flush, clear, post, act, revoke, stopExtra };
+  function revokePlatforms(){
+    controller?.abort();
+    discardPlatforms();
+  }
+  return { add, flush, clear, post, act, revoke, stopExtra, revokePlatforms };
 }

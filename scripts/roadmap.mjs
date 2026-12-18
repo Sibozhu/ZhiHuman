@@ -128,10 +128,30 @@ function fullRoadmap(github, site) {
   ].join("\n");
 }
 
+// Switch published on only after the public store lists this CRX, then run npm run site:docs.
+// The version on Microsoft Edge Add-ons can lag behind the GitHub ZIP.
+export function edgeListing({ id, published } = roadmap.edgeStore) {
+  if (!/^[a-p]{32}$/.test(id) || typeof published !== "boolean") throw Error("Invalid Edge listing");
+  return published ? "https://microsoftedge.microsoft.com/addons/detail/" + id : "";
+}
+
+export function edgeBadge(lang, site, store = roadmap.edgeStore) {
+  const listing = edgeListing(store);
+  const label = "Microsoft Edge Add-ons";
+  const status = lang === "zh" ? "待上架" : "Coming soon";
+  const data = "https://microsoftedge.microsoft.com/addons/getproductdetailsbycrxid/" + store.id;
+  const badge = listing
+    ? "badge/dynamic/json?url=" + encodeURIComponent(data) + "&query=%24.version&prefix=v&label=Microsoft%20Edge%20Add-ons&color=087f83&style=flat-square&cacheSeconds=300"
+    : "badge/Microsoft%20Edge%20Add--ons-" + encodeURIComponent(status) + "-64748b?style=flat-square";
+  return '<a href="' + (listing || site + "install/edge/") + '"><img src="https://img.shields.io/' +
+    badge + '" alt="' + label + (listing ? "" : " · " + status) + '"></a>';
+}
+
 export function syncRoadmapDocs(root, github, site) {
   for (const [file, lang] of [["README.md", "zh"], ["README.en.md", "en"]]) {
     const path = join(root, file);
-    const text = readFileSync(path, "utf8");
+    const text = readFileSync(path, "utf8").replace(/<!-- edge:begin -->.*?<!-- edge:end -->/,
+      "<!-- edge:begin -->" + edgeBadge(lang, site) + "<!-- edge:end -->");
     const startIndex = text.indexOf(begin);
     const endIndex = text.indexOf(end);
     if (startIndex < 0 || endIndex < startIndex) throw new Error(file + " is missing its roadmap markers");
