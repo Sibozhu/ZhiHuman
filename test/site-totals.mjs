@@ -68,7 +68,7 @@ try {
         toggle.right > innerWidth * .9 && toggle.left > box("nav .gh").right &&
         [...document.querySelectorAll(".tally-item b, .tally-item > span")].every(n => n.scrollWidth <= n.clientWidth) &&
         box(".landscape").height >= innerHeight - box(".top").height - 1 &&
-        box("#install").top >= innerHeight - 1 && box(".intro .desc").top >= innerHeight &&
+        box("#install").top >= innerHeight - 1 && box("#install .desc").top >= innerHeight &&
         Math.abs(box(".mean-reading b").bottom - box("[data-chars]").bottom) < 1 &&
         document.documentElement.scrollWidth <= innerWidth;
     }), String(width));
@@ -86,10 +86,31 @@ try {
     const title = document.querySelector("#install h2").getBoundingClientRect();
     return location.hash === "#install" && title.top >= top && title.bottom < innerHeight;
   }), "the installation link brings the introduction into view below the sticky header");
-  for (const value of ["false", "true"]) {
-    await page.click(".sample-badge");
-    assert.equal(await page.$eval(".sample-badge", n => n.getAttribute("aria-pressed")), value);
+  assert.equal(await page.$$eval(".feed-card .ContentItem-title > .zhai-badge", ns => ns.length), 2);
+  for (const value of ["true", "false"]) {
+    await page.click(".feed-card .zhai-badge");
+    assert.equal(await page.$eval(".feed-card .zhai-badge", n => n.getAttribute("aria-pressed")), value);
   }
+  await page.click(".z-more");
+  assert.ok(await page.$eval(".z-whole", n => !n.hidden));
+  await page.click(".z-more");
+  assert.ok(await page.$eval(".z-whole", n => n.hidden));
+  for (const [key, guide] of [["z", "zhihu"], ["b", "bilibili"], ["d", "douban"]]) {
+    await page.click('[data-site="' + key + '"]');
+    assert.equal(await page.$eval(".p-guide", n => n.getAttribute("href")), "install/chrome/#" + guide);
+    for (const phase of ["off", "on"]) {
+      await page.click(".mode-toggle");
+      assert.equal(await page.$eval("#platforms", n => n.dataset.phase), phase);
+      assert.equal(await page.$eval("#scene-list .example-badge", n => n.inert), phase === "off");
+    }
+    if (key !== "z") {
+      await page.click("#scene-list [data-open]");
+      assert.ok(await page.$eval("#reader", n => n.open && n.querySelector(".post-text").textContent.length >= 200));
+      await page.keyboard.press("Escape");
+      assert.equal(await page.$eval("#reader", n => n.open), false);
+    }
+  }
+  assert.equal(await page.evaluate(() => requests.length), 1, "the examples don't fetch anything");
   await page.goto(pathToFileURL(home).href);
   await page.setViewport({ width: 320, height: 568 });
   await page.evaluate(() => {

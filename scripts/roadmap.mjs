@@ -2,6 +2,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const roadmap = JSON.parse(readFileSync(new URL("../site/roadmap.json", import.meta.url), "utf8"));
+// Published works only. The home page and Chinese README use the same list.
+export const about = JSON.parse(readFileSync(new URL("../site/about.json", import.meta.url), "utf8"));
+for (const item of about) {
+  if (new URL(item.url).protocol !== "https:") throw Error("site/about.json requires HTTPS links");
+}
 
 export function updateLink(update, github) {
   if (update.kind === "release") return { label: update.ref, href: github + "/releases/tag/" + update.ref };
@@ -41,6 +46,11 @@ function readmeProgress(language, github, site) {
 
   return [
     begin,
+    ...(zh ? [
+      "## 了解人乎", "",
+      ...about.map(({ title, url, author, source }) => `- [${title}](${url})　<sub>${author} · ${source}</sub>`),
+      "",
+    ] : []),
     zh ? "## 已适配的平台" : "## Supported platforms",
     "",
     zh ? "下图为界面重绘，内容与分数均为示例。点击图片可放大。" :

@@ -29,6 +29,26 @@ const read = (f) => readFileSync(join(site, f), "utf8");
 const POLICY = readFileSync(join(ROOT, "site", "privacy.html"), "utf8");
 const text = (html) => html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").trim();
 
+await test("了解人乎 links to the same published works from the home page and the README", () => {
+  const home = read("index.html");
+  const section = home.match(/<section [^>]*id="reading"[^>]*>([^]*?)<\/section>/)?.[1];
+  assert.ok(section?.includes('id="reading-title">了解人乎</h2>'));
+  assert.ok(home.indexOf('id="progress"') < home.indexOf('id="reading"'));
+  for (const [file, base] of [["index.html", ""], ["roadmap/index.html", "../"], ["install/chrome/index.html", "../../"]]) {
+    const html = read(file);
+    for (const tag of ["nav", "footer"]) {
+      const block = html.match(new RegExp(`<${tag}\\b[^>]*>([^]*?)</${tag}>`))[1];
+      assert.ok(block.includes(`href="${base}#reading">了解人乎</a>`), file + " " + tag);
+    }
+  }
+  const md = readFileSync(join(ROOT, "README.md"), "utf8");
+  assert.ok(md.includes('href="#了解人乎">了解人乎</a>'));
+  const list = md.split("## 了解人乎\n")[1].split("\n## ")[0];
+  const links = [...section.matchAll(/href="(https:\/\/[^"]+)"/g)].map(m => m[1].replaceAll("&amp;", "&"));
+  assert.ok(links.length && new Set(links).size === links.length);
+  assert.deepEqual(links.sort(), [...list.matchAll(/\]\((https:\/\/[^\s]+)\)/g)].map(m => m[1]).sort());
+});
+
 // ---------------------------------------------------------------------------------------------------------------
 // 1. The privacy page.
 
@@ -146,7 +166,7 @@ await test("academic: the home page's line under the install links, and nothing 
   assert.equal(text(note), ACADEMIC.short + "为什么 →");
   assert.ok(note.includes('<a href="install/chrome/#academic">为什么 →</a>'));
   assert.ok(note.includes('aria-hidden="true"'), "the icon is not read out");
-  assert.match(home, /<p class="home-note"><a href="install\/chrome\/#manual-install">手动安装 ZIP<\/a>[^\n]*?<\/p><p class="academic-note">/, "right under the install links");
+  assert.match(home, /<p class="home-note"><a href="install\/chrome\/#manual-install">手动安装 ZIP<\/a>[^\n]*?<\/p>\s*<details class="setup">[^]*?<\/details>\s*<p class="academic-note">/, "with the install links and setup instructions");
 });
 
 await test("academic: the long notice (#academic) in the Chrome guide, before 讨论页 and PDF", () => {
@@ -242,7 +262,7 @@ try {
       const box = await page.$eval(".academic-note", (p) => { const r = p.getBoundingClientRect(); return { left: r.left, right: r.right, shown: p.checkVisibility() }; });
       assert.ok(box.shown && box.left >= 0 && box.right <= width, JSON.stringify(box));
       assert.equal(await fits(page), true);
-      assert.ok(await page.$eval(".academic-note", (p) => p.previousElementSibling.classList.contains("home-note")));
+      assert.ok(await page.$eval(".academic-note", (p) => p.matches(".home-note + .setup + .academic-note")));
       await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.click(".academic-note a")]);
       assert.equal(page.url(), "https://zhihuman.web.app/install/chrome/#academic");
       await page.waitForFunction(() => { const r = document.getElementById("academic").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }, { timeout: 5000 });
