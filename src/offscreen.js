@@ -62,6 +62,7 @@ if (endpoint) {
       syncFeeds();
     }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
+    if (!e.key || [EXTRA,POSTS,SHARE].includes(e.key)) outgoing.stopExtra();
     if (!e.key || [SHARE,POSTS,QUEUE,EXTRA].includes(e.key)) schedulePulse();
   });
   // Nothing of the retired comparison experiment outlives the update: not its consent, not its reports.

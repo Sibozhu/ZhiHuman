@@ -1,6 +1,6 @@
 import { PLATFORMS, postKey, links } from "./post_record.js";
 import { p95 } from "./pulse_study.js";
-import { SHARE, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, accelerated } from "./community.js";
+import { SHARE, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
 // Test builds with PULSE_SYNC=1 only: build.mjs drops every statement labelled PULSE_SYNC from any other build, and
 // this module with it.
 import { mountSyncNow } from "./sync_now.js";
@@ -71,17 +71,25 @@ export function mountCommunity({ privacy = "" } = {}) {
     el("share-counts-about").firstChild.textContent=text;
     el("note-ok").textContent="同意分享汇总";
     el("note-off").textContent="不用了";
+  }
+  if(pilot || gate){
     const row=make("label","","sw");
     extra=make("input","","tog");
     extra.type="checkbox";extra.id="pilot-extra";
     row.append(make("span","允许提前回传一批"),extra);
     help=make("p","","hint");
     help.id="pilot-help";extra.setAttribute("aria-describedby",help.id);
-    const study=make("details","","more");
-    summary=make("div","","hint");
-    study.append(make("summary","本机内测记录"),summary);
-    progress.after(row,help,study);
+    progress.after(row,help);
+    if(pilot){
+      const study=make("details","","more");
+      summary=make("div","","hint");
+      study.append(make("summary","本机内测记录"),summary);
+      help.after(study);
+    }
     extra.onchange=()=>{localStorage.setItem(EXTRA,extra.checked?"1":"0");refresh();};
+  }
+  if (gate) for (const el of [document.querySelector("#stats-note p"),document.querySelector("#share-counts-about")]) {
+    el.firstChild.textContent=el.firstChild.textContent.replace("每天最多发一次","默认每天最多发一次");
   }
   let shown = PAGE;
   // The card that says the counts are on was on screen in this panel. The question about posts is then left for
@@ -196,7 +204,7 @@ export function mountCommunity({ privacy = "" } = {}) {
   function decide(on) {
     localStorage.setItem(SHARE, on ? "1" : "0");
     if (!on) {
-      if(pilot)localStorage.removeItem(EXTRA);
+      if(pilot || gate)localStorage.removeItem(EXTRA);
       if (postsChoice()) localStorage.setItem(POSTS, "0");
       localStorage.removeItem(QUEUE);
     }
@@ -232,9 +240,15 @@ export function mountCommunity({ privacy = "" } = {}) {
     progress.hidden = !problem;
     if (!cloud) return;
     const sharingPosts = posting(), asking = on && postsChoice() === null && !noticed;
-    if(pilot){
+    if(pilot || gate){
       extra.checked=accelerated();
-      extra.disabled=!on||sharingPosts;
+      extra.disabled=!on || (sharingPosts && (pilot || !extra.checked));
+    }
+    if(gate){
+      const phase=sharingPosts?"分享帖子信息期间暂停。":extra.checked && !q?.earlyAvailable?"等待下一次常规回执确认。":"";
+      help.textContent=phase+"开启后纯汇总经 Cloudflare 转交 Google。满 50 次新检测后等 15～30 分钟，每 24 小时最多额外一批，至少间隔 2 小时。";
+    }
+    if(pilot){
       const phase=sharingPosts?"分享帖子信息期间暂停。":!q?.earlyAvailable?"观察期只按常规回传，勾选后将在试发开放时生效。":"试发已开放。";
       help.textContent=phase+"仅限纯汇总，满 50 次后等 15～30 分钟，每 24 小时最多额外一批，两批至少相隔 2 小时。";
       const s=q?.study;

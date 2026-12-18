@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.2.0", date: "2026-12-18", kind: "feature", items: [
+    { text: "在设置的「使用统计与帖子信息」里，可以单独开启「允许提前回传一批」。默认关闭，原来的统计选择不变。" },
+    { text: "开启后，累计 50 次新检测可提前发一批汇总，每 24 小时最多额外一批。分享帖子信息时暂停提前回传。" },
+  ] },
   { version: "1.1.0", date: "2026-12-18", kind: "feature", items: [
     { text: "首次安装后，引导页会自动从魔搭下载约 653 MB 的模型。可以暂停和续传。检测到省流模式、蜂窝网络或离线时，会等你手动开始。" },
     { text: "下载时就能试读两条示例回答，点分数查看哪些句子带有 AI 写作信号。示例不计入检测足迹。" },
