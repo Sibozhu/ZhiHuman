@@ -1024,7 +1024,7 @@ function privacyPage(edge = false) {
     description: edge ? "Microsoft Edge 版人乎的本机检测、使用统计、帖子分享、公开申诉和删除方式。" : "人乎（ZhiHuman）处理哪些数据、保存在哪里、会连接哪些外部服务。",
     body: `
 <section class="wrap page-head guide-head">
-  <h1>${heading}</h1>
+  <h1>${edge ? "Edge 版隐私政策" : heading}</h1>
 </section>
 <section class="wrap prose guide-body policy">
 ${readFileSync(join(ROOT, "site", edge ? "privacy-edge.html" : "privacy.html"), "utf8")}
