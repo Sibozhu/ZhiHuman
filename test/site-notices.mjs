@@ -29,6 +29,15 @@ const read = (f) => readFileSync(join(site, f), "utf8");
 const POLICY = readFileSync(join(ROOT, "site", "privacy.html"), "utf8");
 const text = (html) => html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").trim();
 
+await test("Search Console verification is present once in the static homepage head", () => {
+  const home = read("index.html");
+  const tag = '<meta name="google-site-verification" content="jXZ6Ix_XFqH8UAVKYGkX7DMToBJYHYrC9HbAYMaylXM" />';
+  assert.equal(home.split('name="google-site-verification"').length, 2);
+  assert.ok(home.match(/<head>([^]*?)<\/head>\s*<body>/)?.[1].includes(tag));
+  for (const file of ["install/chrome/index.html", "privacy/index.html", "review/new/index.html"])
+    assert.ok(!read(file).includes("google-site-verification"), file);
+});
+
 await test("了解人乎 links to the same published works from the home page and the README", () => {
   const home = read("index.html");
   const section = home.match(/<section [^>]*id="reading"[^>]*>([^]*?)<\/section>/)?.[1];
