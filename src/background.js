@@ -95,8 +95,26 @@ let marking = Promise.resolve();
 const mark = (before) => (marking = marking.then(before).then(markNews).catch((e) => console.warn("marking the icon failed", e)));
 // A new install has no model yet: show how to get it; there is no news for someone who just arrived. Firefox
 // reports "install" each time the add-on is loaded again, with its storage kept: a record already there stays.
+// Only the first welcome tab can claim this once. No persisted permission to
+// start downloads on restart, manual navigation, update or Firefox reload.
+let firstWelcome;
+ext.runtime.onMessage.addListener((m, sender, respond) => {
+  if (m?.type !== "first-download" || sender.url !== ext.runtime.getURL("welcome.html")) return;
+  const tab = firstWelcome;
+  if (!tab) { respond(false); return; }
+  tab.then(id => {
+    const ok = id != null && sender.tab?.id === id && tab === firstWelcome;
+    if (ok) firstWelcome = null;
+    respond(ok);
+  });
+  return true;
+});
 ext.runtime.onInstalled.addListener(({ reason }) => {
-  if (reason === "install") ext.tabs.create({ url: ext.runtime.getURL("welcome.html") });
+  if (reason === "install") {
+    const fresh = getSeen();
+    firstWelcome = ext.tabs.create({ url: ext.runtime.getURL("welcome.html") })
+      .then(async tab => (await fresh) === null ? tab.id : null, () => null);
+  }
   mark(reason === "install" ? async () => { if ((await getSeen()) === null) await setSeen(VERSION); } : undefined);
 });
 // An update drops the scripts the side panel registered: the 知乎专栏 one (src/zhihu_column.js), where the access is

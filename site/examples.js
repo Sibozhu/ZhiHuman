@@ -1,35 +1,12 @@
 // Six fictional examples scored offline by ZhiHuman 0.8. No inference or site requests here.
-(() => {
+((sample) => {
   const $ = (id) => document.getElementById(id),
     one = (s, root = document) => root.querySelector(s),
     many = (s, root = document) => [...root.querySelectorAll(s)];
   const header = one("header.top");
   const escapeText = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
   const scores = {
-    z6: {
-      text: "海边最动人的时刻，往往藏在那些不经意的瞬间。清晨的第一缕阳光洒向海面，粼粼波光如同散落的碎金，在微风中轻轻跳跃。脚下的细沙柔软而温暖，耳畔的浪潮声此起彼伏，仿佛大自然为你奏响了一曲舒缓的乐章。\n——以上出自我订的那间房的介绍，哈哈哈。去的那天阵风8级，出门没五分钟，直接给我吹得美瞳都掉了……房东说想看海的话坐 6 路到终点站，也就十几站地吧，啥？十几站？我订的海景房诶！后来真去坐了，去程下的雨，原路坐回来雨停了，整整一路的彩虹，司机大哥还特意帮忙在观景台停了下，车上一共仨乘客，一老头一老太太加我，拍了可能有十多分钟。",
-      pct: 100,
-      level: "some",
-      strongChars: 96,
-      chars: 260,
-      marks: [
-        [0, 22, "strong"],
-        [22, 56, "strong"],
-        [56, 96, "strong"],
-        [97, 117, "weak"],
-        [117, 146, "weak"],
-        [146, 186, "weak"],
-        [186, 261, "weak"],
-      ],
-    },
-    z9: {
-      text: "我在渡口等末班船。卖橘子的阿姨收起了遮阳伞，留了把小凳子给我。晚霞把海面染成了温柔的橘红色，远处的灯塔在暮色中若隐若现。她喊我，说别光顾着看，脚底下的袋子要被潮水卷走了。\n沈家门过去的船票，一个人 100，来回就去了 400，住庙子湖，不记得是 80 还是 100 一晚了，反正是没空调的……坐船我晕得一塌糊涂，包里带了两盒晕船药的，死活找不到！\n晚上快十点小卖部都关了，楼下阿婆端上来个白色的搪瓷盆，让下去吃面。\n印象特别深的一点，那地方路灯少得可怜，阿婆家厨房后面门一开就能看见海，黑漆漆的一大片，渔船灯光稀稀拉拉的，算上我俩就仨人在那儿蹲着吸溜面条，那个舒服劲儿。\n（图拍糊了就不贴了，别问，问就是红米 2）",
-      pct: 0,
-      level: "clear",
-      strongChars: 0,
-      chars: 303,
-      marks: [],
-    },
+    ...sample.scores,
     d3: {
       text: "二刷，补点细节。开场小孩拿手指在玻璃上画的那个圈，片尾有！我还很无聊地拿手机掐了个表，02分11秒和最后倒数第二个镜头。\n几个穿帮（？）：\n① 男主找他妈拿钥匙，前一个镜头里墙上挂历翻到 6 月了，下一秒变 5 月。这个我也没看太清，坐第三排脖子都快断了……\n② 去码头那段有点搞笑，老家就在那儿的表示，走后门出去拐个弯儿就到的事，两人骑小电驴骑了大概有两首歌的时间哈哈哈哈哈。\n③ 42 分左右那段，船上报站的方言念错了啊！东澳的澳我们这儿念ao一声，字幕倒是没打错。\n另，求插曲歌名！！散场亮灯保洁阿姨进来赶人，没等到字幕走完。",
       pct: 69,
@@ -190,10 +167,7 @@
   function avatar(kind) {
     return `<span class="profile">${coast(kind, true)}</span>`;
   }
-  const feedItems = [
-    ["z6", "在海边住一晚，真的有想象中那么浪漫吗？", "山海之间", 18, 5, 11, 3, 55, 21],
-    ["z9", "去东极岛玩，有什么让你念念不忘的事？", "青屿来信", 653, 49, 185, 21, 70, 21],
-  ];
+  const feedItems = sample.items;
   const downAngle = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m6 9.7 6 4.3 6-4.3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1"/></svg>`;
   function island() {
     let village = "";
@@ -441,4 +415,4 @@
   });
   render();
   $("example-controls").hidden = false;
-})();
+})(/* readingSamples */);

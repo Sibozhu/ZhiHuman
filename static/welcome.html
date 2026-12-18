@@ -8,45 +8,83 @@
   :root { color-scheme: light dark; --fg: #14213d; --muted: #5b6577; --bg: #f6f8fc; --card: #fff; --line: #dfe4ee; --brand: #1d4f9c; }
   @media (prefers-color-scheme: dark) { :root { --fg: #e7ebf3; --muted: #9aa5b8; --bg: #14171c; --card: #1c2027; --line: #2c323c; --brand: #8fb4f0; } }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.7 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 56px 20px 80px; }
-  .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 20px; }
-  .brand img { width: 40px; height: 40px; }
-  h1 { font-size: 30px; line-height: 1.3; margin: 36px 0 8px; }
-  .lead { color: var(--muted); margin: 0 0 28px; }
-  ol { list-style: none; padding: 0; margin: 0; counter-reset: step; }
-  li { counter-increment: step; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px 18px 60px; margin: 0 0 12px; position: relative; }
-  li::before { content: counter(step); position: absolute; left: 20px; top: 18px; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: var(--card); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
-  li h2 { font-size: 17px; margin: 0 0 4px; }
-  li p { margin: 0; color: var(--muted); font-size: 15px; }
-  button { margin-top: 12px; font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 8px; border: 0; background: var(--brand); color: var(--card); cursor: pointer; }
-  button:disabled { opacity: .55; cursor: default; }
-  #note { margin-top: 10px; }
+  main { max-width: 786px; margin: 0 auto; padding: clamp(24px, 6vh, 72px) 5vw 56px; }
+  .brand, .title, .caption { display: flex; align-items: center; gap: 12px; }
+  .brand { font-weight: 600; font-size: 18px; }
+  .brand img { width: 34px; height: 34px; }
+  h1 { text-wrap: balance; margin: 30px 0 6px; font: 650 clamp(26px, 4.2vw, 38px)/1.35 "Songti SC", SimSun, serif; }
+  h2, h3, p { margin: 0; }
+  h2, h3 { font-size: 17px; line-height: 1.5; }
+  p, small, .caption span { color: var(--muted); }
   a { color: var(--brand); }
-  .fine { color: var(--muted); font-size: 14px; margin-top: 24px; }
+  button { cursor: pointer; font: inherit; }
+  .action { display: inline-block; padding: 10px 20px; border-radius: 8px; border: 0; font-weight: 600; background: var(--brand); color: var(--card); text-decoration: none; }
+  .action[hidden] { display: none; }
+  progress { width: min(100%, 420px); height: 8px; accent-color: var(--brand); }
+  .action:disabled { opacity: .6; cursor: wait; }
+  .action:hover, article button:hover { filter: brightness(.93); }
+  .actions { margin-top: 20px; }
+  #next a + a { margin-left: 22px; }
+  #note { margin-top: 8px; min-height: 1.7em; color: var(--brand); font-size: 14px; }
+  .caption { justify-content: space-between; flex-wrap: wrap; gap: 4px; margin: 24px 0 12px; }
+  .caption span, .fine, small { font-size: 13px; }
+  #answers { border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+  article { padding: 18px clamp(14px, 3vw, 24px); }
+  article + article { border-top: 1px solid var(--line); }
+  .title { align-items: baseline; justify-content: space-between; }
+  article p { margin-top: 7px; font-size: 15px; }
+  article button { flex: none; background: var(--card); color: #20713d; font: 600 12px/1.6 system-ui, sans-serif; border-radius: 24px; padding: 2px 8px; border: 1px solid var(--line); }
+  article button::before { content: ""; display: inline-block; width: 36px; height: 6px; vertical-align: 2px; background: var(--line); border-radius: 6px; margin-right: 7px; }
+  article button[data-level=signal] { color: #924f00; background: #fff7e5; border-color: #f6c571; }
+  article button[data-level=signal]::before { background: linear-gradient(90deg, #e03b27 37%, #eab12b 37%); }
+  article button[aria-pressed=true] { outline: 2px solid currentColor; }
+  mark { color: inherit; background: transparent; }
+  .highlight .strong { background: #ee593938; }
+  .highlight .weak { background: #f4b02c45; }
+  .fine { margin-top: 12px; }
+  details { font-size: 14px; margin-top: 20px; }
+  summary { cursor: pointer; color: var(--brand); }
+  @media (prefers-color-scheme: dark) {
+    article button { color: #91d7a6; }
+    article button[data-level=signal] { background: #362920; color: #ffcd78; border-color: #855e27; }
+  }
+  @media (max-width: 500px) {
+    article button::before { display: none; }
+    h3 { font-size: 15px; }
+    article p, .lead { font-size: 14px; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <div class="brand"><img src="icons/icon128.png" alt=""> 人乎</div>
-  <h1>还差一步:下载检测模型</h1>
-  <p class="lead">检测在你的浏览器里完成,文字不会上传。所以模型要先下载到本机,只需一次。</p>
-  <ol>
-    <li>
-      <h2>下载模型(<span id="size">约 653 MB</span>)</h2>
-      <p>从魔搭 ModelScope 下载 0.8 模型，中断后可以续传。</p>
-      <button id="start">打开侧边栏并下载</button>
-      <p id="note" role="status" aria-live="polite"></p>
-    </li>
-    <li id="next" hidden>
-      <h2>打开知乎或豆瓣试试</h2>
-      <p>模型就绪后,<a href="https://www.zhihu.com/" target="_blank" rel="noopener">知乎</a>的回答和文章、<a href="https://www.douban.com/" target="_blank" rel="noopener">豆瓣</a>的长评和短评旁会出现检测标记,不用一直开着侧边栏。点已检测的标记,可以在那一条里高亮有 AI 信号的句子。B 站视频封面上的标记需要在侧边栏里另外开启。</p>
-    </li>
-    <li>
-      <h2>其他网页</h2>
-      <p>在任意文章页点工具栏里的「人乎」图标,再点「检测当前页面」。也可以先选中一段文字,或把文字粘贴进侧边栏。</p>
-    </li>
-  </ol>
-  <p class="fine">检测可能误报或漏报,结果只供阅读参考,请不要当作指控任何人的依据。</p>
+  <div class="brand"><img src="icons/icon128.png" alt="">人乎 ZhiHuman</div>
+  <h1>先看分数，再挑想读的回答。</h1>
+  <p class="lead">人乎在本机检测中文。首次从魔搭下载模型（<span id="size"></span>），中断后可续传。</p>
+  <div class="actions">
+    <button class="action" id="start" hidden>下载模型</button>
+    <button class="action" id="pause" hidden>暂停下载</button>
+    <span id="next" hidden>
+      <a class="action" href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">打开知乎推荐 ↗</a>
+      <a href="https://movie.douban.com/" target="_blank" rel="noopener noreferrer">去豆瓣 ↗</a>
+    </span>
+  </div>
+  <p id="note" role="status" aria-live="polite">正在检查本机模型…</p>
+  <progress id="progress" max="1" hidden aria-label="模型准备进度"></progress>
+  <section aria-labelledby="try">
+    <div class="caption"><h2 id="try">点分数，看哪些句子有信号</h2><span>虚构示例 · 模型 <span id="sample-model"></span> 已预先检测全文</span></div>
+    <div id="answers"></div>
+    <template id="sample">
+      <article>
+        <div class="title"><h3></h3><button type="button" aria-pressed="false"></button></div>
+        <p></p>
+        <small role="status" hidden></small>
+      </article>
+    </template>
+    <p class="fine">百分比按字数计算，表示检测到 AI 写作信号的句子占全文的比例。结果可能误判，仅供阅读参考。</p>
+  </section>
+  <details><summary>怎么在 B 站和其他网页上使用？</summary>
+    <p>B 站视频封面标记需要在侧边栏的「自动标记」里开启并授权。其他网页可以点工具栏的人乎图标，再点「检测当前页面」，也可以先选中文字或粘贴进侧边栏。</p>
+  </details>
   <p class="fine" id="stats-note" hidden>使用统计已开启，帮我们了解人乎用得怎么样：每天最多发一次检测次数、字数、分数分布和最近检测日期等汇总，不含账号、正文和网址。不想分享，可以在侧边栏关闭。<a id="stats-what" target="_blank" rel="noopener">详情</a></p>
 </main>
 <script type="module" src="welcome.js"></script>

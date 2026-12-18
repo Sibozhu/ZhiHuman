@@ -19,7 +19,8 @@ function connect() {
     p.onMessage.addListener(onMessage);
     p.onDisconnect.addListener(() => {
       void ext.runtime.lastError;
-      if (port === p) port = null;
+      if (port !== p) return;
+      port = null;
       // The host went away (it was reloaded): whatever was running is lost.
       if (current) { const w = current; current = null; w.emit("error", { message: "后台的推理页面已关闭" }); }
     });
@@ -46,6 +47,15 @@ export class RemoteWorker {
   postMessage(m) {
     if (m.type === "init") { const { type, ...params } = m; send({ t: "init", params }); }
     else send({ t: "post", m });
+  }
+  // The welcome tab only watches preparation. Drop its port as soon as it finishes
+  // so it neither holds the model in RAM nor counts as an open panel afterwards.
+  release() {
+    if (current !== this) return;
+    current = null;
+    const p = port;
+    port = null;
+    p?.disconnect();
   }
   terminate() {
     if (current === this) current = null;
