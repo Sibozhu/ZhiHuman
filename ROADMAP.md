@@ -5,6 +5,7 @@
 
 ## 最近进展
 
+- **首次安装自动下载模型，边下边看示例。** 引导页支持暂停和续传。检测到省流模式、蜂窝网络或离线时，等你手动开始。点示例分数即可试用句子高亮。 [v1.1.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.1.0)
 - **浏览器扩展升级至人乎 0.8 模型。** 在侧边栏更新模型，检测仍在本机完成。新旧模型都支持一键申诉。使用统计按北京日期区分当天检测和补报。 [v1.0.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.0.0)
 - **检测足迹同时展示三档结果。** 单次信号占比和检测次数分列显示，按平台标出最常见的结果。 [v0.24.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.1)
 - **检测足迹里的信号分布。** 今日检测移到顶部，足迹里可分平台查看近 7 天或 28 天的全文检测分布。 [v0.24.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.0)

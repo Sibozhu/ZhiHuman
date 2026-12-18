@@ -197,6 +197,12 @@ await test("Chrome: installation options and first use are distinct and accessib
   const guide = read("install/chrome/index.html");
   const home = read("index.html");
   for (const page of [home, guide]) assert.match(page, /检测中文[^<]*魔搭[^<]*653 MB/);
+  for (const html of [guide, read("install/firefox/index.html")]) {
+    const steps = text(html);
+    assert.match(steps, /首次安装.*自动从魔搭下载.*653 MB/);
+    for (const term of ["省流", "蜂窝网络", "离线", "暂停", "续传", "手机热点"]) assert.ok(steps.includes(term), term);
+  }
+  assert.match(text(guide), /v1\.0\.0，.*打开侧边栏并下载/);
   assert.ok(guide.includes('href="#manual-install"'));
   assert.equal(guide.split('id="manual-install"').length, 2);
   const section = guide.slice(guide.indexOf('id="manual-install"'), guide.indexOf('id="first-use"'));
