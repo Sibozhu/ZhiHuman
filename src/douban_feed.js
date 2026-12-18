@@ -1,3 +1,4 @@
+import { attention, readingOrder } from "./reading_priority.js";
 import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 import { cleanPart, doubanKey, doubanPost, mergeParts, postLog } from "./post_read.js";
 import { extraCards, communityCards } from "./douban_cards.js";
@@ -339,10 +340,15 @@ export function startDoubanFeed(connect, { wake, openAppeal = null, openSubmit =
     return { visible, next };
   }
 
+  const chooseRead = readingOrder(), chooseScore = readingOrder();
+  function candidate(row) {
+    return { value: row, rank: row.detail ? 3 : attention(row.card), since: row.queuedAt ?? performance.now() };
+  }
   function nextRead({ visible, next }) {
     const ready = (row) => row?.prefetched && waitingForScore(row) && row.key !== scoring?.key;
     if (visible.some(ready)) return null;
-    return visible.find((row) => row.request) ?? (!community && next?.request && !ready(next) ? next : null);
+    return chooseRead(visible.filter(row => row.request).map(candidate))
+      ?? (!community && next?.request && !ready(next) ? { value: next } : null);
   }
 
   function readTiming(row) {
@@ -414,16 +420,20 @@ export function startDoubanFeed(connect, { wake, openAppeal = null, openSubmit =
       if (near.has(row)) row.queuedAt ??= now;
       else if (row !== scoring?.row && row.url !== reading?.url) row.queuedAt = null;
     }
-    const score = visible.find(row => row.detail && waitingForScore(row)) ?? visible.find(waitingForScore) ?? visible.find(waitingForResume)
+    const choice = chooseScore(visible.filter(waitingForScore).map(candidate), now);
+    const score = choice?.value ?? visible.find(waitingForResume)
       ?? (!visible.some((row) => row.request) && waitingForScore(next) ? next : null);
-    if (score?.key !== scoring?.key) withdrawScore();
+    // Don't churn already submitted visible jobs on every focus change.
+    if (scoring && score?.key !== scoring.key &&
+        (!visible.includes(scoring.row) || scoring.key !== scoring.row.key || score?.detail)) withdrawScore();
     if (port && !scoring && score) {
+      choice?.commit();
       scoring = { key: score.key, row: score, running: false };
       post({ type: "score", key: score.key, paragraphs: score.input.text.split("\n"), timing: readTiming(score), sc: score.input.scope === "excerpt" ? "excerpt" : "full",
         meta: { url: score.url ?? null, scope: score.input.scope,
           competing: visible.some(other => other !== score && waitingForScore(other)) } });
     }
-    const row = nextRead(view);
+    const row = nextRead(view)?.value;
     if (reading?.controller && !visible.some(item => item.url === reading.url && item.request === reading.request)
       && next?.url !== reading.url) reading.controller.abort("inactive");
     if (row?.url !== reading?.url || row?.request !== reading?.request) withdrawRead();
@@ -439,12 +449,13 @@ export function startDoubanFeed(connect, { wake, openAppeal = null, openSubmit =
     const task = reading;
     if (!task || task.id !== message.id) return;
     if (needsScan) { needsScan = false; scan(); }
-    const row = nextRead(viewport());
+    const pick = nextRead(viewport()), row = pick?.value;
     if (!enabled || !inView() || row?.url !== task.url || row?.request !== task.request) {
       withdrawRead();
       schedule();
       return;
     }
+    pick.commit?.();
     const controller = task.controller = new AbortController();
     task.startedAt = performance.now();
     const timeout = setTimeout(() => controller.abort(), 8000);

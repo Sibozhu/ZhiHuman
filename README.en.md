@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square" alt="Chrome Web Store version"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store%20%C2%B7%20Live&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome Web Store · Live"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
@@ -63,6 +63,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | Prioritize what you’re reading and download the model in the background | [v1.2.2](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.2.2) |
 | Released | Try sample answers while the model downloads | [v1.1.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.1.0) |
 | Released | Browser extensions now use the ZhiHuman 0.8 model | [v1.0.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.0.0) |
 | Released | All three signal ranges at a glance | [v0.24.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.1) |
@@ -89,7 +90,7 @@ Every channel except the macOS desktop app runs the model in the browser. The fi
 If the store is unavailable, [install the official ZIP](https://zhihuman.web.app/install/chrome/#manual-install). [Try the examples](https://zhihuman.web.app/#install)
 
 1. In Chrome 121 or newer, open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio), select **Add to Chrome**, and confirm.
-2. Starting with v1.1.0, the welcome page automatically downloads the model (about 653 MB) from ModelScope on first install. You can pause, resume or click a sample score to see sentence highlights.
+2. Starting with v1.1.0, the model (about 653 MB) downloads automatically from ModelScope on first install. Click a sample score to see sentence highlights. In v1.2.2 or later, open **ZhiHuman** from the toolbar to check progress or pause the download. Closing both the welcome page and the sidebar keeps the download running. After a browser restart, select **继续下载** (Resume) in the sidebar.
 3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. To highlight flagged sentences, turn on **在网页中高亮** (Highlight on the page) in the side panel. Then expand a scored answer (阅读全文) or click its badge. To score Zhihu only while the side panel is open, turn off **关闭侧边栏后继续检测** (Also check with the side panel closed).
 
 > If the browser reports data saver, a cellular connection or offline status, select **下载模型** (Download model) when online. Some phone hotspots may go undetected. In v1.0.0, select **打开侧边栏并下载** (Open the side panel and download).
@@ -118,7 +119,7 @@ Chrome automatically updates the store version. [Full Chrome guide (Chinese)](ht
 
 1. In Firefox 128 or newer, download the [Firefox package](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip). Do not unzip it.
 2. Open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, and choose the ZIP.
-3. On first install, the welcome page starts downloading the model from ModelScope. If it does not start, select **下载模型** (Download model). You can also resume the download by opening **ZhiHuman** from the toolbar.
+3. The model downloads automatically from ModelScope on first install. Open **ZhiHuman** from the toolbar to check progress, pause or resume in the sidebar. If the download has not started, select **下载模型** (Download model).
 4. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers.
 
 The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be loaded again (step 2) after Firefox restarts; the downloaded model is kept. Inference runs on a single CPU thread and is slower than the GPU path in Chrome. Clicking a 下载模型 or 未检测 badge on Zhihu cannot open the sidebar: click the toolbar icon instead. [Full Firefox guide (Chinese)](https://zhihuman.web.app/install/firefox/)

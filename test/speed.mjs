@@ -75,4 +75,18 @@ const rec = (at, over = {}) => ({ site: "bili", at, chars: 2400, chunks: 3, toke
   assert.match(exportText([shared], "1", { total: 3, refused: 1 }), /读取 3 次，遭拒或限流 1 次/);
   ok("Douban reports first-five-second results and shared waits without charging reused results as inference time");
 }
+{
+  const samples = Array.from({length: 4}, (_, i) => rec(100000 + i*3000, {
+    page: {lineMs: 5000, slotMs: 2100, readMs: 300, beforeMs: 7400},
+    partMs: 300, totalMs: 900, inferMs: 890
+  }));
+  const s = summarise(samples);
+  assert.equal(s.badgeMedianMs, 7700);
+  assert.equal(s.wholeMedianMs, 8300);
+  assert.match(verdict(s,"bili"), /读取名额/);
+  const report = exportText(samples,"1.2.1",{}, {total:20, refused:1, errors:1, skipped:4, fast:9, cautious:true});
+  assert.match(report, /20 次，遭拒或限流 1 次（5.0%）.*加速读取 9 次.*保守模式/);
+  assert.equal(report.split("\n")[1], exportText(samples,"1.2.1").split("\n")[1]);
+  ok("arrival-to-preview and full latency, local-only refusal rate, unchanged TSV columns");
+}
 console.log(`\n${passed} passed`);

@@ -46,6 +46,8 @@ export function summarise(batch) {
   const inferSum = infer.reduce((a, b) => a + b, 0), wallMs = Math.max(0, end - start);
   return {
     count: batch.length, wallMs, chars, at: end,
+    badgeMedianMs: median(batch.map(r => firstBadge(r) - began(r))),
+    wholeMedianMs: median(batch.map(whole)),
     completedIn5s: batch.filter((r) => r.at - start <= 5000).length,
     reused: batch.length - computed.length,
     firstMs: Math.max(0, Math.min(...batch.map(firstBadge)) - start),
@@ -73,18 +75,29 @@ export function verdict(s, site) {
   if (s.reused === s.count) return "这一批沿用了已有结果。";
   if (s.count < 3) return "条数太少,看不出快慢受什么限制。";
   if (s.loadMs >= 0.5 * s.wallMs) return "这一批大部分时间花在加载模型上,只有刚启动后的第一批会这样。";
+  if (site === "bili" && n(s.lineMs) + n(s.slotMs) > Math.max(s.inferMs, s.queueMs, n(s.readMs))) {
+    return "等待主要发生在排队和等待读取名额时。鼠标停在感兴趣的封面上，会优先读取字幕。";
+  }
   if (s.modelBusy >= 0.8) return "这一批里模型几乎一直在算:快慢取决于这台电脑的检测速度。";
   if (site === "douban" && s.queueMs > Math.max(s.inferMs, n(s.lineMs), n(s.slotMs) + n(s.readMs))) return "这一批主要在等共享模型处理队列。";
   if (s.modelBusy < 0.5) return s.slotMs != null ? `这一批里模型有一半以上时间在等。快慢取决于${read}的节奏。` : "这一批里模型大部分时间空闲:快慢取决于内容出现的节奏,不是检测速度。";
   return s.slotMs != null ? "这一批里读取和检测大致各占一半时间。" : "这一批里模型约有一半时间在算。";
 }
 
+export function biliReadSummary(r) {
+  if (!r?.total) return "";
+  const rate = (100 * r.refused / r.total).toFixed(1);
+  return `B 站本次会话读取 ${r.total} 次，遭拒或限流 ${r.refused} 次（${rate}%），其他失败 ${r.errors} 次，跳过 ${r.skipped} 次，加速读取 ${r.fast} 次。`
+    + (r.cautious ? "最近一次读取后已进入保守模式。" : "");
+}
+
 // The text copied for a report: tab-separated, one row per record, no titles, links or text.
-export function exportText(all, version, doubanReads) {
+export function exportText(all, version, doubanReads, biliReads) {
   const records = all.filter(valid);
   const head = ["site", "at", "chars", "chunks", "tokens", "load", "lineMs", "slotMs", "readMs", "beforeMs", "waitMs", "loadMs", "inferMs", "chunkMs", "partMs", "totalMs", "backend", "half", "threads", "reuse"];
   const rows = records.map((r) => [r.site, new Date(n(r.at)).toISOString(), r.chars, r.chunks, r.tokens, r.load ?? "", r.page?.lineMs ?? "", r.page?.slotMs ?? "", r.page?.readMs ?? "", r.page?.beforeMs ?? "",
     r.waitMs, r.loadMs, r.inferMs, (r.chunkMs ?? []).join("+"), r.partMs ?? "", r.totalMs, r.backend ?? "", r.half ?? "", r.threads ?? "", r.reuse ?? ""].join("\t"));
   const note = doubanReads?.total ? ` | 豆瓣本次会话读取 ${doubanReads.total} 次，遭拒或限流 ${doubanReads.refused} 次` : "";
-  return [`人乎 ${version} 检测速度记录（不含检测内容或链接）${note}`, head.join("\t"), ...rows].join("\n");
+  const bili = biliReadSummary(biliReads);
+  return [`人乎 ${version} 检测速度记录（不含检测内容或链接）${note}${bili ? " | " + bili : ""}`, head.join("\t"), ...rows].join("\n");
 }

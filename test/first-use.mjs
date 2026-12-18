@@ -22,7 +22,9 @@ self.onmessage = ({data:m}) => {
   if (m.type === "init") postMessage({type:"status",text:"下载模型 261 / 653 MB · 魔搭",stage:"download",progress:0.4});
   if (m.type === "stop-loading") postMessage({type:"error",phase:"init",code:"cancelled",message:"pause"});
 };
-c.onmessage = ({data:m}) => postMessage(m === "ok"
+c.onmessage = ({data:m}) => postMessage(m === "tick"
+  ? {type:"status",text:"下载模型 392 / 653 MB · 魔搭",stage:"download",progress:0.6}
+  : m === "ok"
   ? {type:"ready",modelName:"fixture",info:{backend:"wasm",threads:1},aiThreshold:0.5,tokenThreshold:0.5,strongThreshold:0.9}
   : {type:"error",phase:"init",message:"fixture error"});
 `);
@@ -50,14 +52,32 @@ try {
     assert.ok(desc.length <= 132 && /中文|Chinese/.test(desc));
   }
   const notes = word => welcome.waitForFunction(w => document.getElementById("note").textContent.includes(w), {polling:100}, word);
-  const running = async () => {
-    await notes("261 / 653");
-    assert.ok(await hidden(), "progress is not completion");
-    assert.equal(await welcome.$eval("#progress", b => b.value), 0.4);
-    assert.ok(await welcome.$eval("#start", el => el.hidden));
+  const openPanel = async () => {
+    const p = await browser.newPage();
+    p.on("pageerror", e => errors.push(e.message));
+    p.setDefaultTimeout(7000);
+    await p.setViewport({width:320,height:780});
+    await p.goto(base + "sidepanel.html");
+    return p;
   };
-  await running();
-  console.log("ok   fresh install downloads before any user gesture");
+  const signal = (p,m) => p.evaluate(value => {
+    const c = new BroadcastChannel("test-first-use");
+    c.postMessage(value);
+    c.close();
+  }, m);
+  const running = async (p, progress = 0.4) => {
+    await p.waitForFunction(v => {
+      const bar = document.querySelector("#model-progress");
+      return bar.offsetWidth && bar.value === v && !document.querySelector("#btn-model-stop").hidden;
+    }, {}, progress);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await p.$eval("#model-percent", e=>e.textContent), Math.floor(progress*100) + "%");
+  };
+  await notes("后台");
+  assert.ok(await hidden(), "progress is not completion");
+  assert.equal(await welcome.$("progress, #pause, #start"),null);
+  assert.ok(await welcome.$("#open-panel"));
+  console.log("ok   fresh install starts the background download without a user gesture");
   for (const width of [320, 1024]) {
     await welcome.setViewport({width, height:800});
     await welcome.emulateMediaFeatures([{name:"prefers-color-scheme",value:width === 320 ? "dark" : "light"}]);
@@ -71,46 +91,47 @@ try {
   assert.match(await welcome.$eval("article:last-child small", n => n.textContent), /没有检测到/);
   assert.ok(await welcome.evaluate(() => !localStorage.getItem("outbox-cloud-v4")));
   const click = (page, selector) => page.$eval(selector, el => el.click());
-  await click(welcome, "#pause");
-  await notes("已暂停");
-  assert.ok(await hidden());
-  await welcome.reload();
-  await welcome.waitForSelector("#start", {visible:true});
-  assert.ok(await hidden(), "refresh does not bypass pause");
-  await click(welcome, "#start");
-  await running();
-  const signal = m => welcome.evaluate(value => {
-    const c = new BroadcastChannel("test-first-use");
-    c.postMessage(value);
-    c.close();
-  }, m);
-  await signal("fail");
-  await notes("重试");
-  assert.ok(await hidden());
-  await click(welcome, "#start");
-  await running();
-  console.log("ok   pause, reload, failure and explicit retry");
-  const panel = await browser.newPage();
-  panel.on("pageerror", e => errors.push(e.message));
-  panel.setDefaultTimeout(10000);
-  await panel.goto(base + "sidepanel.html");
-  await panel.waitForSelector("#btn-model-stop", {visible:true});
+  await welcome.close();
+  const panel = await openPanel();
+  await running(panel);
   assert.ok(await panel.$eval("#model-example", el => !el.hidden && el.textContent.includes("100% AI")));
-  await click(panel, "#btn-model-stop");
-  await notes("已暂停");
-  await click(welcome, "#start");
-  await running();
-  await signal("ok");
-  await notes("已就绪");
-  assert.equal(await hidden(), false);
-  assert.equal(await welcome.$eval("#next a", a => a.href), "https://www.zhihu.com/");
+  if (process.env.SHOTS) await panel.screenshot({path:join(process.env.SHOTS,"sidebar.png"),fullPage:true});
+  await signal(panel,"tick");
+  await running(panel,0.6);
+  const other = await openPanel();
+  await running(other,0.6);
+  await panel.close();
+  await other.close();
+  const again = await openPanel();
+  await running(again,0.6);
+  console.log("ok   closed welcome and all panels, live progress and snapshot reattached without restarting");
+  await click(again, "#btn-model-stop");
+  await again.waitForFunction(() => document.querySelector("#model-msg").textContent.includes("暂停") && !document.querySelector("#btn-model").hidden);
+  await again.reload();
+  await again.waitForSelector("#btn-model", {visible:true});
+  assert.equal(await again.$eval("#btn-model", b=>b.textContent), "继续下载");
+  await click(again, "#btn-model");
+  await running(again);
+  await signal(again,"fail");
+  await again.waitForSelector("#btn-model", {visible:true});
+  await click(again, "#btn-model");
+  await running(again);
+  console.log("ok   pause, reload, failure and explicit retry");
+  const guide = await browser.newPage();
+  await guide.goto(base+"welcome.html");
+  await again.close();
+  await signal(guide,"ok");
+  await guide.waitForSelector("#next a",{visible:true,timeout:5000}).catch(async e=>{
+    console.log(await guide.evaluate(()=>[document.querySelector("#note").textContent,localStorage.getItem("model-download-state")]));throw e;
+  });
+  assert.equal(await guide.$eval("#next a", a => a.href), "https://www.zhihu.com/");
   assert.equal(browser.targets().some(t => /^https?:/.test(t.url())), false, "no external tab opened");
-  await panel.waitForFunction(() => window.__zhAiDetect.modelReady);
-  await click(panel, "#btn-model-del");
-  await notes("已删除");
-  assert.ok(await hidden());
+  const final = await openPanel();
+  await final.waitForFunction(() => window.__zhAiDetect.modelReady);
+  await click(final, "#btn-model-del");
+  await guide.waitForFunction(()=> document.getElementById("note").textContent.includes("已删除"),{timeout:5000});
   assert.deepEqual(errors, []);
-  console.log("ok   shared worker, pause from panel, completion and manual deletion");
+  console.log("ok   background completion, reopening ready and manual deletion");
 } finally {
   await browser.close();
   rmSync(dir, {recursive:true,force:true});

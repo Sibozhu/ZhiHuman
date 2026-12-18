@@ -6,9 +6,10 @@ import { BILI_SITES, grantedSites, registerCovers } from "./bilibili_sites.js";
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
 import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
-import { BATCH_GAP_MS, batches, began, engineName, exportText, secs, steps, summarise, valid, verdict, whole } from "./speed.js";
+import { biliReadSummary, BATCH_GAP_MS, batches, began, engineName, exportText, secs, steps, summarise, valid, verdict, whole } from "./speed.js";
 import { readingSamples } from "./reading-samples.js";
 import { modelStatus, removeAll } from "./modelstore.js";
+import { downloadState, manualReason, rememberDownload } from "./first-download.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
 import { createAppealsStore } from "./appeals_store.js";
 import { appealOffer } from "./appeal_offer.js";
@@ -151,7 +152,7 @@ function startWorker() {
       if (w !== worker) return;
       const m = ev.data;
       if (m.type === "status") {
-        if (modelBusy) { showModel(m.text, typeof m.progress === "number" ? m.progress : null); if (m.note) { mEls.note.hidden = false; mEls.note.textContent = m.note; } }
+        if (modelBusy) downloadProgress(m);
         if (document.body.dataset.state === "running") {
           setStatus(m.text);
           if (typeof m.progress === "number") { els.progress.hidden = false; els.progress.value = m.progress; }
@@ -1103,24 +1104,49 @@ if (ext.tabs?.onActivated) {
 let modelReady = !REMOTE, modelBusy = false, watchingDownload = false;
 const TEST_SOURCES = __TEST__ && params.get("sources") ? JSON.parse(params.get("sources")) : undefined;
 const mEls = { box: $("model-box"), msg: $("model-msg"), go: $("btn-model"), stop: $("btn-model-stop"), src: $("model-src"), bar: $("model-progress"), note: $("model-note"), del: $("btn-model-del") };
-function showModel(text, progress = null) {
+let pausing = false;
+function showModel(text, progress = null, stage = "") {
   if (!mEls.box) return;
-  mEls.box.hidden = false; mEls.msg.textContent = text;
-  mEls.bar.hidden = progress == null; if (progress != null) mEls.bar.value = progress;
+  const downloading = modelBusy && ["probe", "download"].includes(stage);
+  const determinate = downloading && Number.isFinite(progress);
+  mEls.box.hidden = false;
+  $("model-title").textContent = modelBusy ? (downloading ? "正在下载模型" : "正在准备模型") : "检测模型";
+  $("model-percent").textContent = determinate ? `${Math.floor(progress * 100)}%` : "";
+  mEls.msg.textContent = pausing && modelBusy ? "正在暂停…" : text;
+  mEls.bar.hidden = !modelBusy;
+  if (determinate) mEls.bar.value = progress;
+  else mEls.bar.removeAttribute("value");
+  $("model-background").hidden = !downloading;
   $("model-example").hidden = !modelBusy;
-  mEls.go.hidden = modelBusy; mEls.src.hidden = true; mEls.stop.hidden = !modelBusy;
+  mEls.go.hidden = modelBusy; mEls.src.hidden = true;
+  mEls.stop.hidden = !downloading || pausing;
+  mEls.del.hidden = modelBusy || !modelReady;
+  if (!engine) els.engine.textContent = modelBusy ? (downloading ? "下载中" : "准备中") : "模型未加载";
+  if (!modelBusy) { mEls.note.hidden = true; pausing = false; }
+}
+function downloadProgress(m) {
+  showModel(m.text.replace(/^下载模型\s+/, ""), m.progress, m.stage);
+  if (m.note) { mEls.note.hidden = false; mEls.note.textContent = m.note; }
+}
+function resumePrompt(state) {
+  mEls.go.textContent = "继续下载";
+  showModel(state === "paused" ? "下载已暂停。已下载的部分会保留。"
+    : state === "failed" ? "下载未完成，请检查网络和可用空间后重试。"
+    : "上次下载未完成，可以从中断处继续。");
 }
 function modelNowReady() {
   const was = modelReady; modelReady = true; modelBusy = false;
   if (mEls.box) mEls.box.hidden = true;
   if (mEls.del) mEls.del.hidden = false;
-  if (!was) ext.runtime.sendMessage({ type: "model-ready" }).catch(() => {});
+  pausing = false;
   if (!was && document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。");
 }
 const MODEL_PROMPT = `首次使用需从魔搭下载 0.8 模型（约 ${MODEL.downloadMb} MB），中断后可以续传。`;
 // A later version can ship a newer model: only the files that changed are downloaded again.
 const updatePrompt = (bytes) => `检测模型有更新，需再下载约 ${Math.max(1, Math.round(bytes / 1e6))} MB 才能检测。`;
 async function downloadModel() {
+  if (modelBusy) return;
+  if (!navigator.onLine) { showModel(manualReason(navigator)); return; }
   modelBusy = true; mEls.go.textContent = "继续下载";
   mEls.note.hidden = true; showModel("准备下载…");
   resetWorker();
@@ -1133,19 +1159,22 @@ if (REMOTE) {
   const sample = readingSamples.scores[readingSamples.items[0][0]];
   $("model-example").textContent = `示例节选 · ${sample.pct}% AI\n${sample.text.split("。")[0]}。\n分数按整篇示例预先计算，表示带有 AI 信号的句子占全文的字数比例。`;
   mEls.go.addEventListener("click", downloadModel);
-  mEls.stop.addEventListener("click", () => { toEngine({ t: "post", m: { type: "stop-loading" } }); mEls.stop.hidden = true; mEls.msg.textContent = "正在暂停…"; });
+  mEls.stop.addEventListener("click", () => { pausing = true; toEngine({ t: "post", m: { type: "stop-loading" } }); mEls.stop.hidden = true; mEls.msg.textContent = "正在暂停…"; });
   mEls.del?.addEventListener("click", async () => {
     resetWorker(); await removeAll();
     modelReady = false; mEls.del.hidden = true; mEls.go.textContent = "下载模型"; toEngine({ t: "model-changed" });
     showModel(MODEL_PROMPT); setStatus("已删除下载的模型。");
-    ext.runtime.sendMessage({ type: "model-removed" }).catch(() => {});
+    rememberDownload(null);
   });
   fetch(new URL("./models/model_manifest.json", import.meta.url)).then((r) => r.json()).then(modelStatus).then((st) => {
     if (modelReady || modelBusy) return;
     // Nothing left to download: the model is used as it is, or (bytes 0) first finished on this machine when it loads.
     if (st.ready || st.bytes === 0) { modelReady = true; mEls.del.hidden = false; }
-    else if (st.update) { mEls.go.textContent = "更新模型"; mEls.del.hidden = false; showModel(updatePrompt(st.bytes)); }
-    else showModel(MODEL_PROMPT);
+    else if (["started", "paused", "interrupted", "failed"].includes(downloadState()) || st.partial) {
+      resumePrompt(downloadState());
+      mEls.del.hidden = !st.update;
+    } else if (st.update) { mEls.go.textContent = "更新模型"; showModel(updatePrompt(st.bytes)); mEls.del.hidden = false; }
+    else showModel(manualReason(navigator) || MODEL_PROMPT);
   }).catch(() => { if (!modelBusy && !modelReady) showModel(MODEL_PROMPT); });
 }
 
@@ -1329,39 +1358,48 @@ els.feedBg?.addEventListener("change", () => {
 });
 const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); if (tabId === answersTab) renderAnswers(); };
 // The model may already be in memory for the badges, or get loaded by another window: show that here too.
-const attachIfLoaded = ({ phase, downloading }) => {
-  // Show a download started elsewhere without issuing a second init.
-  if (REMOTE && downloading && !modelBusy && !modelReady) {
+const attachIfLoaded = ({ phase, downloading, downloadStatus }) => {
+  // A passive viewer consumes the host's snapshot and subsequent updates
+  // without requesting another initialization or another network transfer.
+  if (REMOTE && downloading && !modelBusy) {
     watchingDownload = modelBusy = true;
-    showModel("正在准备模型…");
+    modelReady = false;
+    if (downloadStatus) downloadProgress(downloadStatus);
+    else showModel("正在准备模型…");
   }
   if (watchingDownload && !downloading) {
     watchingDownload = modelBusy = false;
     if (phase === "ready") modelNowReady();
-    else { mEls.go.textContent = "继续下载"; showModel("下载未完成，可以继续下载。"); }
+    else resumePrompt(downloadState());
   }
   if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {});
 };
 // ---- speed: how long the badges took, from the host's records ----
-let speedLog = [], doubanReads = {};
+let speedLog = [], doubanReads = {}, biliReads = {};
 const speedSites = [["bili", "B站", "个视频"], ["zhihu", "知乎", "条"], ["douban", "豆瓣", "条内容"]];
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 function renderSpeed() {
   const box = $("speed"), sites = $("speed-sites"), rows = $("speed-rows"); if (!box) return;
-  box.hidden = !speedLog.length && !doubanReads.total; $("speed-none").hidden = !box.hidden;
+  box.hidden = !speedLog.length && !doubanReads.total && !biliReads.total; $("speed-none").hidden = !box.hidden;
   sites.replaceChildren(); rows.replaceChildren();
   for (const [site, name, unit] of speedSites) {
     const all = batches(speedLog, site), s = summarise(all.at(-1) ?? []);
     const douban = site === "douban";
-    if (!s && !(douban && doubanReads.total)) continue;
+    const bili = site === "bili";
+    if (!s && !(douban && doubanReads.total) && !(bili && biliReads.total)) continue;
     const div = el("div", null, "speed-site");
     sites.append(div);
+    if (bili && biliReads.total) div.append(el("p", biliReadSummary(biliReads)));
     if (douban && doubanReads.total) div.append(el("p", `豆瓣本次会话读取 ${doubanReads.total} 次，遭拒或限流 ${doubanReads.refused} 次。`));
     if (!s) continue;
     div.append(el("b", `${name} · 最近一批`), document.createElement("br"),
       el("span", `${s.count} ${unit}，共 ${secs(s.wallMs)}`, "big"), el("span", ` · 第一个标记 ${secs(s.firstMs)} · 平均每${unit.replace("个", "")} ${secs(s.perItemMs)}`));
     const dl = el("dl");
     const row = (k, v) => dl.append(el("dt", k), el("dd", v));
+    if (bili) {
+      row("排队至首个分数（中位）", secs(s.badgeMedianMs));
+      row("排队至检测完成（中位）", secs(s.wholeMedianMs));
+    }
     if (douban) row("首个进队起 5 秒内完成", `${s.completedIn5s} 条`);
     if (s.staged) row("全部出现首个标记", secs(s.allFirstMs));
     if (s.lineMs != null) row("在页面里排队(平均)", secs(s.lineMs));
@@ -1389,15 +1427,17 @@ function renderSpeed() {
 }
 $("speed-copy")?.addEventListener("click", async (e) => {
   const b = e.currentTarget;
-  try { await navigator.clipboard.writeText(exportText(speedLog, __VERSION__, doubanReads)); b.textContent = "已复制"; } catch { b.textContent = "复制失败"; }
+  try { await navigator.clipboard.writeText(exportText(speedLog, __VERSION__, doubanReads, biliReads)); b.textContent = "已复制"; } catch { b.textContent = "复制失败"; }
   setTimeout(() => { b.textContent = "复制这些数字"; }, 2000);
 });
-const clearSpeed = () => { speedLog = []; doubanReads = {}; renderSpeed(); };
+const clearSpeed = () => { speedLog = []; doubanReads = {}; biliReads = {}; renderSpeed(); };
 $("speed-clear")?.addEventListener("click", () => { clearSpeed(); toEngine({ t: "speed-clear" }); });
 openEngine({
-  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); speedLog = Array.isArray(m.speed) ? m.speed.filter(valid) : []; doubanReads = m.doubanReads ?? {}; renderSpeed(); },
+  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); speedLog = Array.isArray(m.speed) ? m.speed.filter(valid) : []; doubanReads = m.doubanReads ?? {}; biliReads = m.biliReads ?? {}; renderSpeed(); },
   stats: onFeedStats, phase: attachIfLoaded,
+  downloadStatus: (m) => { if (watchingDownload) downloadProgress(m); },
   speed: (m) => { if (valid(m.entry)) { speedLog.push(m.entry); if (speedLog.length > 80) speedLog.shift(); renderSpeed(); } },
+  "bili-reads": (m) => { biliReads = m.reads; renderSpeed(); },
   "douban-reads": (m) => { doubanReads = m.reads; renderSpeed(); },
   "speed-reset": clearSpeed,
 });

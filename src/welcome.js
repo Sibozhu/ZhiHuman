@@ -1,5 +1,4 @@
-import { RemoteWorker } from "./engine_client.js";
-import { manualReason } from "./first-download.js";
+import { DOWNLOAD_STATE, downloadState, manualReason } from "./first-download.js";
 import { ext } from "./ext.js";
 import { endpoint, pilot, gate } from "./community.js";
 import { readingSamples } from "./reading-samples.js";
@@ -45,76 +44,42 @@ for (const [key, title, author] of readingSamples.items) {
   $("answers").append(row);
 }
 
-const start = $("start"), pause = $("pause"), bar = $("progress"), note = $("note");
-let active, checking = true;
-function idle(message, button = "继续下载") {
-  active?.release();
-  active = null;
-  pause.hidden = bar.hidden = true;
-  start.textContent = button;
-  start.hidden = false;
-  $("next").hidden = true;
+const note = $("note"), open = $("open-panel");
+const hint = "点浏览器工具栏的「人乎」图标，随时打开侧边栏。";
+function explain(message, ready = false) {
+  $("next").hidden = !ready;
   note.textContent = message;
 }
-function ready() {
-  idle("模型已就绪。去知乎或豆瓣，看看满 200 字的内容旁有哪些标记。");
-  start.hidden = true;
-  $("next").hidden = false;
+function explainState(state) {
+  if (state === "ready") explain("模型已就绪。去知乎或豆瓣，看看满 200 字的内容旁有哪些标记。", true);
+  else if (state === "started") explain("正在后台下载，可以关闭此页。点工具栏的「人乎」查看进度或暂停。");
+  else if (state === "paused") explain("下载已暂停。打开侧边栏可继续下载。");
+  else if (state === "failed" || state === "interrupted") explain("下载未完成。请打开侧边栏重试。");
+  else explain("本机模型已删除。如需重新下载，请打开侧边栏。");
 }
-function download() {
-  if (active || checking) return;
-  if (!navigator.onLine) return idle(manualReason(navigator), "重新尝试");
-  start.hidden = true;
-  pause.hidden = bar.hidden = false;
-  pause.disabled = false;
-  bar.removeAttribute("value");
-  note.textContent = "正在准备模型，请保持此页打开。";
-  const client = active = new RemoteWorker();
-  const failed = () => {
-    if (active === client) idle("模型准备失败。请检查网络和可用空间，或在侧边栏重试。", "重试");
-  };
-  client.addEventListener("error", failed);
-  client.addEventListener("message", ({data:m}) => {
-    if (client !== active) return;
-    if (m.type === "ready") ready();
-    else if (m.type === "error") {
-      if (m.code === "cancelled") idle("下载已暂停，已下载的部分会保留。");
-      else failed();
-    } else if (m.type === "status" && !pause.disabled) {
-      note.textContent = m.text;
-      if (typeof m.progress === "number") bar.value = m.progress;
-      else bar.removeAttribute("value");
-      pause.hidden = !["probe","download","verify"].includes(m.stage);
-    }
-  });
-  client.postMessage({ type: "init", allowDownload: true, prefer: "ms" });
-}
-start.addEventListener("click", download);
-pause.addEventListener("click", () => {
-  pause.disabled = true;
-  note.textContent = "正在暂停…";
-  active?.postMessage({ type:"stop-loading" });
+open.addEventListener("click", async () => {
+  try {
+    if (ext.sidebarAction) await ext.sidebarAction.open();
+    else if (!await ext.runtime.sendMessage({type:"open-panel"})) note.textContent = hint;
+  } catch { note.textContent = hint; }
 });
 async function prepare() {
-  if (!MODEL.remote) return ready();
-  const first = await ext.runtime.sendMessage({type:"first-download"}).catch(() => false);
-  let st;
+  if (!MODEL.remote) return explainState("ready");
+  const reason = manualReason(navigator);
+  const automatic = !reason && !document.hidden && performance.getEntriesByType("navigation")[0]?.type === "navigate";
+  const requested = await ext.runtime.sendMessage({type:"first-download",automatic}).catch(() => false);
+  if (requested) return explainState(downloadState());
   try {
     const manifest = await (await fetch(ext.runtime.getURL("models/model_manifest.json"))).json();
-    st = await modelStatus(manifest);
-  } catch { /* A failed check should never trigger an automatic download. */ }
-  checking = false;
-  if (st?.ready) return ready();
-  const reason = manualReason(navigator);
-  if (first && st && !st.update && !reason && !document.hidden && performance.getEntriesByType("navigation")[0]?.type === "navigate") download();
-  else idle(reason || "下载期间可以先试试下面两条示例。", st?.update ? "更新模型" : "下载模型");
+    if ((await modelStatus(manifest)).ready) return explainState("ready");
+  } catch { /* The panel can report an unavailable model. */ }
+  if (["ready","paused","failed","interrupted"].includes(downloadState())) explainState(downloadState());
+  else explain(reason ? reason + "打开侧边栏后可手动下载。" : "在侧边栏查看进度、暂停或继续下载。" + hint);
 }
-prepare();
-ext.runtime.onMessage.addListener((m, sender) => {
-  if (sender.url?.split("?")[0] !== ext.runtime.getURL("sidepanel.html")) return;
-  if (m?.type === "model-removed") idle("本机模型已删除。", "重新下载");
-  if (m?.type === "model-ready" && !active) ready();
+window.addEventListener("storage", e => {
+  if (e.key === DOWNLOAD_STATE) explainState(e.newValue);
 });
+prepare();
 
 $("stats-note").hidden = !endpoint;
 if (gate) $("stats-note").firstChild.textContent=$("stats-note").firstChild.textContent.replace("每天最多发一次","默认每天最多发一次");

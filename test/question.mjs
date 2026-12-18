@@ -343,6 +343,9 @@ try {
   assert.deepEqual((await acts()).slice(3), ["zhihu:answer:201 expanded"], "a real click on 阅读全文 that replaced the whole card");
   console.log("Zhihu reports an expansion only after the reader's own click or key press in that card, also when the site replaces the card, and forgets a card that left the page.");
   const told = await page.evaluate(() => { window.fixtureHost({ type: "enabled", enabled: true, posts: false }); return [window.posts.length, window.acts.length]; });
+  // Leave the pointer off the replacement list when testing plain reading
+  // order. Hover and focus have their own priority cases.
+  await page.mouse.move(0, 0);
   await page.evaluate((text) => {
     history.replaceState({}, "", "/people/example/answers");
     window.fixtureScores.length = 0;

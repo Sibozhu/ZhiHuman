@@ -9,6 +9,11 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.2.2", date: "2026-12-18", kind: "feature", items: [
+    { text: "知乎、B 站和豆瓣优先检测鼠标停留或键盘选中的内容。B 站会优先处理正在播放的视频。" },
+    { text: "等字幕或豆瓣长评时提前加载本机模型。检测规则不变时，升级后可沿用本周的 B 站封面结果。" },
+    { text: "在侧边栏查看模型下载进度、暂停或继续。关闭引导页和侧边栏后仍会下载，退出浏览器后可手动续传。" },
+  ] },
   { version: "1.2.0", date: "2026-12-18", kind: "feature", items: [
     { text: "在设置的「使用统计与帖子信息」里，可以单独开启「允许提前回传一批」。默认关闭，原来的统计选择不变。" },
     { text: "开启后，累计 50 次新检测可提前发一批汇总，每 24 小时最多额外一批。分享帖子信息时暂停提前回传。" },

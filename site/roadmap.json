@@ -55,6 +55,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v1.2.2",
+      "zh": { "title": "优先检测正在看的内容，模型可在后台下载", "detail": "知乎、B 站和豆瓣优先处理鼠标停留或键盘选中的内容。关闭引导页和侧边栏后，模型仍会下载。回到侧边栏即可查看进度。" },
+      "en": { "title": "Prioritize what you’re reading and download the model in the background", "detail": "Zhihu, Bilibili and Douban prioritize items under the pointer or in keyboard focus. The download continues after you close the welcome page and sidebar. Reopen the sidebar to check progress." }
+    },
+    {
+      "kind": "release",
       "ref": "v1.1.0",
       "zh": { "title": "首次安装自动下载模型，边下边看示例", "detail": "引导页支持暂停和续传。检测到省流模式、蜂窝网络或离线时，等你手动开始。点示例分数即可试用句子高亮。" },
       "en": { "title": "Try sample answers while the model downloads", "detail": "On first install, the welcome page starts the download automatically unless the browser reports data saver, a cellular connection or offline status. Pause and resume anytime." }

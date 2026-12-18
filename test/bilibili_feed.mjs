@@ -210,6 +210,51 @@ try {
     ok("a promoted card, whose link goes to Bilibili's counter, is recognised and read");
     await p.close();
   }
+  { // The slot has already been requested. A hover or a keyboard action before
+    // it arrives should use that slot, without reissuing the request.
+    const p = await open(HOME, page([1,2,3,4,5,6].map(card).join("")), {}, { GAP_MS: 670 });
+    await settle(p, () => window.log.filter(x => x.t === "slot").length === 2);
+    await p.hover(".bili-video-card:nth-child(5) a");
+    await settle(p, () => window.log.filter(x => x.t === "slot").length === 3);
+    await p.focus(".bili-video-card:nth-child(4) a");
+    await settle(p, () => window.log.filter(x => x.t === "read").length === 3);
+    await p.mouse.move(875, 445);
+    await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 6);
+    const calls = await reads(p);
+    assert.deepEqual(calls.map(x => x.bvid), [1,5,4,2,3,6].map(id));
+    assert.equal(await p.evaluate(() => log.filter(x=>x.t==="slot").length), 6);
+    assert.ok(calls.every((x,i) => !x.overlapping && (!i || x.at - calls[i-1].at > 610)));
+    await p.close();
+    ok("interest is checked at grant, focus beats hover, ties are FIFO, no extra slots");
+  }
+  {
+    const p = await open(HOME, page([1,2,3,4,5].map(card).join("")), {}, { GAP_MS: 850 });
+    await settle(p, () => window.log.filter(x => x.t === "slot").length === 2);
+    await p.evaluate(() => {
+      const clock = performance.now.bind(performance);
+      // Advance only the queue clock; the independent gate still uses wall time.
+      performance.now = () => clock() + 6000;
+    });
+    await p.hover(".bili-video-card:nth-child(5) a");
+    await settle(p, () => window.log.filter(x => x.t === "slot").length === 3);
+    await p.hover(".bili-video-card:nth-child(4) a");
+    await settle(p, () => window.log.filter(x => x.t === "read").length === 4);
+    assert.deepEqual((await reads(p)).map(x=>x.bvid), [1,5,2,4].map(id));
+    await p.close();
+    ok("an overdue visible card gets the turn following a priority read");
+  }
+  {
+    const p = await open(HOME, page([1,2,3].map(card).join("") + '<div class="far"></div>' + [4,5].map(card).join("")), {}, { GAP_MS: 900 });
+    await settle(p, () => window.log.filter(x => x.t === "slot").length === 2);
+    await p.evaluate(() => window.scrollTo(0,document.body.scrollHeight));
+    await settle(p, () => window.log.filter(x=>x.t==="read").length===3);
+    const ids=(await reads(p)).map(x=>x.bvid);
+    assert.deepEqual(ids,[1,4,5].map(id));
+    assert.equal(await p.evaluate(()=>log.filter(x=>x.t==="slot").length),3);
+    await p.close();
+    ok("a scroll during the slot wait drops the old viewport and uses only settled replacements");
+  }
+
   { // An allowance of reads: the first covers of a page come quickly, the rest at the steady pace; a slow model holds reading back.
     const p = await open(HOME, page([1, 2, 3, 4, 5, 6].map(card).join("")), {}, { GAP_MS: 600, BURST: 4, BURST_GAP_MS: 60 });
     await settle(p, () => window.log.filter((x) => x.t === "read").length === 6);

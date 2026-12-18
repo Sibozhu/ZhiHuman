@@ -208,3 +208,37 @@ for (const gpu of [false, true]) {
   assert.equal(w.runs.length, 3); assert.ok(w.runs.every((r) => r.count === 1));
 }
 console.log("Worker loop: turns between jobs, ageing, detail first, cancellation, errors and one chunk per forward pass passed (CPU and GPU stand-ins).");
+
+{
+  let time=0, queued=0;
+  const done=[], slots=[];
+  const g=makeGate({now:()=>time, accelerate:()=>true, load:()=>({tokens:12,at:0}),
+    onQueue:()=>queued++, onRead:m=>done.push(m)});
+  const tab={sender:{tab:{incognito:false}},postMessage:m=>slots.push(m)};
+  g.attach(tab);
+  for(let i=0;i<4;i++){
+    g.message(tab,{type:"slot",id:i});
+    assert.ok(slots.at(-1).go);
+    g.message(tab,{type:"slot-done",success:true});
+    time+=400;
+  }
+  assert.deepEqual(done.map(r=>r.accelerated),[false,false,false,true]);
+  g.message(tab,{type:"slot",id:4});
+  g.message(tab,{type:"slot-done",unused:true});
+  assert.equal(done.length,4);
+  tab.sender.tab.incognito=true;
+  g.message(tab,{type:"slot",id:5});
+  g.message(tab,{type:"slot-done",success:true});
+  assert.equal(done.length,4);
+  time+=400;
+  tab.sender.tab.incognito=false;
+  g.message(tab,{type:"slot",id:6});
+  g.message(tab,{type:"slot-done",kind:"refused",refused:"429"});
+  assert.equal(done.at(-1).refused,true);
+  assert.equal(done.at(-1).cautious,true);
+  g.message(tab,{type:"slot",id:7});
+  assert.ok(slots.at(-1).paused);
+  assert.equal(queued,7,"a blocked request cannot prewarm");
+  assert.equal(done.length,5);
+  console.log("ok - no observations for private or unused slots, no prewarm while paused");
+}

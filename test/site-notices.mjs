@@ -202,6 +202,7 @@ await test("Chrome: installation options and first use are distinct and accessib
   for (const html of [guide, read("install/firefox/index.html")]) {
     const steps = text(html);
     assert.match(steps, /首次安装.*自动从魔搭下载.*653 MB/);
+    assert.match(steps, /侧边栏查看进度.*关闭引导页和侧边栏后仍会下载.*退出浏览器后.*继续下载/);
     for (const term of ["省流", "蜂窝网络", "离线", "暂停", "续传", "手机热点"]) assert.ok(steps.includes(term), term);
   }
   assert.match(text(guide), /v1\.0\.0，.*打开侧边栏并下载/);
