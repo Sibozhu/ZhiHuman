@@ -1,5 +1,5 @@
 import { record as recordLocal, SOURCES } from "./activity.js";
-import { QUEUE, SHARE, POSTS, EXTRA, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
+import { QUEUE, SHARE, POSTS, PLATFORM_SHARE, EXTRA, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { coverStore, OLD_KEY } from "./cover_store.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
@@ -26,7 +26,7 @@ function record(source, chars, pct, manual = false, full = false) {
   try {
     if (source === "clear") { outgoing.clear(); forgetCovers(); }
     recordLocal(source, chars, new Date(), manual, full ? pct : null);
-    if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual);
+    if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual, source);
     if (endpoint) schedulePulse();
   } catch { /* Statistics must not interrupt inference. */ }
 }
@@ -63,6 +63,7 @@ if (endpoint) {
       syncFeeds();
     }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
+    if (e.key===PLATFORM_SHARE && e.newValue!=="1") outgoing.revokePlatforms();
     if (!e.key || [EXTRA,POSTS,SHARE].includes(e.key)) outgoing.stopExtra();
     if (!e.key || [SHARE,POSTS,QUEUE,EXTRA].includes(e.key)) schedulePulse();
   });

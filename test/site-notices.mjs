@@ -140,8 +140,8 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   for (const s of ["Google", "Cloudflare", "Hugging Face", "魔搭", "B 站", "豆瓣", "PDF 所在网站", "「反馈问题或建议」", "飞书", "版本、浏览器和运行方式"]) assert.ok(parties.includes(s), `parties: ${s}`);
   const panel = readFileSync(join(ROOT, "src", "sidepanel.js"), "utf8");
   assert.ok(panel.includes('"https://my.feishu.cn/share/base/form/') && /"版本": __VERSION__, "浏览器":[^\n]*"运行方式"/.test(panel), "what the page says of the form is what the panel does");
-  assert.deepEqual(ids, ["local", "stats", "adaptive", "sync-pilot", "usage", "posts", "appeals", "models", "userscript", "macos", "contact"]);
-  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 10);
+  assert.deepEqual(ids, ["local", "stats", "adaptive", "sync-pilot", "usage", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
+  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 11);
   const adaptive = POLICY.split('id="adaptive"')[1].split('id="sync-pilot"')[0];
   for(const rule of [/默认关闭/, /Cloudflare/, /50 次新检测/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
   const pilot = POLICY.split('id="sync-pilot"')[1].split('id="usage"')[0];
@@ -283,7 +283,7 @@ try {
     for (const width of [1440, 390]) {
       const page = await open("privacy/", width);
       const state = await page.$$eval("main details", (ds) => ds.map((d) => ({ open: d.open, hidden: [...d.children].filter((c) => c.tagName !== "SUMMARY").every((c) => !c.checkVisibility()), summary: d.firstElementChild.tagName + " " + d.firstElementChild.textContent, h: d.firstElementChild.getBoundingClientRect().height })));
-      assert.equal(state.length, 10);
+      assert.equal(state.length, 11);
       for (const s of state) {
         assert.deepEqual([s.open, s.hidden, s.summary], [false, true, "SUMMARY 细节"]);
         assert.ok(s.h >= 44, `a 44 px target (${s.h})`);

@@ -765,3 +765,39 @@ for (const how of ["flush", "post"]) {
 }
 
 console.log("Cloud statistics: on until switched off, the first batch after half an hour once it holds five and then one a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");
+
+// Platform counts opt in separately. A mixed pending batch and a redacted
+// retry keep the original totals. A legacy server sees the same id twice.
+{
+  mem.clear();
+  let requests=[], mode="invalid";
+  const box=store.outbox(URL_,async (url,o)=>{
+    const b=JSON.parse(o.body);
+    requests.push(b);
+    return Response.json(mode?{error:mode}:{id:b.id});
+  },now);
+  box.add(220,75,true,"zhihu");
+  assert(!queue().pending.platforms);
+  mem.set(store.PLATFORM_SHARE,"1");
+  for(const s of ["zhihu","bili","web","input","douban"])box.add(400,30,false,s);
+  time+=store.FIRST;
+  await box.flush();
+  assert.equal(requests[0].detections,6);
+  assert.deepEqual(requests[0].platforms,[1,30,1,30,1,30,2,60]);
+  assert(!requests[0].posts);
+  time=queue().next;mode=null;await box.flush();
+  assert.deepEqual(requests[1],(({platforms,...b})=>b)(requests[0]));
+  mem.set(POSTS,"1");
+  for(let i=0;i<5;i++)box.add(205,100,false,"bili");
+  time=queue().next;box.post(record(1234),build);
+  mode="unavailable";await box.flush();
+  assert.equal(requests.at(-1).schema,6);
+  assert.deepEqual(requests.at(-1).platforms,[0,0,5,500,0,0,0,0]);
+  box.add(303,0,false,"zhihu");
+  mem.set(store.PLATFORM_SHARE,"0");box.revokePlatforms();
+  assert(!queue().pending.platforms&&!queue().batch.platforms);
+  assert(queue().batch.posts.length);
+  mode=null;time=queue().next;await box.flush();
+  assert.deepEqual(requests.at(-1),(({platforms,...b})=>b)(requests.at(-2)));
+  mem.clear();
+}
