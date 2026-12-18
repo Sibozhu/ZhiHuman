@@ -85,7 +85,8 @@ let panelSeq = 0;
 const touch = () => { lastUse = Date.now(); };
 const tell = (port, m) => { try { port.postMessage(m); } catch { /* panel gone */ } };
 const broadcast = (m, except = null) => { for (const port of panels.keys()) if (port !== except) tell(port, m); };
-function setPhase(next) { phase = next; broadcast({ t: "phase", phase }); }
+const isDownloading = () => phase === "init" && !!initParams?.allowDownload;
+function setPhase(next) { phase = next; broadcast({ t: "phase", phase, downloading: isDownloading() }); }
 
 function reset(message, except = null) {
   if (!worker) return;
@@ -302,7 +303,7 @@ ext.runtime.onConnect.addListener((port) => {
   panels.set(port, id); touch();
   port.onMessage.addListener((m) => {
     touch();
-    if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats], speed, doubanReads });
+    if (m.t === "panel") tell(port, { t: "hello", phase, downloading: isDownloading(), modelOk, stats: [...stats], speed, doubanReads });
     else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct, m.manual === true, m.full === true);
     else if (m.t === "speed-clear") {
       speed = []; doubanReads.total = 0; doubanReads.refused = 0;

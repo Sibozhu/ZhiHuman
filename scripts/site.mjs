@@ -1,4 +1,5 @@
 import {googleEndpoint} from "./pulse-endpoint.mjs";
+import {readingSamples} from "../src/reading-samples.js";
 // Build the project website: the home page, the guides, and the appeals board (申诉公示).
 //
 //   node scripts/site.mjs [outdir]     (default _site)
@@ -55,6 +56,9 @@ const examplesCSS = ["zhihu_feed.css", "bilibili_feed.css", "douban_feed.css", "
   .map(file => readFileSync(join(ROOT, "static", file), "utf8")).join("\n")
   .replaceAll('html[data-theme="dark"]', 'html[data-tone="dark"]') + "\n" + readFileSync(join(ROOT, "site", "examples.css"), "utf8");
 const examplesV = createHash("sha1").update(examplesCSS).digest("hex").slice(0, 8);
+const examplesJS = readFileSync(join(ROOT, "site", "examples.js"), "utf8")
+  .replace("/* readingSamples */", () => JSON.stringify(readingSamples));
+const exampleCodeV = createHash("sha1").update(examplesJS).digest("hex").slice(0, 8);
 const CSS_V = stamp("site.css"), JS_V = stamp("progress.js"), INSTALL_V = stamp("install.js"), HEADER_V = stamp("header.js");
 
 // ---- appeals (申诉公示) settings ----
@@ -308,7 +312,7 @@ function home() {
     path: "", title: "ZhiHuman · 检测中文里的 AI 写作痕迹",
     description: "人乎是一款在电脑上检测中文 AI 写作痕迹的工具。安装浏览器扩展，在知乎、B 站和豆瓣查看结果。",
     scripts: feedScript() + progressScript() + installScript() + `<script src="assets/valley.js?v=${stamp("valley.js")}" defer></script>` +
-      `<script src="assets/examples.js?v=${stamp("examples.js")}" defer></script>`,
+      `<script src="assets/examples.js?v=${exampleCodeV}" defer></script>`,
     body: `
 <section class="landscape" aria-labelledby="hero-title">
   <canvas class="valley" aria-hidden="true"></canvas>
@@ -337,13 +341,13 @@ function home() {
   <div class="wrap stage">
     <div id="install-copy">
       <h2>这么多条，先读哪一条？</h2>
-      <p class="desc">在列表里先看 AI 写作信号占比，再决定点开哪条。<br>本机检测，正文留在浏览器里。</p>
+      <p class="desc">先看 AI 写作信号占比，再决定点开哪条。<br>检测中文，正文留在本机。首次从魔搭下载约 653 MB。</p>
       ${phoneHint()}
       <div class="home-actions"><a class="btn primary" href="install/chrome/">Chrome 安装指南 ${arrow}</a><a href="#other-installs" class="btn">其他版本 ↓</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>
+      <p class="home-note"><a href="install/chrome/#manual-install">商店打不开？用 ZIP 安装</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>
       <details class="setup">
         <summary>安装后，怎么开启自动标记？</summary>
-        <div>打开扩展侧边栏，下载约 653 MB 的模型。在「自动标记」里选择平台并授权。满 200 字开始检测，悬停三个圆点可看进度。<a href="install/chrome/#auto-mark">设置指南 →</a></div>
+        <div>模型就绪后，打开知乎推荐页或豆瓣影评。满 200 字开始检测，悬停三个圆点可看进度。B 站需要在「自动标记」中开启并授权。<a href="install/chrome/#auto-mark">设置指南 →</a></div>
       </details>
       <p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>
     </div>
@@ -531,21 +535,29 @@ function chromeGuide() {
   return installGuide({
     channel: "chrome", title: "安装 Chrome 扩展",
     shortcuts: [["first-use", "首次使用"], ["auto-mark", "自动标记"], ["zhihu", "知乎"], ["bilibili", "B 站"], ["douban", "豆瓣"], ["pdf", "PDF"], ["update", "更新"]],
-    intro: "需要 Chrome 121 或更新版本。",
+    intro: "需要 Chrome 121 或更新版本。当前检测中文，首次从魔搭下载约 653 MB 模型，支持断点续传。",
     hint: true,
-    actions: `${chromeStoreButton()}<a href="#manual-install">手动安装 ZIP</a>`,
+    actions: `${chromeStoreButton()}<a href="#manual-install">商店打不开？用 ZIP 安装</a>`,
     body: `
   <h2 id="store">从 Chrome 商店安装</h2>
   <ol>
     <li>打开上方的商店页面，点<strong>添加至 Chrome</strong>。</li>
-    <li>在确认对话框里点<strong>添加扩展程序</strong>。</li>
+    <li>在确认对话框里点<strong>添加扩展程序</strong>，接着<a href="#first-use">准备模型</a>。</li>
+  </ol>
+
+  <h2 id="manual-install">用 ZIP 手动安装</h2>
+  <p>如果无法打开 Chrome 商店，可以从 GitHub 下载正式版。手动安装需要自己<a href="#update">更新扩展</a>。</p>
+  <ol>
+    <li><a href="${esc(ZIP)}">下载 Chrome 正式版 ZIP</a> 并解压，保留解压出的 <code>dist/</code> 文件夹。</li>
+    <li>在地址栏打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>。</li>
+    <li>点<strong>加载已解压的扩展程序</strong>，选择包含 <code>manifest.json</code> 的 <code>dist/</code>。若已安装商店版，请先停用，避免重复标记。</li>
   </ol>
 
   <h2 id="first-use">首次使用</h2>
   <ol>
     <li>安装后会打开引导页，点<strong>打开侧边栏并下载</strong>。也可以在 Chrome 工具栏的扩展程序菜单点<strong>人乎</strong>，打开侧边栏。</li>
-    <li>在侧边栏点击<strong>下载模型</strong>（从引导页进入时会自动开始）。人乎 0.8 模型首次从魔搭下载约 653 MB，校验后保存在浏览器里。</li>
-    <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中文字，或把文字粘贴到侧边栏。</li>
+    <li>如果下载还没开始，点侧边栏的<strong>下载模型</strong>。下载期间可以先<a href="../../#install">试试两条示例回答</a>，点分数看哪些句子带有信号。</li>
+    <li>模型就绪后打开<a href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">知乎推荐页</a>，在满 200 字的回答旁看标记。也可以打开文章，点<strong>检测当前页面</strong>，或把文字粘贴到侧边栏。</li>
   </ol>
 
   <p><strong>英文检测暂时关闭。</strong>当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。英文的讨论页和论文会提示这一点，中文的照常检测。</p>
@@ -570,13 +582,6 @@ function chromeGuide() {
   <h2 id="douban">在豆瓣浏览作品与社区</h2>
   <p>作品页、短评页和长评列表会优先检测屏幕里的评论。打开单篇影评、书评、乐评、游戏评测、攻略或剧评后，标题旁会显示检测标记。超过 6000 字符的长评先显示初步分数，全文完成后自动更新。</p>
   <p>还可以查看读书笔记、日记、广播、首页动态、活动详情和豆列长文。小组列表按需读取公开主帖，详情页仅在能确认访客可读时分别检测主帖与长回复。小组单帖明确要求登录时会跳过该帖。遇到限流时，悬停「暂缓读取」查看预计恢复时间。搜索页会标记可识别的长文和摘要，跳过普通作品条目。「摘要」表示只检测了页面显示的片段。通过侧边栏的<strong>自动标记 → 豆瓣</strong>可以关闭这项功能。</p>
-
-  <h2 id="manual-install">手动安装 ZIP</h2>
-  <ol>
-    <li>下载<a href="${esc(ZIP)}">最新的扩展安装包</a>并解压。</li>
-    <li>在地址栏打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>。</li>
-    <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹，然后按<a href="#first-use">首次使用</a>准备模型。</li>
-  </ol>
 
   <h2 id="update">更新扩展</h2>
   <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。收到 v1.0.0 后，请在侧边栏点<strong>更新模型</strong>。如果已装好 v0.24.1 的模型，只需从魔搭下载约 618 MB。下载中断后可以续传。</p>
@@ -1054,7 +1059,7 @@ export function buildSite(out) {
   copyFileSync(join(ROOT, "site", "header.js"), join(out, "assets", "header.js"));
   if (!MIRROR) {
     writeFileSync(join(out, "assets", "examples.css"), examplesCSS);
-    copyFileSync(join(ROOT, "site", "examples.js"), join(out, "assets", "examples.js"));
+    writeFileSync(join(out, "assets", "examples.js"), examplesJS);
   }
   copyFileSync(join(ROOT, "site", "progress.js"), join(out, "assets", "progress.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));

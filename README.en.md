@@ -85,9 +85,13 @@ Every channel except the macOS desktop app runs the model in the browser. The fi
 
 ### Chrome extension
 
+If the store is unavailable, [install the official ZIP](https://zhihuman.web.app/install/chrome/#manual-install). [Try the examples](https://zhihuman.web.app/#install)
+
 1. In Chrome 121 or newer, open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio), select **Add to Chrome**, and confirm.
-2. A welcome page opens after installation: select **打开侧边栏并下载** (Open the side panel and download). You can also open **ZhiHuman** from the Chrome toolbar's extensions menu and select **下载模型** (Download model) in the side panel.
+2. Follow the welcome page to download the Chinese model from ModelScope. You can pause and resume. In v1.0.0, select **打开侧边栏并下载** (Open the side panel and download).
 3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. To highlight flagged sentences, turn on **在网页中高亮** (Highlight on the page) in the side panel. Then expand a scored answer (阅读全文) or click its badge. To score Zhihu only while the side panel is open, turn off **关闭侧边栏后继续检测** (Also check with the side panel closed).
+
+> In builds from source, a fresh installation starts the model download (about 653 MB) on the welcome page. If the browser reports reduced data use, a cellular connection or offline status, start it manually. Some hotspots are undetectable.
 
 Select **今日检测** (Today) at the top of the side panel to see the count and share of full checks in each AI signal range. The table shows all three counts for each platform and highlights the most frequent ranges, including ties. The chart appears after 20 full checks in the selected 7 or 28 days. These counts by day, platform and range stay on this device and start with v0.24.0. You can also see manual and automatic checks by count, sources and a 13-week activity calendar. You can clear these local counters at any time. Private windows are excluded.
 

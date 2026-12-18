@@ -181,7 +181,19 @@ await test("academic: the home page's line under the install links, and nothing 
   assert.equal(text(note), ACADEMIC.short + "为什么 →");
   assert.ok(note.includes('<a href="install/chrome/#academic">为什么 →</a>'));
   assert.ok(note.includes('aria-hidden="true"'), "the icon is not read out");
-  assert.match(home, /<p class="home-note"><a href="install\/chrome\/#manual-install">手动安装 ZIP<\/a>[^\n]*?<\/p>\s*<details class="setup">[^]*?<\/details>\s*<p class="academic-note">/, "with the install links and setup instructions");
+  assert.match(home, /<p class="home-note"><a href="install\/chrome\/#manual-install">商店打不开？用 ZIP 安装<\/a>[^\n]*?<\/p>\s*<details class="setup">[^]*?<\/details>\s*<p class="academic-note">/, "with the install links and setup instructions");
+});
+
+await test("Chrome: installation options and first use are distinct and accessible", () => {
+  const guide = read("install/chrome/index.html");
+  const home = read("index.html");
+  for (const page of [home, guide]) assert.match(page, /检测中文[^<]*魔搭[^<]*653 MB/);
+  assert.ok(guide.includes('href="#manual-install"'));
+  assert.equal(guide.split('id="manual-install"').length, 2);
+  const section = guide.slice(guide.indexOf('id="manual-install"'), guide.indexOf('id="first-use"'));
+  assert.ok(section.includes("https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-chrome.zip"));
+  for (const part of ["chrome://extensions", "dist/", "manifest.json", 'href="#update"']) assert.ok(section.includes(part), part);
+  assert.ok(guide.includes('href="../../#install"') && guide.includes('href="https://www.zhihu.com/"'));
 });
 
 await test("academic: the long notice (#academic) in the Chrome guide, before 讨论页 and PDF", () => {

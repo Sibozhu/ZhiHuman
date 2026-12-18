@@ -7,6 +7,7 @@ import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
 import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
 import { BATCH_GAP_MS, batches, began, engineName, exportText, secs, steps, summarise, valid, verdict, whole } from "./speed.js";
+import { readingSamples } from "./reading-samples.js";
 import { modelStatus, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
 import { createAppealsStore } from "./appeals_store.js";
@@ -1099,19 +1100,21 @@ if (ext.tabs?.onActivated) {
 }
 
 // ---- model download (builds that do not package the weights) ----
-let modelReady = !REMOTE, modelBusy = false;
+let modelReady = !REMOTE, modelBusy = false, watchingDownload = false;
 const TEST_SOURCES = __TEST__ && params.get("sources") ? JSON.parse(params.get("sources")) : undefined;
 const mEls = { box: $("model-box"), msg: $("model-msg"), go: $("btn-model"), stop: $("btn-model-stop"), src: $("model-src"), bar: $("model-progress"), note: $("model-note"), del: $("btn-model-del") };
 function showModel(text, progress = null) {
   if (!mEls.box) return;
   mEls.box.hidden = false; mEls.msg.textContent = text;
   mEls.bar.hidden = progress == null; if (progress != null) mEls.bar.value = progress;
+  $("model-example").hidden = !modelBusy;
   mEls.go.hidden = modelBusy; mEls.src.hidden = true; mEls.stop.hidden = !modelBusy;
 }
 function modelNowReady() {
   const was = modelReady; modelReady = true; modelBusy = false;
   if (mEls.box) mEls.box.hidden = true;
   if (mEls.del) mEls.del.hidden = false;
+  if (!was) ext.runtime.sendMessage({ type: "model-ready" }).catch(() => {});
   if (!was && document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。");
 }
 const MODEL_PROMPT = `首次使用需从魔搭下载 0.8 模型（约 ${MODEL.downloadMb} MB），中断后可以续传。`;
@@ -1127,19 +1130,23 @@ async function downloadModel() {
   }
 }
 if (REMOTE) {
+  const sample = readingSamples.scores[readingSamples.items[0][0]];
+  $("model-example").textContent = `示例节选 · ${sample.pct}% AI\n${sample.text.split("。")[0]}。\n分数按整篇示例预先计算，表示带有 AI 信号的句子占全文的字数比例。`;
   mEls.go.addEventListener("click", downloadModel);
-  mEls.stop.addEventListener("click", () => { worker?.postMessage({ type: "stop-loading" }); mEls.stop.hidden = true; mEls.msg.textContent = "正在暂停…"; });
+  mEls.stop.addEventListener("click", () => { toEngine({ t: "post", m: { type: "stop-loading" } }); mEls.stop.hidden = true; mEls.msg.textContent = "正在暂停…"; });
   mEls.del?.addEventListener("click", async () => {
     resetWorker(); await removeAll();
     modelReady = false; mEls.del.hidden = true; mEls.go.textContent = "下载模型"; toEngine({ t: "model-changed" });
     showModel(MODEL_PROMPT); setStatus("已删除下载的模型。");
+    ext.runtime.sendMessage({ type: "model-removed" }).catch(() => {});
   });
   fetch(new URL("./models/model_manifest.json", import.meta.url)).then((r) => r.json()).then(modelStatus).then((st) => {
+    if (modelReady || modelBusy) return;
     // Nothing left to download: the model is used as it is, or (bytes 0) first finished on this machine when it loads.
     if (st.ready || st.bytes === 0) { modelReady = true; mEls.del.hidden = false; }
     else if (st.update) { mEls.go.textContent = "更新模型"; mEls.del.hidden = false; showModel(updatePrompt(st.bytes)); }
     else showModel(MODEL_PROMPT);
-  }).catch(() => showModel(MODEL_PROMPT));
+  }).catch(() => { if (!modelBusy && !modelReady) showModel(MODEL_PROMPT); });
 }
 
 // ---- zhihu list badges ----
@@ -1322,7 +1329,19 @@ els.feedBg?.addEventListener("change", () => {
 });
 const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); if (tabId === answersTab) renderAnswers(); };
 // The model may already be in memory for the badges, or get loaded by another window: show that here too.
-const attachIfLoaded = ({ phase }) => { if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {}); };
+const attachIfLoaded = ({ phase, downloading }) => {
+  // Show a download started elsewhere without issuing a second init.
+  if (REMOTE && downloading && !modelBusy && !modelReady) {
+    watchingDownload = modelBusy = true;
+    showModel("正在准备模型…");
+  }
+  if (watchingDownload && !downloading) {
+    watchingDownload = modelBusy = false;
+    if (phase === "ready") modelNowReady();
+    else { mEls.go.textContent = "继续下载"; showModel("下载未完成，可以继续下载。"); }
+  }
+  if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {});
+};
 // ---- speed: how long the badges took, from the host's records ----
 let speedLog = [], doubanReads = {};
 const speedSites = [["bili", "B站", "个视频"], ["zhihu", "知乎", "条"], ["douban", "豆瓣", "条内容"]];
@@ -1381,12 +1400,6 @@ openEngine({
   speed: (m) => { if (valid(m.entry)) { speedLog.push(m.entry); if (speedLog.length > 80) speedLog.shift(); renderSpeed(); } },
   "douban-reads": (m) => { doubanReads = m.reads; renderSpeed(); },
   "speed-reset": clearSpeed,
-});
-// The welcome page's button: start the first download without a second click.
-ext.runtime?.onMessage?.addListener((m, _sender, respond) => {
-  if (m?.type !== "start-download") return;
-  if (REMOTE && !modelReady && !modelBusy) downloadModel();
-  respond(true);
 });
 
 // Test hook: lets an automated test read results without scraping the DOM.

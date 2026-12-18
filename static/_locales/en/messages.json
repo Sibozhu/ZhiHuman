@@ -3,6 +3,6 @@
     "message": "ZhiHuman"
   },
   "extensionDescription": {
-    "message": "Check AI writing signals locally, highlight sentences, and tag Zhihu answers and Douban reviews. Get the model on first use."
+    "message": "Check Chinese text for AI writing signals on Zhihu, Bilibili and Douban. Runs locally after a one-time model download."
   }
 }
