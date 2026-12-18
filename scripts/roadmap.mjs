@@ -2,11 +2,17 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const roadmap = JSON.parse(readFileSync(new URL("../site/roadmap.json", import.meta.url), "utf8"));
-// Published works only. The home page and Chinese README use the same list.
+// Use the publication day as printed by the source, independent of the build machine's timezone.
 export const about = JSON.parse(readFileSync(new URL("../site/about.json", import.meta.url), "utf8"));
-for (const item of about) {
-  if (new URL(item.url).protocol !== "https:") throw Error("site/about.json requires HTTPS links");
+for (const { url, published } of about) {
+  if (new URL(url).protocol !== "https:") throw Error("site/about.json requires HTTPS links");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(published) || !Number.isFinite(Date.parse(published)) ||
+      new Date(published).toISOString().slice(0, 10) !== published) {
+    throw Error(`site/about.json: invalid publication date for ${url}`);
+  }
 }
+about.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.published.localeCompare(a.published));
+export const publicationDate = day => day.replaceAll("-", ".");
 
 export function updateLink(update, github) {
   if (update.kind === "release") return { label: update.ref, href: github + "/releases/tag/" + update.ref };
@@ -48,7 +54,8 @@ function readmeProgress(language, github, site) {
     begin,
     ...(zh ? [
       "## 了解人乎", "",
-      ...about.map(({ title, url, author, source }) => `- [${title}](${url})　<sub>${author} · ${source}</sub>`),
+      ...about.map(({ title, url, author, source, published }) =>
+        `- [${title}](${url})　<sub>${author} · ${source} · ${publicationDate(published)}</sub>`),
       "",
     ] : []),
     zh ? "## 已适配的平台" : "## Supported platforms",

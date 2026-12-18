@@ -44,8 +44,8 @@
 <!-- roadmap:begin -->
 ## 了解人乎
 
-- [为了搞清楚知乎上到底有多少 AI，我自己忍不住训了个人机检测模型](https://zhuanlan.zhihu.com/p/2112117115834712900)　<sub>李鲁鲁(cheng) · 知乎</sub>
-- [人乎：实用开源 SOTA 中文 AI 文本检测模型 & 在线 AI 内容检测插件](https://zhuanlan.zhihu.com/p/2117180157077230208)　<sub>李鲁鲁(cheng) · 知乎</sub>
+- [为了搞清楚知乎上到底有多少 AI，我自己忍不住训了个人机检测模型](https://zhuanlan.zhihu.com/p/2112117115834712900)　<sub>李鲁鲁(cheng) · 知乎 · 2026.12.04</sub>
+- [人乎：实用开源 SOTA 中文 AI 文本检测模型 & 在线 AI 内容检测插件](https://zhuanlan.zhihu.com/p/2117180157077230208)　<sub>李鲁鲁(cheng) · 知乎 · 2026.12.18</sub>
 
 ## 已适配的平台
 

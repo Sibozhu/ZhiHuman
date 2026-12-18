@@ -46,7 +46,20 @@ await test("了解人乎 links to the same published works from the home page an
   const list = md.split("## 了解人乎\n")[1].split("\n## ")[0];
   const links = [...section.matchAll(/href="(https:\/\/[^"]+)"/g)].map(m => m[1].replaceAll("&amp;", "&"));
   assert.ok(links.length && new Set(links).size === links.length);
-  assert.deepEqual(links.sort(), [...list.matchAll(/\]\((https:\/\/[^\s]+)\)/g)].map(m => m[1]).sort());
+  assert.deepEqual(links, [...list.matchAll(/\]\((https:\/\/[^\s]+)\)/g)].map(m => m[1]));
+  const works = JSON.parse(readFileSync(join(ROOT, "site/about.json"), "utf8"));
+  const dates = [...section.matchAll(/<time datetime="([^"]+)">([^<]+)<\/time>/g)];
+  assert.equal(dates.length, links.length);
+  assert.equal(links.length, works.length);
+  assert.equal(links[0], works.find(w => w.pinned).url);
+  const rest = works.filter(w => !w.pinned).map(w => w.published).sort().reverse();
+  assert.deepEqual(dates.slice(1).map(m => m[1]), rest);
+  for (const [i, url] of links.entries()) {
+    const { published } = works.find(w => w.url === url);
+    const label = published.replaceAll("-", ".");
+    assert.deepEqual(dates[i].slice(1), [published, label]);
+    assert.ok(list.split("\n").some(line => line.includes(`](${url})`) && line.endsWith(` · ${label}</sub>`)));
+  }
 });
 
 // ---------------------------------------------------------------------------------------------------------------
