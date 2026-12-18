@@ -55,9 +55,9 @@
   "updates": [
     {
       "kind": "release",
-      "ref": "v0.24.2",
-      "zh": { "title": "使用统计区分当天检测和补报", "detail": "每批汇总附上最近一次检测的北京日期，不含具体时刻，发送频率不变。" },
-      "en": { "title": "Distinguish same-day checks from delayed reports", "detail": "Usage statistics include the Beijing date of the last check in each batch. No time of day or additional requests." }
+      "ref": "v1.0.0",
+      "zh": { "title": "浏览器扩展升级至人乎 0.8 模型", "detail": "在侧边栏更新模型，检测仍在本机完成。新旧模型都支持一键申诉。使用统计按北京日期区分当天检测和补报。" },
+      "en": { "title": "Browser extensions now use the ZhiHuman 0.8 model", "detail": "Update the model in the sidebar. Checks run locally and both models support appeals. Usage reports distinguish same-day checks from delayed reports by Beijing date." }
     },
     {
       "kind": "release",

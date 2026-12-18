@@ -309,7 +309,7 @@ try {
     assert.deepEqual(await panel.$$eval("#how + ul > li:nth-child(-n+2)", els => els.map(e => e.textContent)),
       ["检测全部在本机完成，正文不会上传。", "除了发送使用统计，联网只用于下载模型、每天更新一次被申诉帖子的名单，以及读取你要检测的 PDF、B 站字幕和豆瓣正文。详情"]);
     assert.match(await panel.$eval("#foot-net a", e => e.href), /^https:\/\/zhihuman\.web\.app\/privacy\/$/);
-    assert.equal(await text(panel, "#foot-train"), "当前模型：laya-multilingual-zh-ai-detector-023，训练数据来自知乎、论文等，其他文体未经独立验证；英文检测暂时关闭。");
+    assert.equal(await text(panel, "#foot-train"), "当前模型：zhihuman-AI-text-detect-0.8，训练数据来自知乎、论文等，其他文体未经独立验证；英文检测暂时关闭。");
     assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[true, false], [false, false]]);
     assert.match(await text(panel, "#community"), /分享使用统计\s*帮我们了解人乎用得怎么样：.*分享检测过的帖子信息\s*愿意的话，.*默认关闭。详情/s);
     assert.equal(/基础统计/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "one name for the counts");

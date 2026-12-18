@@ -310,7 +310,7 @@ function renderChunk(i, r) {
   }
   const doc = document.createElement("p"); doc.className = "src";
   const isAi = r.pAi >= aiThr;
-  doc.textContent = `整块分类分数 ${fmtP(r.pAi)}(${isAi ? "达到" : "低于"}阈值 ${aiThr.toFixed(3)})`
+  doc.textContent = `整块分类分数 ${fmtP(r.pAi)}(${isAi ? "达到" : "低于"}阈值 ${aiThr.toFixed(6)})`
     + (isAi && r.top ? " · 模型猜测的来源(只在 11 个已知模型里选):" + r.top.map((t) => `${t.key.split("/")[1]} ${(t.p * 100).toFixed(0)}%`).join(" · ") : "");
   li.append(doc);
   if (r.truncated) {
@@ -349,7 +349,7 @@ function renderSummary(final) {
     + (truncated ? ` · ${truncated} 块过长,末尾未检测` : "")
     + (job.groups ? ` · ${job.groups.length} 条发言分别检测` + (job.skippedPosts ? `,另有 ${job.skippedPosts} 条不足 ${MIN_TEXT_CHARS} 字未检测` : "") : "");
   const pAi = pAiSum / tokens, prop = propSum / tokens;
-  els.sumDoc.textContent = `模型的另外两个输出:全文分类分数 ${fmtP(pAi)}(阈值 ${aiThr.toFixed(3)},${pAi >= aiThr ? "判为 AI" : "判为人类"})· 估计 AI 占比 ${Math.round(prop * 100)}%`;
+  els.sumDoc.textContent = `模型的另外两个输出:全文分类分数 ${fmtP(pAi)}(阈值 ${aiThr.toFixed(6)},${pAi >= aiThr ? "判为 AI" : "判为人类"})· 估计 AI 占比 ${Math.round(prop * 100)}%`;
   els.gWeak.setAttribute("stroke-dasharray", `${(100 * flaggedChars) / chars} 100`);
   els.gStrong.setAttribute("stroke-dasharray", `${(100 * tot.strongChars) / chars} 100`);
   els.gNum.textContent = `${pct}%`;
@@ -1106,7 +1106,7 @@ function showModel(text, progress = null) {
   if (!mEls.box) return;
   mEls.box.hidden = false; mEls.msg.textContent = text;
   mEls.bar.hidden = progress == null; if (progress != null) mEls.bar.value = progress;
-  mEls.go.hidden = modelBusy; mEls.src.hidden = modelBusy; mEls.stop.hidden = !modelBusy;
+  mEls.go.hidden = modelBusy; mEls.src.hidden = true; mEls.stop.hidden = !modelBusy;
 }
 function modelNowReady() {
   const was = modelReady; modelReady = true; modelBusy = false;
@@ -1114,7 +1114,7 @@ function modelNowReady() {
   if (mEls.del) mEls.del.hidden = false;
   if (!was && document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。");
 }
-const MODEL_PROMPT = `首次使用需下载检测模型（约 ${MODEL.downloadMb} MB），中断后可以续传。`;
+const MODEL_PROMPT = `首次使用需从魔搭下载 0.8 模型（约 ${MODEL.downloadMb} MB），中断后可以续传。`;
 // A later version can ship a newer model: only the files that changed are downloaded again.
 const updatePrompt = (bytes) => `检测模型有更新，需再下载约 ${Math.max(1, Math.round(bytes / 1e6))} MB 才能检测。`;
 async function downloadModel() {
@@ -1123,7 +1123,7 @@ async function downloadModel() {
   resetWorker();
   try { await startWorker(); } catch (e) {
     modelBusy = false;
-    showModel(e.code === "cancelled" ? "已暂停，点「继续下载」接着下。" : `下载没有完成：${e.message}，可以换个下载源再试。`);
+    showModel(e.code === "cancelled" ? "已暂停，点「继续下载」接着下。" : `下载没有完成：${e.message}，请检查网络后重试。`);
   }
 }
 if (REMOTE) {

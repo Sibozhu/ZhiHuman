@@ -37,7 +37,11 @@ if (!existsSync(`${src}/inference_config.json`)) throw new Error(`missing ${src}
 const mcfg = JSON.parse(readFileSync(`${src}/inference_config.json`, "utf8"));
 const sizeMb = Math.round(readdirSync(src).reduce((a, f) => a + statSync(`${src}/${f}`).size, 0) / 1e6);
 const man = existsSync(`${src}/model_manifest.json`) ? JSON.parse(readFileSync(`${src}/model_manifest.json`, "utf8")) : null;
-const modelInfo = { remote: !!man, downloadMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, storedMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, modelAi: mcfg.model_ai_threshold, kind: mcfg.kind ?? "seq", name: mcfg.name ?? "laya-seqxgpt-zh-ai-detector", sizeMb, token: mcfg.token_threshold, strong: mcfg.strong_threshold ?? 0.9, ai: mcfg.ai_threshold };
+// A checkpoint replaces the generated files on the wire. Count it once, alongside the tokenizer.
+const downloadFiles = man?.assemble && !process.env.MODEL_FILES
+  ? [man.assemble.source, ...man.files.filter(f => !man.assemble.outputs[f.path])]
+  : man?.files ?? [];
+const modelInfo = { remote: !!man, downloadMb: Math.round(downloadFiles.reduce((a, f) => a + f.size, 0) / 1e6), storedMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, modelAi: mcfg.model_ai_threshold, kind: mcfg.kind ?? "seq", name: mcfg.name ?? "laya-seqxgpt-zh-ai-detector", sizeMb, token: mcfg.token_threshold, strong: mcfg.strong_threshold ?? 0.9, ai: mcfg.ai_threshold };
 // The project website, zhihuman.web.app: the extension downloads the public list of appealed posts from it (only
 // hashes, once a day at most) and links its pages (privacy policy, appeals board, changelog). A fork can point
 // SITE_URL / REPO at its own. Nothing of the old allowlist is built in: since 0.23.0 no list stops a detection.

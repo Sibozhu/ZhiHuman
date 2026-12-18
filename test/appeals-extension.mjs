@@ -14,6 +14,7 @@ import { appealsBoard, boardFiles, OFFLINE, useSite } from "./offline.mjs";
 
 // The first index answers late, so that the answer's score is shown before the list is there.
 const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+const model = JSON.parse(readFileSync(new URL("../models_ms/inference_config.json", import.meta.url), "utf8")).name;
 let slowIndex = 1500;
 const stand = await appealsBoard({ keys: ["zhihu:answer:201"], submit: true,
   delay: (url) => { const wait = url === "/appeals/index.json" ? slowIndex : 0; if (wait) slowIndex = 0; return wait; } });
@@ -146,7 +147,7 @@ try {
   const submit = await waitOpened(3);
   assert.match(submit, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
   const d = decodeHandoff(submit.split("#")[1]);
-  assert.deepEqual(d, { v: 1, url: "https://www.zhihu.com/answer/201", text: excerptFromStart(job.body), s: job.pct, sc: "full", m: "laya-multilingual-zh-ai-detector-023", x: version });
+  assert.deepEqual(d, { v: 1, url: "https://www.zhihu.com/answer/201", text: excerptFromStart(job.body), s: job.pct, sc: "full", m: model, x: version });
   assert.ok(job.body.startsWith(d.text) && d.text.length > 0);
   assert.equal(checkHandoff(d).ok, true);
   assert.deepEqual(await panel.evaluate(() => window.__fetches), [], "the panel made no request");
@@ -183,7 +184,7 @@ try {
   assert.match(card, /^https:\/\/zhihuman\.web\.app\/review\/new\/#d=[A-Za-z0-9_-]+$/);
   const c = decodeHandoff(card.split("#")[1]);
   const num = await qPage.$eval(`${other} .zhai-num`, (n) => n.textContent);
-  assert.deepEqual({ ...c, text: null }, { v: 1, url: "https://www.zhihu.com/answer/202", text: null, s: Number(num.replace(/\D+/g, "")), sc: "full", m: "laya-multilingual-zh-ai-detector-023", x: version });
+  assert.deepEqual({ ...c, text: null }, { v: 1, url: "https://www.zhihu.com/answer/202", text: null, s: Number(num.replace(/\D+/g, "")), sc: "full", m: model, x: version });
   assert.ok(answers[1].text.startsWith(c.text) && c.text.length >= 20, "from the start of the answer");
   assert.equal(checkHandoff(c).ok, true);
   assert.equal(log.length, quiet, "nothing reached the website");

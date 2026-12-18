@@ -295,6 +295,12 @@ assert.equal(R.checkExcerpt("www.example.com 这个网站上面有很多内容�
     assert.equal(R.knownBuild("laya-multilingual-zh-ai-detector-023", v), true, v);
   for (const v of ["0.9.100", "0.22.65535", "0.023.1", "0.24.65536", "0.24.2-beta", "1.0.0.0.0", "", null, 23])
     assert.equal(R.knownBuild(model, v), false, String(v));
+  const model08 = "zhihuman-AI-text-detect-0.8";
+  for (const v of ["0.25.0", "0.25.1", "0.100.0", "1.0.0"])
+    assert.equal(R.knownBuild(model08, v), true, v);
+  for (const v of ["0.23.0", "0.24.65535", "0.025.0", "0.25.0-beta", "0.25.65536"])
+    assert.equal(R.knownBuild(model08, v), false, String(v));
+  assert.equal(R.knownBuild(model08.toLowerCase(), "0.25.0"), false);
   assert.equal(R.knownBuild("verified-human", version), false);
   assert.equal(R.knownBuild(model, "0.22.9"), false);
   assert.equal(R.knownBuild(model + "x", version), false);
@@ -392,6 +398,9 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   assert.equal(ok.ok, true); assert.equal(ok.key, "zhihu:answer:456"); assert.equal(ok.text, text);
   assert.equal(R.checkHandoff({ ...back, m: "verified-human" }).code, "build");
   assert.equal(R.checkHandoff({ ...back, x: "0.22.0" }).code, "build");
+  const beta = { ...back, m: "zhihuman-AI-text-detect-0.8", x: "0.25.0" };
+  assert.equal(R.checkHandoff(beta).ok, true);
+  assert.equal(R.checkHandoff({ ...beta, x: "0.24.2" }).code, "build");
   assert.ok(R.checkHandoff({ ...back, x: "0.100.1" }).ok);
   for (const bad of [{ ...back, v: 2 }, { ...back, extra: 1 }, { ...back, s: 101 }, { ...back, s: 8.5 }, { ...back, sc: "all" }, { ...back, url: "https://b23.tv/x" },
     { ...back, text: "短" }, { ...back, text: text + U(0x200b) }, { ...back, m: "bad model name" }, (({ s, ...rest }) => rest)(back), null, []])
@@ -415,6 +424,10 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   fails(req({ ...web, s: 82 }), "invalid", "a score from the form");
   fails(req({ ...ext, m: "verified-human" }), "build");
   fails(req({ ...ext, x: "0.22.0" }), "build");
+  const model08 = "zhihuman-AI-text-detect-0.8";
+  fails(req({ ...ext, m: model08, x: "0.24.2" }), "build");
+  for (const x of ["0.25.0", "0.26.0", "1.0.0"])
+    assert.deepEqual(req({ ...ext, m: model08, x }).score, { ...e.score, m: model08, v: x });
   assert.deepEqual(req({ ...ext, x: "0.100.1" }).score, { ...e.score, v: "0.100.1" });
   fails(req({ ...ext, s: 100.5 }), "invalid");
   fails(req({ ...web, url: "https://b23.tv/abc" }), "url");

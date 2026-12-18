@@ -49,16 +49,14 @@ sampleBadge?.addEventListener("click", () => {
 const pulse = document.querySelector("[data-pulse]");
 if (pulse) {
   const status = pulse.querySelector("[data-status]");
-  const signals = pulse.querySelector("[data-signals]");
   const mean = pulse.querySelector("[data-mean]");
-  const high = pulse.querySelector("[data-high]");
+  const percent = pulse.querySelector(".mean-reading small");
   const plain = (n) => n.toLocaleString("zh-CN");
   const fields = [
     ["detections", pulse.querySelector("[data-count]"), plain],
     ["chars", pulse.querySelector("[data-chars]"), (n) => n >= 100000000 ? (n / 1e8).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + " 亿" : plain(n)],
-    ["activeDays", pulse.querySelector("[data-active]"), plain],
   ];
-  const valid = (t) => !!t && fields.every(([key]) => Number.isSafeInteger(t[key]) && t[key] >= 0);
+  const valid = (t) => !!t && Number.isSafeInteger(t.activeDays) && t.activeDays >= 0 && fields.every(([key]) => Number.isSafeInteger(t[key]) && t[key] >= 0);
   let built = null;
   try { built = JSON.parse(pulse.dataset.snapshot || "null"); } catch { /* no snapshot */ }
   if (!valid(built) || !/^\d{4}-\d{2}-\d{2}$/.test(built.at)) built = null;
@@ -71,20 +69,14 @@ if (pulse) {
       node.style.setProperty("--digits", value.length);
       node.textContent = value;
     }
-    // Never divide an old histogram by a newer detection count. Older collectors
-    // and frozen totals provide the primary row only.
-    if (!signals) return;
+    // Keep the column stable on old or incomplete projections, without mixing batches.
     const { detections, signal80, signalSum } = totals;
     const ready = detections > 0 && Number.isSafeInteger(signal80) && Number.isSafeInteger(signalSum) &&
       signal80 >= 0 && signal80 <= detections && signalSum >= 80 * signal80 &&
       signalSum <= 79 * detections + 21 * signal80;
-    signals.hidden = !ready;
-    if (ready) {
-      const average = (signalSum / detections).toFixed(1);
-      const ratio = (100 * signal80 / detections).toFixed(1);
-      if (mean.textContent !== average) mean.textContent = average;
-      if (high.textContent !== ratio) high.textContent = ratio;
-    }
+    const average = ready ? (signalSum / detections).toFixed(1) : "—";
+    if (mean.textContent !== average) mean.textContent = average;
+    percent.hidden = !ready;
   }
   let lastRead = 0;
   function say(ok) {

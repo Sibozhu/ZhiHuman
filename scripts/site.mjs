@@ -125,13 +125,8 @@ export const ACADEMIC = {
   guide: "<strong>人乎不支持用于学术审查。</strong>论文照样能检测，但人乎是读帖子时的参考，不为审查学术论文、学位论文和作业而做；请不要用结果判断一篇论文或一份作业是不是 AI 写的，也不要据此举报或处分任何人。",
 };
 
-// These two Google Fonts text subsets only cover the home page title and tagline.
-// Rebuild the relevant subset with text= when the copy changes. Inline them on the
-// home page only. The other pages deliberately allow no fonts in their CSP.
-const wordmarkFonts = [
-  ["Noto Serif SC Wordmark", "notoserifsc", 700],
-  ["Caveat", "caveat", 400],
-];
+// Inline just the characters in the home page wordmark. Other pages allow no fonts in their CSP.
+const wordmarkFonts = [["Noto Serif SC Wordmark", "notoserifsc", 700]];
 const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
   const data = readFileSync(join(ROOT, "site", "fonts", file + ".woff2")).toString("base64");
   return `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("data:font/woff2;base64,${data}") format("woff2"); }`;
@@ -172,7 +167,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <a class="skip" href="#main">跳到正文</a>
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand${path ? "" : " home-brand"}" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎${path ? '<span class="english">（ZhiHuman）</span>' : ""}</span></a>
+    <a class="brand" href="${up}" aria-label="人乎 ZhiHuman 首页"><img src="${up}assets/icon.svg" width="24" height="24" alt=""><span>人乎</span></a>
     <nav aria-label="网站导航"><div class="section-links">${nav}</div>${ext(GH, "GitHub", "gh")}</nav>
     ${appearance}
   </div>
@@ -270,28 +265,19 @@ function progressBoard(full = false) {
   </div>`;
 }
 
-// Both rows are from the same snapshot. Keep the reading order even without CSS or JS.
+// Keep the three values together, including when the snapshot predates signal totals.
 function homeTotals() {
   if (!pulseUrl) return "";
-  const active = snapshot ? snapshot.activeDays.toLocaleString("zh-CN") : "—";
   const letters = snapshot ? chars(snapshot.chars) : "—";
   const count = snapshot ? snapshot.detections.toLocaleString("zh-CN") : "—";
   const signals = snapshot?.signalSum !== undefined;
   const mean = signals ? (snapshot.signalSum / snapshot.detections).toFixed(1) : "";
-  const rate = signals ? (100 * snapshot.signal80 / snapshot.detections).toFixed(1) : "";
   return `<div class="usage" role="group" aria-label="累计使用数据" data-pulse="${pulseUrl}"${snapshot ? ` data-snapshot="${esc(JSON.stringify(snapshot))}"` : ""}>
       <div class="dateline"><span title="人乎用户已同步的检测，按检测次数统计">用户实测</span><span data-status>${snapshot ? "更新中" : "读取中"}</span></div>
       <div class="figures">
         <div class="tally-item volume"><b data-count style="--digits:${count.length}">${count}</b><span>累计检测次数</span></div>
         <div class="tally-item letters"><b data-chars style="--digits:${letters.length}">${letters}</b><span>累计检测字数</span></div>
-        <div class="tally-item devices"><b data-active style="--digits:${active.length}">${active}</b><span>累计活跃设备日</span></div>
-      </div>
-      <div class="signal-totals"${signals ? "" : " hidden"} data-signals>
-        <div class="dateline signal-heading">AI 信号占比</div>
-        <div class="signal-pair">
-          <div><span>平均</span><b><span data-mean>${mean}</span><small>%</small></b></div>
-          <div><span>AI 信号 ≥ 80% 的检测占比</span><b><span data-high>${rate}</span><small>%</small></b></div>
-        </div>
+        <div class="tally-item mean-reading"><b><span data-mean>${mean || "—"}</span><small${signals ? "" : " hidden"}>%</small></b><span>平均 AI 信号占比</span></div>
       </div>
     </div>`;
 }
@@ -307,12 +293,10 @@ function home() {
   <div class="summit">
     <div class="identity">
       <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
-      <p class="purpose" lang="en"><span class="pen"><span class="accent">No Time<svg viewBox="0 0 166 16" preserveAspectRatio="none" aria-hidden="true"><path d="M2 11.4C31.8 3.9 115.4 -2.4 160 3.6C163.9 4 165 5.2 162.7 5.7C110.8 2.2 45 8.7 6.8 14.7C3.9 15.4 -1.7 12.8 2 11.4Z"/><path d="M33 14.8Q76 5 137.5 7Q78 8.2 36.6 16Z" opacity=".8"/></svg></span> for AI Slop<span class="ellipsis"> ...</span></span></p>
       <div class="go">
         <a class="btn primary get-extension" href="${CHROME_STORE}" target="_blank" rel="noopener">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="12" r="4.4"/><path d="M12 7.6h9.5M15.8 14.2 11 22.4M8.2 14.2 3.4 6"/></svg>
           安装 Chrome 扩展
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>
         </a>
         <div class="take">
           <button type="button" class="btn primary" data-copy-link hidden>
@@ -536,7 +520,7 @@ function chromeGuide() {
   <h2 id="first-use">首次使用</h2>
   <ol>
     <li>安装后会打开引导页，点<strong>打开侧边栏并下载</strong>。也可以在 Chrome 工具栏的扩展程序菜单点<strong>人乎</strong>，打开侧边栏。</li>
-    <li>在侧边栏点击<strong>下载模型</strong>（从引导页进入时会自动开始）。首次下载约 653 MB，校验后保存在浏览器里。</li>
+    <li>在侧边栏点击<strong>下载模型</strong>（从引导页进入时会自动开始）。人乎 0.8 模型首次从魔搭下载约 653 MB，校验后保存在浏览器里。</li>
     <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中文字，或把文字粘贴到侧边栏。</li>
   </ol>
 
@@ -571,7 +555,7 @@ function chromeGuide() {
   </ol>
 
   <h2 id="update">更新扩展</h2>
-  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。升级到 v0.20.0 时，Chrome 可能提示允许访问 <code>book.douban.com</code>、<code>music.douban.com</code> 和 <code>www.douban.com</code>，用于标记作品评论和社区长文。</p>
+  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。收到 v1.0.0 后，请在侧边栏点<strong>更新模型</strong>。如果已装好 v0.24.1 的模型，只需从魔搭下载约 618 MB。下载中断后可以续传。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的页面。</p>`,
   });
 }
@@ -600,7 +584,7 @@ function firefoxGuide() {
   <ul>
     <li>检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。</li>
     <li>点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。</li>
-    <li>更新时下载新的安装包，按上面的步骤重新载入。</li>
+    <li>更新时下载新的安装包，按上面的步骤重新载入。如果从 v0.24.1 升级，请在侧边栏点<strong>更新模型</strong>，从魔搭下载人乎 0.8 模型。</li>
   </ul>`,
   });
 }
@@ -1015,8 +999,8 @@ export function buildSite(out) {
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "review/new", "privacy", "changelog", "roadmap", "install", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh", "install/macos"]) mkdirSync(join(out, d), { recursive: true });
-  for (const [, file] of wordmarkFonts) {
-    const notice = file + "-OFL.txt";
+  // Keep the license URL for older cached copies of the home page.
+  for (const notice of ["notoserifsc-OFL.txt", "caveat-OFL.txt"]) {
     copyFileSync(join(ROOT, "site", "fonts", notice), join(out, "assets", notice));
   }
   if (live) {

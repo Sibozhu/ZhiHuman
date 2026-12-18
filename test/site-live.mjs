@@ -96,11 +96,11 @@ try {
       await write(234);
       await until(234);
       assert.equal(await page.$eval("[data-mean]", e => e.textContent),"5.3");
-      assert.equal(await page.$eval("[data-high]", e => e.textContent),"4.3");
+      assert.equal(await page.$eval(".mean-reading b", e => e.innerText),"5.3%");
       await write(120);
       await until(120);
       assert.equal(await page.$eval("[data-mean]", e => e.textContent),"10.4");
-      assert.equal(await page.$eval("[data-high]", e => e.textContent),"8.3");
+      assert.equal(await page.$eval(".mean-reading b", e => e.innerText),"10.4%");
     }
     assert.deepEqual([reads,fallback,errors],[1,0,[]]);
     broken=true;

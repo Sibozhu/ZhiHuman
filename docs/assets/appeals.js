@@ -1,4 +1,4 @@
-// Built by scripts/site.mjs from src/appeal_rules.js (sha256 2d57a04947d3) and site/appeals.js.
+// Built by scripts/site.mjs from src/appeal_rules.js (sha256 629ce5d16355) and site/appeals.js.
 (function () {
 "use strict";
 const R = (function () {
@@ -93,6 +93,7 @@ const XB = "v1";
 // coordination with the site and endpoint. Do not add an entry for each extension release.
 const MIN_BUILDS = [
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" },
+  { m: "zhihuman-AI-text-detect-0.8", x: "0.25.0" },
 ];
 
 // Report reasons (no 「其他」: decision 16). A report carries no note (decision 11). `mismatch` names the excerpt.
