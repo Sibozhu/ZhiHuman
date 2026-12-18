@@ -103,6 +103,9 @@ const SITE = new URL((process.env.SITE_URL || `https://${owner.toLowerCase()}.gi
 const CANONICAL = new URL(process.env.CANONICAL_URL || (REPO === "Sibozhu/ZhiHuman" ? "https://zhihuman.web.app/" : SITE.href));
 // A build for another address than the website's own is the old copy: its pages are redirects (see the top).
 const MIRROR = SITE.href !== CANONICAL.href;
+// Search Console rechecks ownership. Keep the tag on the production homepage only.
+const verification = SITE.href === "https://zhihuman.web.app/"
+  ? '\n<meta name="google-site-verification" content="jXZ6Ix_XFqH8UAVKYGkX7DMToBJYHYrC9HbAYMaylXM" />' : "";
 // Opt in only after both aggregate documents are being updated. Old deployments and local previews
 // keep their original readers, which also serve as a fallback when streams are blocked.
 const live = !MIRROR && process.env.SITE_LIVE === "1";
@@ -159,7 +162,7 @@ function page({ path, title, description, body, scripts = "", up = "../".repeat(
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">${path === "" ? verification : ""}
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
 ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canonical ? "\n" : "") : ""}${!canonical ? "" : `<link rel="canonical" href="${new URL(path, CANONICAL).href}">
