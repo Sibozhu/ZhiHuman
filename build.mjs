@@ -1,11 +1,16 @@
-import {googleEndpoint} from "./scripts/pulse-endpoint.mjs";
+import {googleEndpoint,pilotEndpoint} from "./scripts/pulse-endpoint.mjs";
 import { DOUBAN_MATCHES } from "./src/douban_routes.js";
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, cpSync, mkdirSync, rmSync, readdirSync, linkSync, copyFileSync, existsSync, statSync } from "node:fs";
 import { toFirefoxManifest } from "./scripts/firefox.mjs";
 // BROWSER=firefox (or --firefox) writes dist-firefox/ instead, so the Chrome package is unchanged.
 const BROWSER = process.env.BROWSER === "firefox" || process.argv.includes("--firefox") ? "firefox" : "chrome";
-const collector = BROWSER==="chrome"?googleEndpoint(process.env.PULSE_DEPLOYMENT):"";
+// PULSE_PILOT=<workers.dev origin> is an opt-in internal build. No second
+// endpoint and no test-only fast first batch or installation reset.
+const PILOT=!!process.env.PULSE_PILOT;
+if(PILOT && (BROWSER!=="chrome" || process.env.PULSE_DEPLOYMENT || process.env.PULSE_SYNC==="1" ||
+   process.env.PULSE_QUICK==="1"))throw Error("Use a dedicated Chrome pilot build");
+const collector = PILOT?pilotEndpoint(process.env.PULSE_PILOT):BROWSER==="chrome"?googleEndpoint(process.env.PULSE_DEPLOYMENT):"";
 if (collector && process.env.PULSE_TEST==="1") throw Error("Use only one collector");
 // Statistics in a build, none unless asked for:
 //   PULSE_DEPLOYMENT=<id>  the daily counts go to this collector unless the reader switches them off, and the
@@ -19,7 +24,7 @@ const QUICK = process.env.PULSE_QUICK === "1";
 if (QUICK && !collector) throw Error("PULSE_QUICK needs PULSE_DEPLOYMENT (Chrome build)");
 const SYNC = process.env.PULSE_SYNC === "1";
 if (SYNC && !collector) throw Error("PULSE_SYNC needs PULSE_DEPLOYMENT (Chrome build)");
-const CHANNEL = QUICK || SYNC || process.env.PULSE_TEST === "1" || process.env.TEST_GRANT_ALL_SITES || process.env.MODEL_FILES ? "test" : "release";
+const CHANNEL = PILOT || QUICK || SYNC || process.env.PULSE_TEST === "1" || process.env.TEST_GRANT_ALL_SITES || process.env.MODEL_FILES ? "test" : "release";
 // OUT_DIR: build somewhere else, for tests that need a variant without touching dist/.
 const OUT = process.env.OUT_DIR || (process.env.PULSE_TEST === "1" ? "release/pulse-chrome" : BROWSER === "firefox" ? "dist-firefox" : "dist");
 // The output directory is emptied first. Only ever a previous build, or nothing at all: OUT_DIR=. or OUT_DIR=src
@@ -47,6 +52,7 @@ const modelInfo = { remote: !!man, downloadMb: Math.round(downloadFiles.reduce((
 // SITE_URL / REPO at its own. Nothing of the old allowlist is built in: since 0.23.0 no list stops a detection.
 const SITE = process.env.SITE_URL || "https://zhihuman.web.app/", REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __PULSE_QUICK__: JSON.stringify(QUICK), __PULSE_SYNC__: JSON.stringify(SYNC), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO) }, dropLabels: SYNC ? [] : ["PULSE_SYNC"], bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
+common.define.__PULSE_PILOT__=JSON.stringify(PILOT);
 if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
   // Firefox runs the background as a classic event page, and the model host lives in it.
@@ -78,6 +84,11 @@ if ((collector || process.env.PULSE_TEST === "1") && BROWSER !== "firefox") {
   const path = OUT + "/manifest.json";
   const mf = JSON.parse(readFileSync(path, "utf8"));
   mf.permissions.push("alarms");
+  if(PILOT){
+    mf.host_permissions.push(new URL(collector).origin+"/*");
+    mf.name=mf.short_name="人乎 · 回传内测";
+    mf.version_name=mf.version+" (adaptive sync pilot)";
+  }
   writeFileSync(path, JSON.stringify(mf, null, 2));
 }
 if (process.env.TEST_GRANT_ALL_SITES) {
@@ -123,5 +134,5 @@ if (QUICK || SYNC) {
 // until switched off). Earlier code of the same version number asked first and wrote no such field: a build or a
 // ZIP left over from it is refused by scripts/package.py and scripts/publish-store.mjs. Change the value whenever
 // that default changes. `syncNow`: the 立即同步 button (PULSE_SYNC), refused by both as well.
-writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, countsDefault: "on", quickFirstBatch: QUICK, syncNow: SYNC }));
+writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, countsDefault: PILOT?"off":"on", quickFirstBatch: QUICK, syncNow: SYNC }));
 console.log("built", OUT, "browser", BROWSER, "model", MODEL, "| channel", CHANNEL, "| statistics", collector ? "collector configured" : "none", SYNC ? "| 立即同步 (test)" : "");

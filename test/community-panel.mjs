@@ -221,6 +221,31 @@ try {
 
   // 2. The store build.
   const info = dir => JSON.parse(readFileSync(join(dir, "build-info.json"), "utf8"));
+  const trial=build("pilot",{PULSE_DEPLOYMENT:"",PULSE_PILOT:"https://gate.example.workers.dev"});
+  const trialInfo=JSON.parse(readFileSync(join(trial,"build-info.json")));
+  assert.equal(trialInfo.channel,"test");
+  assert.equal(trialInfo.countsDefault,"off");
+  await open(trial,async(panel,note)=>{
+    assert.match(note,/内测默认关闭/);
+    assert.match(await text(panel,"#stats-note"),/Cloudflare/);
+    assert.equal(await store(panel,"pilot-share-v1"),null);
+    await panel.click("#note-ok");
+    await pause(400);
+    await panel.click("#btn-settings");
+    assert.equal(await store(panel,"pilot-share-v1"),"1");
+    assert.match(await text(panel,"#pilot-help"),/观察期只按常规回传/);
+    assert.equal(await panel.$eval("#pilot-extra",e=>e.checked),false);
+    await panel.click("#pilot-extra");
+    assert.equal(await store(panel,"pilot-early-v1"),"1");
+    await panel.click("#share-posts");
+    assert.equal(await panel.$eval("#pilot-extra",e=>e.disabled),true);
+    assert.ok(await fits(panel));
+    await panel.click("#share-counts");
+    assert.equal(await store(panel,"pilot-early-v1"),null);
+    assert.equal(await store(panel,"pilot-posts-v1"),"0");
+    await reopen(panel);
+    assert.equal(await visible(panel,"#stats-note"),false);
+  });
   const release = build("store", {});
   assert.deepEqual(info(release), { channel: "release", statistics: true, countsDefault: "on", quickFirstBatch: false, syncNow: false });
   // What the build tells Chrome the hidden page is for is true of counts that are on until switched off.

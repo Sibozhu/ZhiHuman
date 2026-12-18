@@ -1,5 +1,6 @@
 import { PLATFORMS, postKey, links } from "./post_record.js";
-import { SHARE, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable } from "./community.js";
+import { p95 } from "./pulse_study.js";
+import { SHARE, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, accelerated } from "./community.js";
 // Test builds with PULSE_SYNC=1 only: build.mjs drops every statement labelled PULSE_SYNC from any other build, and
 // this module with it.
 import { mountSyncNow } from "./sync_now.js";
@@ -61,6 +62,27 @@ export function mountCommunity({ privacy = "" } = {}) {
   // Post records exist only with the cloud collector; the loopback trial sends counts.
   if (!cloud) { el("posts-row").remove(); el("posts-ask").remove(); }
   const ask = el("posts-ask");
+  let extra, summary, help;
+  if(pilot){
+    const notice=el("stats-note");
+    notice.querySelector("h2").textContent="参加回传内测？";
+    const text="开启后，检测次数、字数、分数分布、最近检测日期和随机编号等汇总经 Cloudflare 发往 Google，每 24 小时最多一批。额外回传需在设置中单独开启。";
+    notice.querySelector("p").firstChild.textContent=text;
+    el("share-counts-about").firstChild.textContent=text;
+    el("note-ok").textContent="同意分享汇总";
+    el("note-off").textContent="不用了";
+    const row=make("label","","sw");
+    extra=make("input","","tog");
+    extra.type="checkbox";extra.id="pilot-extra";
+    row.append(make("span","允许提前回传一批"),extra);
+    help=make("p","","hint");
+    help.id="pilot-help";extra.setAttribute("aria-describedby",help.id);
+    const study=make("details","","more");
+    summary=make("div","","hint");
+    study.append(make("summary","本机内测记录"),summary);
+    progress.after(row,help,study);
+    extra.onchange=()=>{localStorage.setItem(EXTRA,extra.checked?"1":"0");refresh();};
+  }
   let shown = PAGE;
   // The card that says the counts are on was on screen in this panel. The question about posts is then left for
   // the next time the panel opens: the two are never shown together, and never one in the place of the other.
@@ -174,6 +196,7 @@ export function mountCommunity({ privacy = "" } = {}) {
   function decide(on) {
     localStorage.setItem(SHARE, on ? "1" : "0");
     if (!on) {
+      if(pilot)localStorage.removeItem(EXTRA);
       if (postsChoice()) localStorage.setItem(POSTS, "0");
       localStorage.removeItem(QUEUE);
     }
@@ -209,6 +232,26 @@ export function mountCommunity({ privacy = "" } = {}) {
     progress.hidden = !problem;
     if (!cloud) return;
     const sharingPosts = posting(), asking = on && postsChoice() === null && !noticed;
+    if(pilot){
+      extra.checked=accelerated();
+      extra.disabled=!on||sharingPosts;
+      const phase=sharingPosts?"分享帖子信息期间暂停。":!q?.earlyAvailable?"观察期只按常规回传，勾选后将在试发开放时生效。":"试发已开放。";
+      help.textContent=phase+"仅限纯汇总，满 50 次后等 15～30 分钟，每 24 小时最多额外一批，两批至少相隔 2 小时。";
+      const s=q?.study;
+      const pending=(q?.pending?.detections||0)+(q?.batch?.detections||0);
+      summary.replaceChildren(make("p",`首批之后已观察 ${s?.windows||0} 个完整周期。累计发出 ${q?.requests||0} 次请求，确认 ${q?.acks||0} 批，其中提前 ${q?.boosts||0} 批。待确认 ${pending} 次检测。`));
+      for(const [key,r] of Object.entries(q?.measured||{})){
+        if(!r.total)continue;
+        const label=key==="trial"?"试发期间":"常规期间";
+        summary.append(make("p",`${label}实测 · ${r.total} 次检测，平均等 ${(r.minutes/r.total/60).toFixed(1)} 小时，95% 在 ${p95(r)} 小时以内（封顶）。每千次请求 ${(r.requests*1000/r.total).toFixed(1)} 次。超过 7 天未确认或已放弃 ${r.late} 次。`));
+      }
+      if(s?.windows)summary.append(make("b",`本机模拟 · ${s.detections} 次检测`));
+      if(s?.windows)for(const [k,row] of Object.entries(s.rows)){
+        const label=k==="0"?"常规":k+" 次";
+        summary.append(make("p",`${label} · 平均等 ${(row.minutes/s.detections/60).toFixed(1)} 小时 · ${row.batches} 批 · 余 ${row.tail} 次`));
+      }
+      summary.append(make("p","实测不含首批，按小时估算确认耗时。模拟按分钟计算理想发送时间，余数为未满 5 次的检测。两者最长计 24 小时。记录不上传，清空足迹或关闭统计即可删除。"));
+    }
     if (asking && ask.hidden) moved();
     ask.hidden = !asking;
     posts.disabled = !on;
@@ -225,7 +268,7 @@ export function mountCommunity({ privacy = "" } = {}) {
     else el("waiting-list").replaceChildren();
   }
   // A click from the keyboard (detail 0) has no pointer that something could move under.
-  el("note-ok").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); refresh(); };
+  el("note-ok").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); if(pilot)decide(true);else refresh(); };
   el("note-off").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); decide(false); };
   share.disabled = false;
   share.onchange = () => decide(share.checked);
@@ -249,7 +292,7 @@ export function mountCommunity({ privacy = "" } = {}) {
     };
   }
   window.addEventListener("storage", e => {
-    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE].includes(e.key)) refresh();
+    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, EXTRA].includes(e.key)) refresh();
   });
   el("community").hidden = false;
   PULSE_SYNC: mountSyncNow({ url: cloud, section: el("community") });
