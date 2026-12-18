@@ -61,7 +61,9 @@ async function toFetch(d, manifest, need, st) {
 export async function modelStatus(manifest) {
   try {
     const d = await dir(), st = await readJson(d, STATE), need = await missing(d, manifest);
-    return { ready: need.length === 0, bytes: (await toFetch(d, manifest, need, st)).fetch.reduce((a, f) => a + f.size, 0), update: need.length > 0 && !!(st?.done || st?.had || st?.prepared) };
+    const { fetch } = await toFetch(d, manifest, need, st);
+    const partial = (await Promise.all(fetch.map(f => sizeOf(d, partName(f))))).some(n => n > 0);
+    return { ready: need.length === 0, bytes: fetch.reduce((a, f) => a + f.size, 0), partial, update: need.length > 0 && !!(st?.done || st?.had || st?.prepared) };
   } catch { return { ready: false, bytes: manifest.files.reduce((a, f) => a + f.size, 0), update: false }; }
 }
 export async function isPrepared(manifest) { return (await modelStatus(manifest)).ready; }
@@ -248,9 +250,12 @@ export async function loadModel(manifest, { allowDownload, prefer, sources, stat
     const kept = storedHashes(before, manifest);
     const had = !!(before?.done || before?.had || before?.prepared); // a complete model was stored before: this is an update
     const files = Object.fromEntries(manifest.files.filter((f) => !need.includes(f)).map((f) => [local(f), kept[local(f)]]));
-    const totalBytes = plan.fetch.reduce((a, f) => a + f.size, 0);
+    // Keep completed files in the denominator when resuming this model.
+    // A model upgrade, in contrast, counts just the files that changed.
+    const remaining = plan.fetch.reduce((a, f) => a + f.size, 0);
+    const totalBytes = had ? remaining : (await toFetch(d, manifest, manifest.files, null)).fetch.reduce((a, f) => a + f.size, 0);
     const source = plan.source && { source: plan.source.sha256 }; // recorded once the checkpoint is stored and verified
-    let base = 0, haveSource = plan.source && !plan.fetch.includes(plan.source);
+    let base = totalBytes - remaining, haveSource = plan.source && !plan.fetch.includes(plan.source);
     for (const file of plan.fetch) {
       await download(d, file, order, (p) => {
         const mb = (x) => (x / 1e6).toFixed(0);

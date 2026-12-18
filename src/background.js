@@ -98,14 +98,23 @@ const mark = (before) => (marking = marking.then(before).then(markNews).catch((e
 // Only the first welcome tab can claim this once. No persisted permission to
 // start downloads on restart, manual navigation, update or Firefox reload.
 let firstWelcome;
+// The install tab only makes the request. Finish handing it to the model host
+// even if the reader closes that tab before the host has been created.
+let prepareInstall = async () => {
+  await ensureHost();
+  return ext.runtime.sendMessage({ type: "prepare-install" });
+};
+export function useLocalHost(prepare) { prepareInstall = prepare; }
 ext.runtime.onMessage.addListener((m, sender, respond) => {
   if (m?.type !== "first-download" || sender.url !== ext.runtime.getURL("welcome.html")) return;
   const tab = firstWelcome;
   if (!tab) { respond(false); return; }
   tab.then(id => {
     const ok = id != null && sender.tab?.id === id && tab === firstWelcome;
-    if (ok) firstWelcome = null;
-    respond(ok);
+    if (!ok) { respond(false); return; }
+    firstWelcome = null;
+    if (!m.automatic) { respond(false); return; }
+    prepareInstall().then(respond, () => respond(false));
   });
   return true;
 });

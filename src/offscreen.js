@@ -15,6 +15,7 @@ import { makeDoubanReadGate } from "./douban_reads.js";
 import { Sha256 } from "./sha256.js";
 import { summarizeChunk } from "./score_summary.js";
 import { modelStatus } from "./modelstore.js";
+import { downloadState, manualReason, rememberDownload } from "./first-download.js";
 import { createAppealsStore } from "./appeals_store.js";
 import { excerptFromStart, postFromUrl } from "./appeal_rules.js";
 import { cardOffer } from "./appeal_offer.js";
@@ -91,6 +92,7 @@ function setPhase(next) { phase = next; broadcast({ t: "phase", phase, downloadi
 
 function reset(message, except = null) {
   if (!worker) return;
+  if (isDownloading()) rememberDownload("interrupted");
   const old = gen;
   worker.terminate(); worker = null; readyMsg = null; lastStatus = null; initParams = null; jobs.clear();
   const s = settle; settle = null; whenReady = null;
@@ -118,6 +120,7 @@ function start(params) {
   whenReady.catch(() => {});
   w.addEventListener("message", (ev) => { if (w === worker) onWorker(ev.data); });
   w.addEventListener("error", (e) => { if (w === worker) reset(e?.message || "推理线程异常退出"); });
+  if (params.allowDownload) rememberDownload("started");
   setPhase("init");
   // Only these reach the worker. The parameters arrive over a port that any of the extension's own scripts can
   // open, and the worker has options (a folder to load unverified model files from) that are not for them.
@@ -131,6 +134,7 @@ function onWorker(m) {
   if (m.type === "ready") {
     // The float16 graph did not pass on this GPU: do not build it again on every load of this version.
     if (m.info?.backend === "webgpu" && !m.info.half && /float16/.test(m.info.note ?? "")) { try { localStorage.setItem(HALF_REFUSED, VERSION); } catch { /* ignore */ } }
+    if (REMOTE && downloadState()) rememberDownload("ready");
     readyMsg = m; thresholds = { ai: m.aiThreshold, token: m.tokenThreshold, strong: m.strongThreshold }; modelOk = true;
     broadcast({ t: "w", gen, m }); setPhase("ready");
     settle?.resolve(); settle = null;
@@ -138,6 +142,7 @@ function onWorker(m) {
     return;
   }
   if (m.type === "error" && m.phase === "init") {
+    if (isDownloading()) rememberDownload(m.code === "cancelled" ? "paused" : "failed");
     broadcast({ t: "w", gen, m });
     const s = settle; settle = null;
     worker.terminate(); worker = null; whenReady = null; initParams = null; setPhase("none");
@@ -158,10 +163,26 @@ function onWorker(m) {
   tell(owner.port, { t: "w", gen, m: { ...m, job: owner.job } });
 }
 
+const storedModel = async () => modelStatus(await (await fetch(new URL("models/model_manifest.json", location.href))).json());
+// Only the fresh-install claim can reach this path. A pause, retry or
+// deletion during the disk check wins over the pending automatic start.
+export async function prepareInstall() {
+  if (!REMOTE || phase !== "none" || downloadState() || manualReason(navigator)) return false;
+  const before = gen, st = await storedModel();
+  if (before !== gen || phase !== "none" || st.ready || st.partial || st.update || !st.bytes || downloadState() || manualReason(navigator)) return false;
+  start({ allowDownload: true, prefer: "ms" });
+  return true;
+}
+if (!__FIREFOX__) ext.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.type !== "prepare-install" || sender.tab || sender.id !== ext.runtime.id) return;
+  prepareInstall().then(reply, () => reply(false));
+  return true;
+});
+
 async function refreshModel() {
   if (!REMOTE) return;
   let ok = false;
-  try { const st = await modelStatus(await (await fetch(new URL("models/model_manifest.json", location.href))).json()); ok = st.ready; modelUpdate = !ok && st.update; } catch { ok = false; }
+  try { const st = await storedModel(); ok = st.ready; modelUpdate = !ok && st.update; } catch { ok = false; }
   modelOk = ok;
   if (!ok && phase === "ready") reset("检测模型已删除");
   syncFeeds();
@@ -179,6 +200,9 @@ const TIPS = {
 const SPEED = "speed-log", SPEED_MAX = 80;
 let speed = []; try { const s = JSON.parse(localStorage.getItem(SPEED) ?? "[]"); if (Array.isArray(s)) speed = s.filter(valid).slice(-SPEED_MAX); } catch { /* storage unavailable */ }
 const doubanReads = { total: 0, refused: 0 };
+// Aggregate counters only, kept for the lifetime of the host. No page IDs.
+const newBiliReads = () => ({ total: 0, refused: 0, errors: 0, skipped: 0, fast: 0, cautious: false });
+let biliReads = newBiliReads();
 function timed(site, rec) {
   const info = readyMsg?.info, entry = { site, backend: info?.backend ?? null, half: info?.half ?? null, threads: info?.threads ?? null, ...rec };
   speed.push(entry); if (speed.length > SPEED_MAX) speed = speed.slice(-SPEED_MAX);
@@ -200,6 +224,12 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? postFromUrl
 // 「认为误报？去申诉」 beside a finished score on a card (decision 21): made here from the start of the text the card
 // was scored on, with this build's model and version, while the list's switch is on (src/feed.js, appeal_offer.js).
 const offer = { excerpt: excerptFromStart, url: (o) => cardOffer({ ...o, m: MODEL.name, x: VERSION }), on: () => appeals.submit };
+// Every site shares one local model. Only a pending, permitted external
+// read warrants prewarming. In-page text already starts work on submission.
+function localWorker() {
+  if (phase === "none") start({ allowDownload: false });
+  return whenReady;
+}
 const feed = initFeed({
   ...postRecords("zhihu"),
   staged: true, restDelayMs: 40,
@@ -207,7 +237,7 @@ const feed = initFeed({
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: zhihuAppeal, offer, onActivity: touch,
   isEnabled: () => disabledReason() == null, disabledReason, disabledTip: () => TIPS[disabledReason()] ?? null,
   highlightsOn: () => flag("page-highlights", false),
-  ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
+  ensureWorker: localWorker,
   postToWorker: (m) => worker?.postMessage(m),
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
@@ -240,7 +270,7 @@ const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 // whatever became of their sending (the owner, 2026-12-16); clearing them sends nothing. A write that fails (a full
 // disk) clears them, and only them: the statistics keep their one batch a day.
 drop(OLD_KEY);
-const covers = coverStore({ version: VERSION, failed: () => forgetCovers() });
+const covers = coverStore({ version: __COVER_KEY__, failed: () => forgetCovers() });
 function checkCovers() { try { if (covers.due()) forgetCovers(); } catch { /* checked again later */ } }
 setInterval(checkCovers, 15 * 60000);
 // A B 站 page that connects after the week is up is told nothing of what went before (this listener comes before the feed's).
@@ -249,13 +279,23 @@ const biliFeed = initFeed({
   ...postRecords("bili"),
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
   onUsage: (chars, pct, full) => record(chars ? "bili" : "reuse", chars, pct, false, full),
-  gate: makeGate({ accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
-  // Results belong to the model and thresholds of the version that made them (the store starts over for each
-  // version). A video with nothing to score yet (no subtitles) is looked at again after a day.
+  gate: makeGate({
+    onQueue: () => { if (!biliReason()) localWorker(); },
+    onRead({ success, refused, error, accelerated, cautious }) {
+      biliReads.total++;
+      if (refused) biliReads.refused++;
+      else if (error) biliReads.errors++;
+      else if (!success) biliReads.skipped++;
+      if (accelerated) biliReads.fast++;
+      biliReads.cautious = cautious;
+      broadcast({ t: "bili-reads", reads: biliReads });
+    },
+    accelerate: () => flag("fast-reads", true), load: () => stored(BILI_PAUSE), save: (s) => store(BILI_PAUSE, s) || (drop(BILI_PAUSE), store(BILI_PAUSE, s)), mono: () => performance.now(), ...(__TEST__ && testMs("test-bili-gap-ms", 0) ? { gapMs: testMs("test-bili-gap-ms", 0) } : {}) }),
+  // Compatible models reuse results until the weekly clear. Recheck absent subtitles after a day.
   remember: { load: covers.load, put: covers.put, clear: covers.clear, statusTtlMs: 86400e3 },
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: biliAppeal, offer, onActivity: touch,
   isEnabled: () => biliReason() == null, disabledReason: biliReason, disabledTip: () => BILI_TIPS[biliReason()] ?? null,
-  ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
+  ensureWorker: localWorker,
   postToWorker: (m) => worker?.postMessage(m),
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
@@ -278,7 +318,9 @@ const doubanFeed = initFeed({
   // Let the page submit another visible review before starting the remainder.
   restDelayMs: 40,
   staged: (text, meta) => text.length > DOUBAN_PREVIEW_CHARS || (meta.competing && text.length > 2400),
-  gate: makeDoubanReadGate({ accelerate: () => flag("fast-reads", true), load: () => stored(DOUBAN_PAUSE), save: (s) => store(DOUBAN_PAUSE, s) || (drop(DOUBAN_PAUSE), store(DOUBAN_PAUSE, s)),
+  gate: makeDoubanReadGate({
+    onQueue: () => { if (!doubanReason()) localWorker(); },
+    accelerate: () => flag("fast-reads", true), load: () => stored(DOUBAN_PAUSE), save: (s) => store(DOUBAN_PAUSE, s) || (drop(DOUBAN_PAUSE), store(DOUBAN_PAUSE, s)),
     mono: () => performance.now(), onRead: (refused) => {
       doubanReads.total++;
       if (refused) doubanReads.refused++;
@@ -287,7 +329,7 @@ const doubanFeed = initFeed({
   scoreIdentity: (chunks, meta, textType) => new Sha256().update(encoder.encode(JSON.stringify([VERSION, MODEL.name, meta.scope, textType, chunks]))).hex(),
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), appeals, appealPost: doubanAppeal, offer, onActivity: touch,
   isEnabled: () => doubanReason() == null, disabledReason: doubanReason,
-  ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
+  ensureWorker: localWorker,
   postToWorker: (m) => worker?.postMessage(m),
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
@@ -304,10 +346,10 @@ ext.runtime.onConnect.addListener((port) => {
   panels.set(port, id); touch();
   port.onMessage.addListener((m) => {
     touch();
-    if (m.t === "panel") tell(port, { t: "hello", phase, downloading: isDownloading(), modelOk, stats: [...stats], speed, doubanReads });
+    if (m.t === "panel") tell(port, { t: "hello", phase, downloading: isDownloading(), downloadStatus: isDownloading() ? lastStatus : null, modelOk, stats: [...stats], speed, doubanReads, biliReads });
     else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct, m.manual === true, m.full === true);
     else if (m.t === "speed-clear") {
-      speed = []; doubanReads.total = 0; doubanReads.refused = 0;
+      speed = []; biliReads = newBiliReads(); doubanReads.total = 0; doubanReads.refused = 0;
       try { localStorage.removeItem(SPEED); } catch { /* storage unavailable */ }
       broadcast({ t: "speed-reset" });
     }
@@ -333,8 +375,8 @@ ext.runtime.onConnect.addListener((port) => {
     void ext.runtime.lastError;
     panels.delete(port);
     for (const [job, owner] of jobs) if (owner.port === port) { worker?.postMessage({ type: "cancel", job }); jobs.delete(job); }
-    // A download nobody is watching is paused; what was downloaded is kept.
-    if (!panels.size && phase === "init" && initParams?.allowDownload) reset("侧边栏已关闭,下载暂停");
+    // Closing a view detaches just that view. The shared worker owns the
+    // download until it completes, fails or receives an explicit pause.
     syncFeeds();
   });
   syncFeeds();

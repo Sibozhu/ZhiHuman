@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square" alt="Chrome 商店版本"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20%E5%95%86%E5%BA%97%E5%9C%A8%E6%9E%B6%E7%89%88&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome 商店在架版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
@@ -69,6 +69,7 @@
 
 | 状态 | 条目 | 进展 |
 | --- | --- | --- |
+| 已发布 | 优先检测正在看的内容，模型可在后台下载 | [v1.2.2](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.2.2) |
 | 已发布 | 首次安装自动下载模型，边下边看示例 | [v1.1.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.1.0) |
 | 已发布 | 浏览器扩展升级至人乎 0.8 模型 | [v1.0.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.0.0) |
 | 已发布 | 检测足迹同时展示三档结果 | [v0.24.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.24.1) |
@@ -95,7 +96,7 @@
 商店打不开时，可以[用正式版 ZIP 手动安装](https://zhihuman.web.app/install/chrome/#manual-install)。[先看示例](https://zhihuman.web.app/#install)
 
 1. 用 Chrome 121 或更新版本打开[商店页面](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio)，点**添加至 Chrome**，确认安装。
-2. 从 v1.1.0 起，首次安装时，引导页会自动从魔搭下载约 653 MB 的模型。下载期间可暂停、续传，也可以点示例分数查看高亮。
+2. 从 v1.1.0 起，首次安装时会自动从魔搭下载约 653 MB 的模型。点引导页的示例分数可查看高亮。从 v1.2.2 起，点工具栏的**人乎**，在侧边栏查看进度、暂停或继续。关闭引导页和侧边栏后仍会下载。退出浏览器后，重新打开侧边栏点**继续下载**。
 3. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时不用开着侧边栏，回答旁会自动出现检测标记。
 
 > 浏览器报告省流模式、蜂窝网络或离线时，请联网后点**下载模型**。部分手机热点无法识别，使用热点时请留意流量。若装到的是 v1.0.0，点**打开侧边栏并下载**。
@@ -126,7 +127,7 @@
 
 1. 用 Firefox 128 或更新版本，下载 [Firefox 安装包](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip)，不用解压。
 2. 在地址栏打开 `about:debugging#/runtime/this-firefox`，点**临时载入附加组件**，选择下载的 ZIP。
-3. 首次安装时，引导页会自动从魔搭下载模型。若未开始，可点**下载模型**，也可以从工具栏打开**人乎**，在侧边栏继续下载。
+3. 首次安装时会自动从魔搭下载模型。点工具栏的**人乎**，在侧边栏查看进度、暂停或继续。若未开始，可在侧边栏点**下载模型**。
 4. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时回答旁会自动出现检测标记。
 
 Firefox 版还没有上架附加组件商店，临时载入的附加组件在重启 Firefox 后需要按第 2 步重新载入，已下载的模型会保留。检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。[Firefox 完整指南](https://zhihuman.web.app/install/firefox/)

@@ -19,6 +19,22 @@
   <div class="row"><button id="note-ok" class="primary">知道了</button><button id="note-off">关闭</button></div>
 </section>
 
+<section id="model-box" hidden>
+  <div class="model-heading"><strong id="model-title">检测模型</strong><span id="model-percent"></span></div>
+  <p id="model-msg"></p>
+  <p id="model-note" class="muted" hidden></p>
+  <progress id="model-progress" max="1" hidden aria-labelledby="model-title"></progress>
+  <p id="model-background" class="muted" hidden>可关闭侧边栏。退出浏览器后可手动续传。</p>
+  <div class="row">
+    <button id="btn-model" class="primary">下载模型</button>
+    <button id="btn-model-stop" hidden>暂停</button>
+    <select id="model-src" aria-label="下载源" hidden>
+      <option value="ms">魔搭 ModelScope</option>
+    </select>
+  </div>
+  <aside id="model-example" class="muted" hidden></aside>
+</section>
+
 <button id="activity" hidden aria-label="查看检测足迹">
   <span class="today-tag"><svg width="22" height="18" viewBox="0 0 30 20" aria-hidden="true"><path d="M1 11H7L11 3L16 17L20 8L23 11H29" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>今日检测</span>
   <span class="today-count"><b id="today"></b> 次</span>
@@ -30,20 +46,6 @@
 <section id="bili-offer" hidden>
   <p id="offer-copy"></p>
   <div class="row"><button id="btn-bili-on" class="primary">开启自动标记</button><button id="btn-bili-no" class="link">暂不开启</button></div>
-</section>
-
-<section id="model-box" hidden>
-  <p id="model-msg"></p>
-  <p id="model-note" class="muted" hidden></p>
-  <progress id="model-progress" max="1" value="0" hidden></progress>
-  <div class="row">
-    <button id="btn-model" class="primary">下载模型</button>
-    <button id="btn-model-stop" hidden>暂停</button>
-    <select id="model-src" aria-label="下载源" hidden>
-      <option value="ms">魔搭 ModelScope</option>
-    </select>
-  </div>
-  <aside id="model-example" class="muted" hidden></aside>
 </section>
 
 <section id="news" hidden>

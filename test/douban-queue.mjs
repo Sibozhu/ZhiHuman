@@ -20,12 +20,16 @@ const slot = (gate, port, id, url = publicReview(101)) => gate.message(port, { t
 const done = (gate, port, id, reply, fields = {}) => gate.message(port, { type: "slot-done", id, reply, ...fields });
 
 {
-  const calls = [], gate = makeDoubanReadGate({ gapMs: 5, burstGapMs: 5, onRead: (refused) => calls.push(refused) });
+  let warmups = 0;
+  const calls = [], gate = makeDoubanReadGate({ gapMs: 5, burstGapMs: 5,
+    onQueue: () => { warmups++; }, onRead: (refused) => calls.push(refused) });
   const a = mockPort(), b = mockPort(), c = mockPort();
   for (const p of [a, b, c]) gate.attach(p);
   slot(gate, a, 1);
   slot(gate, b, 2, `${publicReview(101)}?from=another-tab`);
+  assert.equal(warmups, 1, "a second reader of the same review shares the first warmup");
   slot(gate, c, 3, publicReview(102));
+  assert.equal(warmups, 2, "start warming while waiting, before any reply");
   assert.deepEqual(a.sent, [{ type: "gate", id: 1, go: true }]);
   assert.equal(b.sent.length, 0);
   assert.equal(c.sent.length, 0);
@@ -42,6 +46,7 @@ const done = (gate, port, id, reply, fields = {}) => gate.message(port, { type: 
   assert.ok(a.sent.at(-1).paused.until > Date.now());
   assert.equal(b.sent.at(-1).type, "gate-paused");
   assert.deepEqual(calls, [false, true]);
+  assert.equal(warmups, 2, "a paused origin starts no warmup");
   console.log("Douban joins a shared anonymous read, counts it once, and pauses every client when refused.");
 }
 
@@ -195,13 +200,15 @@ const askLong = (port, key) => port.say({ type: "score", key, paragraphs: longTe
 
 {
   let now = 0;
-  const gate = makeDoubanReadGate({ now: () => now, gapMs: 1, burstGapMs: 1 });
+  let warmups = 0;
+  const gate = makeDoubanReadGate({ now: () => now, gapMs: 1, burstGapMs: 1, onQueue: () => { warmups++; } });
   const a = mockPort(), b = mockPort(), privateTab = mockPort(true);
   const reply = { input: { text: "甲".repeat(300), scope: "full", chars: 300 } };
   slot(gate, a, 1);
   done(gate, a, 1, reply);
   slot(gate, b, 2, publicReview(101) + "?from=list");
   assert.deepEqual(b.sent.at(-1), { type: "read-result", id: 2, reply });
+  assert.equal(warmups, 1, "a recently read review does not trigger another warmup");
   now += 10;
   slot(gate, privateTab, 3);
   assert.equal(privateTab.sent.at(-1).type, "gate");

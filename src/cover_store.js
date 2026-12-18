@@ -4,7 +4,7 @@
 // it goes at once. The owner's decision of 2026-12-16: once a week for everyone, whether the usage statistics are on
 // or off and whatever became of their sending (nothing here reads them, and clearing sends nothing). It goes
 //   - a week after the last clear (WEEK); a host that starts after that clears before anything is read;
-//   - when this version first opens them: results belong to the model and thresholds of the version that made them;
+//   - when the model, thresholds or scoring rules change, including an unknown old format;
 //   - with 「清空记录」 (offscreen.js);
 //   - when a write fails (a full disk). Nothing else is touched: the switches and every other record are in
 //     localStorage and stay as they were.
@@ -22,7 +22,12 @@ export const clearDue = (meta, now) => !!meta && !(meta.due > now);
 function request(r) { return new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); }); }
 const done = (tx) => new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("aborted")); });
 
-// `version`: this build's. `failed()`: a write did not go in (a full disk, most often); the host clears then.
+// Only these unkeyed releases shipped this exact model and scoring pipeline.
+const LEGACY_KEY = "bili-1:580c6f615c4273b60d83af52540d68d72cc8158bc53c5ee65c0cbb6d056f4bca";
+const compatible = (prior, key) => prior === key ||
+  (key === LEGACY_KEY && ["1.0.0", "1.1.0", "1.2.0"].includes(prior));
+
+// `version`: scoring compatibility key. `failed()`: a write did not go in (a full disk, most often); the host clears then.
 // `idb` and `now` are for tests. Every call resolves and never throws.
 export function coverStore({ version, failed = () => {}, idb = globalThis.indexedDB, now = () => Date.now() } = {}) {
   let dbp = null, meta = null;
@@ -60,8 +65,10 @@ export function coverStore({ version, failed = () => {}, idb = globalThis.indexe
       const tx = db.transaction([ENTRIES, META], "readwrite"), entries = tx.objectStore(ENTRIES), metas = tx.objectStore(META);
       const was = await request(metas.get(ONE));
       let all = {};
-      if (was?.v === version && !clearDue(was, now())) {
-        meta = was;
+      if (was && compatible(was.v, version) && Number.isFinite(was.due) && !clearDue(was, now())) {
+        // A compatible upgrade must not renew the weekly retention period.
+        meta = { v: version, due: was.due };
+        if (was.v !== version) metas.put(meta, ONE);
         const [keys, values] = await Promise.all([request(entries.getAllKeys()), request(entries.getAll())]);
         all = Object.fromEntries(keys.map((k, i) => [k, values[i]]));
       } else {

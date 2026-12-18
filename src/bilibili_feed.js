@@ -1,5 +1,7 @@
+import { attention, readingOrder } from "./reading_priority.js";
 import { biliPost, postLog } from "./post_read.js";
-import { countTextChars } from "./text_length.js";
+import { clipParagraphs, MAX_SUBTITLE_CHARS } from "./bilibili_clip.js";
+export { clipParagraphs };
 import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
 // home page, rankings, the recommendations next to a video) and beside the title of a video page.
@@ -7,7 +9,7 @@ import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from ".
 // A badge needs the video's subtitles, and each video costs three requests to Bilibili made as the reader (video
 // details, the subtitle list, the subtitle file). A home page shows dozens of videos, so this reads slowly and
 // stops at the first sign that Bilibili objects:
-//   - only videos whose cover stayed in view for a moment are read, the newest in view first, and only while the
+//   - only videos whose cover stayed in view for a moment are read, prioritising the current video and the reader’s focus, only while the
 //     tab is the one being looked at;
 //   - every read needs a slot from the model host (bilibili_gate.js), which hands out one at a time, a gap apart,
 //     to all open Bilibili tabs together;
@@ -16,9 +18,8 @@ import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from ".
 //   - PAGE_MAX videos per page load, after which the reader has to ask for more by clicking a badge.
 // Only the beginning of the subtitles is scored (MAX_CHARS), as for zhihu cards.
 import { bilibiliVideo, readBilibiliSubtitles } from "./bilibili.js";
-import { paragraphsFromCues } from "./subtitles.js";
 
-export const LIMITS = { SETTLE_MS: 400, MAX_CHARS: 2400, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3, AHEAD: 2 };
+export const LIMITS = { SETTLE_MS: 400, MAX_CHARS: MAX_SUBTITLE_CHARS, PAGE_MAX: 120, ERRORS_IN_A_ROW: 3, AHEAD: 2 };
 // Bilibili's "you are being rate limited or blocked" answers: API codes, and the HTTP statuses of its gateway.
 const TURNED_AWAY = new Set([-412, -352, -509, -799, -401, 412, 429]);
 const GONE = new Set([-404, -403, 62002, 62004, 62012]); // the video was deleted or is not public
@@ -48,17 +49,6 @@ export function promotedBvid(href) {
   return null;
 }
 
-// The first paragraphs of the subtitles, up to `max` characters.
-export function clipParagraphs(cues, max = LIMITS.MAX_CHARS) {
-  const all = paragraphsFromCues(cues), out = [];
-  let used = 0;
-  for (const p of all) { if (used >= max) break; out.push(p.text); used += p.text.length; }
-  const text = all.map((p) => p.text).join("");
-  // `chars`: the length of all the subtitles as texts are counted elsewhere, when only their beginning is taken.
-  return { paragraphs: out, used, total: text.length, punctuated: (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100,
-    chars: text.length > used ? countTextChars(all.map((p) => p.text).join("\n")) : null, sc: text.length > used ? "head" : "full" };
-}
-
 // `connect()` returns a port to the model host (or null), `wake()` starts the host. The rest can be replaced in tests.
 export function startBilibiliFeed(connect, { wake = async () => true, read = readBilibiliSubtitles, openAppeal = null, openSubmit = null, limits = LIMITS, doc = document, now = () => Date.now() } = {}) {
   const L = { ...LIMITS, ...limits };
@@ -78,7 +68,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (!id || id === bilibiliVideo(doc.URL)?.bvid) return;
     setTimeout(() => { if (!e.defaultPrevented) posts.event(`bili:video:${id}`, "clicked"); }, 0);
   }
-  const queue = [];           // bvids waiting to be read, the most recently seen last (read first)
+  const queue = [];           // stable arrival order, one entry per video
   const shared = {};          // request-signing keys, kept between videos
   const waiting = new Map();  // bvid -> resolve, for the host's answer to a score request
   const slots = new Map();    // id -> resolve, for the host's answer to a request for a slot
@@ -302,31 +292,66 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         else if (answer.type === "hold") { keep(bvid, clip, url); hold(bvid); halted = busy; } // only a pump that is running has anything to stop
         else set(bvid, "error", "失败", `检测失败:${answer.message}。点标记重试。`);
   }
+  // Pick when a slot actually arrives: a scroll, navigation, focus change or
+  // hover while waiting can change the next useful read. Never grant a slot
+  // to a card that has not passed both the cache check and the dwell timer.
+  const choose = readingOrder();
+  function prune() {
+    for (let i = queue.length - 1; i >= 0; --i) {
+      const id = queue[i], v = videos.get(id);
+      if (v?.state === "queued" && inView(v)) continue;
+      queue.splice(i, 1);
+      if (v?.state === "queued") idle(id);
+    }
+  }
+  function selectRead(at) {
+    const candidates = [];
+    for (let i = 0; i < queue.length; ++i) {
+      const id = queue[i], v = videos.get(id);
+      if (kept.has(id)) continue;
+      let rank = 0;
+      for (const b of v.badges) {
+        if (!b.isConnected || b.dataset.seen !== "1") continue;
+        const card = b.closest(".bili-video-card,.upload-video-card,.video-page-card-small") ?? b.parentElement;
+        rank = Math.max(rank, b.dataset.kind === "title" ? 3 : attention(card));
+      }
+      candidates.push({ value: i, rank, since: v.queuedAt });
+    }
+    const pick = choose(candidates, at);
+    pick?.commit();
+    return pick?.value ?? -1;
+  }
   async function pump() {
     if (busy || stopped) return;
     busy = true;
     try {
       while (queue.length && going()) {
-        const bvid = queue.pop(), v = videos.get(bvid);
-        if (!v || v.state !== "queued") continue;
-        // Scrolled past before its turn: not read. It is considered again when it comes back into view.
-        if (!inView(v)) { idle(bvid); continue; }
-        // Already read, before the host stopped scoring: straight to the model, Bilibili is not asked again.
-        const had = kept.get(bvid);
-        if (had) { kept.delete(bvid); if (await hand(bvid, v, had.clip, had.url)) continue; if (stopped) return; break; }
+        prune();
+        if (!queue.length) break;
+        const ready = queue.findIndex(id => kept.has(id));
+        if (ready >= 0) {
+          const [id] = queue.splice(ready, 1), had = kept.get(id);
+          kept.delete(id);
+          if (await hand(id, videos.get(id), had.clip, had.url)) continue;
+          if (stopped) return;
+          break;
+        }
         if (readCount >= L.PAGE_MAX) { pageCap = true; showPause(); break; }
         const t0 = performance.now();
         const g = await slot();
         const t1 = performance.now();
         if (stopped) return;
-        if (!g.go) { if (g.paused) setGate(g.paused); else { backToIdle([bvid, ...queue]); queue.length = 0; } break; }
-        // The wait for the slot can take a while: look again before spending requests.
-        if (videos.get(bvid) !== v || v.state !== "queued" || !inView(v) || !going() || halted) {
+        if (!g.go) { if (g.paused) setGate(g.paused); else backToIdle(queue.splice(0)); break; }
+        prune();
+        const index = going() && !halted ? selectRead(t1) : -1;
+        if (index < 0) {
           post({ type: "slot-done", unused: true });
-          if (videos.get(bvid) === v && v.state === "queued") { if (halted) hold(bvid); else idle(bvid); }
-          if (halted) { halted = false; break; }
+          if (halted) { for (const id of queue.splice(0)) hold(id); break; }
           continue;
         }
+        const [bvid] = queue.splice(index, 1), v = videos.get(bvid);
+        // A newly focused item may have arrived after the slot was requested.
+        const slotStart = Math.max(t0, v.queuedAt);
         set(bvid, "reading", PROCESSING, "正在读取这个视频的字幕…");
         readCount++;
         const url = `https://www.bilibili.com/video/${bvid}/`;
@@ -337,7 +362,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         const gone = r.status === "error" && GONE.has(Number(r.code ?? NaN));
         errorsInARow = r.status === "error" && !gone ? errorsInARow + 1 : 0;
         const tooMany = !refused && errorsInARow >= L.ERRORS_IN_A_ROW;
-        post({ type: "slot-done", success: r.status === "ok", ...(refused ? { refused: r.message || `代码 ${r.code}`, kind: "refused" } : tooMany ? { refused: "连续多次失败", kind: "errors" } : {}) });
+        post({ type: "slot-done", success: r.status === "ok", failed: r.status === "error" && !gone && !refused, ...(refused ? { refused: r.message || `代码 ${r.code}`, kind: "refused" } : tooMany ? { refused: "连续多次失败", kind: "errors" } : {}) });
         if (r.status === "login") { needLogin = true; idle(bvid); showPause(); break; }
         if (r.status === "error" && !gone) {
           set(bvid, "error", "失败", `读取字幕失败:${r.message}。点标记重试。`);
@@ -355,7 +380,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         views.delete(bvid); views.set(bvid, { view: parts && r.view ? { ...r.view, duration: r.duration } : r.view, parts, subtitle: r.ai === true ? "asr" : r.ai === false ? "uploaded" : null, total: parts ? null : clip.chars });
         if (views.size > 40) views.delete(views.keys().next().value);
         if (!enabled) { keep(bvid, clip, url); hold(bvid); break; }
-        if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt ?? t0, lineMs: Math.round(t0 - (v.queuedAt ?? t0)), slotMs: Math.round(t1 - t0), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }
+        if (!(await hand(bvid, v, clip, url, { queuedAt: v.queuedAt, lineMs: Math.round(slotStart - v.queuedAt), slotMs: Math.round(t1 - slotStart), readMs: Math.round(t2 - t1) }))) { if (stopped) return; break; }
       }
     } finally { busy = false; halted = false; }
   }
@@ -368,7 +393,16 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       const b = e.target.querySelector?.(`:scope > .${BADGE}`) ?? (e.target.classList?.contains(BADGE) ? e.target : null);
       if (!b) continue;
       clearTimeout(seenTimers.get(b));
-      if (!e.isIntersecting) { b.dataset.seen = "0"; continue; }
+      if (!e.isIntersecting) {
+        b.dataset.seen = "0";
+        const id = b.dataset.bvid, v = videos.get(id);
+        if (v?.state === "queued" && !inView(v)) {
+          const i = queue.indexOf(id);
+          if (i >= 0) queue.splice(i, 1);
+          idle(id);
+        }
+        continue;
+      }
       // Look up the whole viewport locally now. Only a settled miss can use a network slot.
       consider(b.dataset.bvid, batch);
       // In view long enough to be more than a scroll past.

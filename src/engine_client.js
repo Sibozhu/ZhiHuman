@@ -7,7 +7,10 @@ const handlers = { hello: null, stats: null, phase: null, speed: null, "speed-re
 
 function onMessage(m) {
   if (m.t === "attached") { if (current && current.gen == null) current.gen = m.gen; }
-  else if (m.t === "w") { if (current && current.gen === m.gen) current.emit("message", { data: m.m }); }
+  else if (m.t === "w") {
+    if (current && current.gen === m.gen) current.emit("message", { data: m.m });
+    else if (m.m.type === "status") handlers.downloadStatus?.(m.m);
+  }
   else if (m.t === "gone") { if (current && current.gen === m.gen) { const w = current; current = null; w.emit("error", { message: m.message ?? "推理线程已重置" }); } }
   else handlers[m.t]?.(m);
 }
@@ -47,15 +50,6 @@ export class RemoteWorker {
   postMessage(m) {
     if (m.type === "init") { const { type, ...params } = m; send({ t: "init", params }); }
     else send({ t: "post", m });
-  }
-  // The welcome tab only watches preparation. Drop its port as soon as it finishes
-  // so it neither holds the model in RAM nor counts as an open panel afterwards.
-  release() {
-    if (current !== this) return;
-    current = null;
-    const p = port;
-    port = null;
-    p?.disconnect();
   }
   terminate() {
     if (current === this) current = null;

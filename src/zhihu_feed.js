@@ -1,3 +1,4 @@
+import { attention, readingOrder } from "./reading_priority.js";
 import { postLog, zhihuPost } from "./post_read.js";
 import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
@@ -181,7 +182,7 @@ function paint(card, st) {
       + (!highlightsVisible ? `\n${HIGHLIGHTS_OFF}` : pressed ? "\n点击:取消这一条的句子高亮。" : "\n展开全文时会高亮有 AI 信号的句子,也可以点这里。");
   } else if (st.state === "queued") { label = PROCESSING; tip = "等待检测"; }
   else if (st.state === "running") { label = PROCESSING; tip = "正在检测"; }
-  else if (st.state === "idle" && port && enabled && st.paragraphs) { label = PROCESSING; tip = "等待检测:离屏幕中间近的先检测"; b.dataset.state = "queued"; }
+  else if (st.state === "idle" && port && enabled && st.paragraphs) { label = PROCESSING; tip = "等待检测，优先处理正在看的回答"; b.dataset.state = "queued"; }
   else if (st.state === "idle") {
     // Nothing can be scored right now: say why, and let a click open the panel where it is fixed.
     label = reason === "model" ? "下载模型" : "未检测";
@@ -207,7 +208,7 @@ function paint(card, st) {
 // ---- scheduling ----
 const states = new Map();  // key -> state; survives the page re-rendering a card
 const cards = new Map();   // key -> Set of card elements currently showing that item
-const waiting = [];        // keys whose text has not been sent yet, nearest-to-view last
+const waiting = [];        // keys whose text has not been sent yet
 let port = null, enabled = true, idleTip = null, reason = null, hooks = {};
 let highlightsVisible = true, owner;
 
@@ -369,16 +370,32 @@ function idleAll() {
 
 // Keep at most two first results outstanding and bound the backlog of previews.
 const MAX_OUT = 2;
-function distance(key) {
-  let best = Infinity;
-  for (const el of cards.get(key) ?? []) {
-    if (!el.isConnected) continue;
-    const r = el.getBoundingClientRect();
-    if (!r.height || !r.width || r.bottom < -600 || r.top > innerHeight + 1200) continue;
-    // Visible cards first, in reading order. Prefetch the closest off-screen ones next.
-    best = Math.min(best, r.bottom < 0 ? innerHeight - r.bottom : Math.max(0, r.top));
+const chooseAnswer = readingOrder();
+function nextAnswer() {
+  const visible = [], now = performance.now();
+  let near = -1, distance = Infinity;
+  for (let i = 0; i < waiting.length; i++) {
+    const key = waiting[i], st = states.get(key);
+    let top = Infinity, rank = 0;
+    for (const el of cards.get(key) ?? []) {
+      if (!el.isConnected) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.height || !r.width || r.bottom < -600 || r.top > innerHeight + 1200) continue;
+      if (r.bottom > 0 && r.top < innerHeight) {
+        top = Math.min(top, Math.max(0, r.top));
+        rank = Math.max(rank, attention(el));
+      } else {
+        const d = r.bottom <= 0 ? -r.bottom : r.top - innerHeight;
+        if (d < distance) { near = i; distance = d; }
+      }
+    }
+    if (st && top !== Infinity) {
+      st.visibleSince ??= now;
+      visible.push({ value: i, top, rank, since: st.visibleSince });
+    } else if (st) st.visibleSince = null;
   }
-  return best;
+  visible.sort((a,b) => a.top - b.top);
+  return chooseAnswer(visible, now) ?? (near >= 0 ? { value: near } : null);
 }
 function pump() {
   if (!owner.active) return;
@@ -391,14 +408,14 @@ function pump() {
   }
   if (previews >= 4) return;
   while (out < MAX_OUT && waiting.length) {
-    let bi = -1, bd = Infinity;
-    for (let i = 0; i < waiting.length; i++) { const d = distance(waiting[i]); if (d < bd) { bd = d; bi = i; } }
-    if (bi < 0) break;
-    const key = waiting.splice(bi, 1)[0], st = states.get(key);
+    const pick = nextAnswer();
+    if (!pick) break;
+    const key = waiting.splice(pick.value, 1)[0], st = states.get(key);
     // A held first result is sent as it was the first time: the host takes it up where it stopped, or starts
     // over if it no longer has it. Until the host answers, it takes one of the two slots like a new text.
     const held = st?.state === "incomplete" && st.held;
     if (!st || (st.state !== "idle" && !held)) continue;
+    pick.commit?.();
     setState(key, held ? { ...st, state: "running", held: false, resent: true, sentAt: Date.now() } : { ...st, state: "queued", sentAt: Date.now() });
     try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta, sc: scopeOf(st) }); out++; } catch { setState(key, held ? st : { ...st, partial: null, state: "idle" }); waiting.push(key); return; }
   }

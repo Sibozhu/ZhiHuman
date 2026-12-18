@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {googleEndpoint,pilotEndpoint} from "./scripts/pulse-endpoint.mjs";
 import { DOUBAN_MATCHES } from "./src/douban_routes.js";
 import { build } from "esbuild";
@@ -58,6 +59,22 @@ common.define.__PULSE_PILOT__=JSON.stringify(PILOT);
 const gate = process.env.PULSE_GATE && BROWSER==="chrome" ? pilotEndpoint(process.env.PULSE_GATE) : "";
 if (gate && (!collector || CHANNEL!=="release")) throw Error("PULSE_GATE needs a regular Chrome statistics build");
 common.define.__PULSE_GATE__=JSON.stringify(gate);
+// Cache by the scoring contract instead of the extension version. The manifest
+// pins weights and tokenizer. Include both graphs and the actual scoring code.
+// Change the format prefix if the saved entry or subtitle clipping changes.
+const coverDigest = createHash("sha256");
+for (const path of [
+  ...readdirSync(src).filter(f => f.endsWith(".onnx") || f.endsWith(".json")).sort().map(f => `${src}/${f}`),
+  ...["bilibili", "bilibili_clip", "subtitles", "chunk", "encode", "sentences", "feed", "worker", "wordpiece",
+      "score_summary", "text_length", "language"].map(f => `src/${f}.js`)
+]) {
+  coverDigest.update(path).update("\0").update(readFileSync(path)).update("\0");
+}
+const locked = JSON.parse(readFileSync("package-lock.json")).packages;
+coverDigest.update(JSON.stringify([process.env.ENGLISH === "1",
+  ...["@huggingface/tokenizers", "onnxruntime-web"].map(name => locked["node_modules/" + name].version)]));
+const coverKey = man ? "bili-1:" + coverDigest.digest("hex") : "standalone:" + JSON.parse(common.define.__VERSION__);
+common.define.__COVER_KEY__ = JSON.stringify(coverKey);
 if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
   // Firefox runs the background as a classic event page, and the model host lives in it.

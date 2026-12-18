@@ -65,8 +65,9 @@ const add = (box, n) => { for (let i = 0; i < n; i++) box.add(300, 50); };
 // them, and those it holds stay there unshown.
 {
   const here = new URL("..", import.meta.url).pathname, read = (f) => readFileSync(join(here, f), "utf8");
-  const zh = "测试版曾收集过一小批不带标题和作者的旧格式记录。新版不再发送这种记录，统计服务也不再接受；已经收到的仍保存在统计服务里，不显示出来。";
+  const readme = "测试版曾收集过一小批不带标题和作者的旧格式记录。新版不再发送这种记录，统计服务也不再接受；已经收到的仍保存在统计服务里，不显示出来。";
   for (const f of ["site/privacy.html", "README.md"]) {
+    const zh = f === "site/privacy.html" ? "测试版少量不含标题、作者的旧记录仍保存，不展示，已停止收发。" : readme;
     assert.equal(read(f).split(zh).length, 2, f);
     // On the privacy page it is a detail of 帖子信息, behind that section's 「细节」.
     if (f === "site/privacy.html") { const t = read(f), at = t.indexOf(zh); assert.ok(at > t.indexOf('<h3 id="posts">') && at > t.indexOf("<summary>细节</summary>", t.indexOf('<h3 id="posts">')) && at < t.indexOf('<h2 id="appeals">'), "in 帖子信息's details"); }

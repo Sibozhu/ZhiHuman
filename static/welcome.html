@@ -20,7 +20,7 @@
   button { cursor: pointer; font: inherit; }
   .action { display: inline-block; padding: 10px 20px; border-radius: 8px; border: 0; font-weight: 600; background: var(--brand); color: var(--card); text-decoration: none; }
   .action[hidden] { display: none; }
-  progress { width: min(100%, 420px); height: 8px; accent-color: var(--brand); }
+  #next:not([hidden]) { display: block; margin-top: 12px; }
   .action:disabled { opacity: .6; cursor: wait; }
   .action:hover, article button:hover { filter: brightness(.93); }
   .actions { margin-top: 20px; }
@@ -61,15 +61,13 @@
   <h1>先看分数，再挑想读的回答。</h1>
   <p class="lead">人乎在本机检测中文。首次从魔搭下载模型（<span id="size"></span>），中断后可续传。</p>
   <div class="actions">
-    <button class="action" id="start" hidden>下载模型</button>
-    <button class="action" id="pause" hidden>暂停下载</button>
+    <button class="action" id="open-panel">打开侧边栏</button>
     <span id="next" hidden>
-      <a class="action" href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">打开知乎推荐 ↗</a>
+      <a href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">打开知乎推荐 ↗</a>
       <a href="https://movie.douban.com/" target="_blank" rel="noopener noreferrer">去豆瓣 ↗</a>
     </span>
   </div>
   <p id="note" role="status" aria-live="polite">正在检查本机模型…</p>
-  <progress id="progress" max="1" hidden aria-label="模型准备进度"></progress>
   <section aria-labelledby="try">
     <div class="caption"><h2 id="try">点分数，看哪些句子有信号</h2><span>虚构示例 · 模型 <span id="sample-model"></span> 已预先检测全文</span></div>
     <div id="answers"></div>

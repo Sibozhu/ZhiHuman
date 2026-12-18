@@ -13,7 +13,7 @@
 // The same when the record cannot be written (`save` returns false): what cannot be remembered is not handed out
 // again at every start. While running, time is counted on `mono`, a clock that the system's clock being set does not
 // move; the wall clock (`now`) only dates what is saved, for the time the host was not running.
-export function makeGate({ accelerate = () => false, gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now(), mono = now } = {}) {
+export function makeGate({ onQueue, onRead, accelerate = () => false, gapMs = 2500, burst = 12, burstGapMs = 400, cautionMs = 7 * 24 * 3600e3, pauseMs = 5 * 60e3, pauseMaxMs = 60 * 60e3, holdMs = 60e3, load = () => null, save = () => {}, now = () => Date.now(), mono = now } = {}) {
   const ports = new Set(), waiters = [];
   // The production host opts in. Keep burst size and refusal backoff. Never award faster
   // refill while the host is asleep, storage is failing or the site is cautious.
@@ -58,7 +58,7 @@ export function makeGate({ accelerate = () => false, gapMs = 2500, burst = 12, b
     if (wait > 0) { timer = setTimeout(grant, wait); return; }
     const w = waiters.shift();
     // A page that never reports back (closed mid-read, crashed) gives the slot up after a while.
-    holder = { port: w.port, timer: setTimeout(() => release(true), holdMs) };
+    holder = { port: w.port, accelerated: pace() < 1, timer: setTimeout(() => release(true), holdMs) };
     before = lastStart; lastStart = mono();
     tokens -= 1; persist();
     tell(w.port, { type: "gate", id: w.id, go: true });
@@ -74,7 +74,14 @@ export function makeGate({ accelerate = () => false, gapMs = 2500, burst = 12, b
     },
     // True when the message was for the gate.
     message(port, m) {
-      if (m?.type === "slot") { waiters.push({ port, id: m.id }); grant(); return true; }
+      if (m?.type === "slot") {
+        waiters.push({ port, id: m.id });
+        grant();
+        // The page has waited for a visible cache miss. Overlap local
+        // model initialization with the slot wait and subtitle requests.
+        if (!pause()) onQueue?.();
+        return true;
+      }
       if (m?.type === "slot-done") {
         if (holder?.port !== port) return true;
         // Douban handles per-origin pauses itself, retaining this shared conservative pace.
@@ -89,7 +96,12 @@ export function makeGate({ accelerate = () => false, gapMs = 2500, burst = 12, b
           next = pauseMs;
           persist();
         }
+        const accelerated = holder.accelerated;
         release(!m.unused, !m.refused && m.success === true);
+        if (!m.unused && port.sender?.tab?.incognito === false) {
+          onRead?.({ accelerated, refused: m.kind === "refused", error: m.failed === true,
+            success: m.success === true, cautious: now() < cautious || frail });
+        }
         return true;
       }
       if (m?.type === "gate-resume") {

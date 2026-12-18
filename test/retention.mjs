@@ -21,7 +21,9 @@ import { OFFLINE } from "./offline.mjs";
 import { day } from "../src/activity.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
+// Seed the persisted format of a shipping build. The host migrates this to
+// the production model key even in a locally relabelled integration build.
+const VERSION = "1.2.0";
 const DAY = 86400e3, HOUR = 3600e3;
 let passed = 0;
 const ok = (name) => { passed++; console.log("ok  ", name); };
@@ -133,6 +135,30 @@ const code = buildSync({ stdin: { contents: 'export * from "./src/cover_store.js
       });
       assert.deepEqual(r, { same: ["bili:d"], next: [], left: 0 });
       ok("results belong to the version that made them: a new version starts with none");
+    }
+    {
+      const key = "bili-1:580c6f615c4273b60d83af52540d68d72cc8158bc53c5ee65c0cbb6d056f4bca";
+      for (const version of ["1.0.0","1.1.0","1.2.0",key,"0.24.1","1.0.0-dev","unknown"]) {
+        const r = await run(async ([legacy, key]) => {
+          const old = window.make(legacy); await old.load(); await old.clear();
+          old.put("bili:test", { result: { pct: 42 }, at: window.clock }); await window.settle();
+          window.clock += 6*86400e3;
+          const migrated = window.make(key), items = await migrated.load();
+          const reopened = await window.make(key).load();
+          window.clock += 86400e3;
+          const due = migrated.due(), after = await window.make(key).load();
+          return [items["bili:test"]?.result?.pct ?? null, Object.keys(reopened).length, due, Object.keys(after).length];
+        }, [version, key]);
+        const expected = [key, "1.0.0","1.1.0","1.2.0"].includes(version);
+        assert.deepEqual(r, expected ? [42,1,true,0] : [null,0,false,0], version);
+      }
+      const discarded = await run(async key => {
+        const old = window.make("1.2.0"); await old.load();
+        old.put("bili:z", { result: { pct: 42 } }); await window.settle();
+        return Object.keys(await window.make(key + "-new-weights").load());
+      }, key);
+      assert.deepEqual(discarded, []);
+      ok("only verified old models migrate, preserving the original clear date and invalidating changed weights");
     }
     { // A full disk: the write fails, the host clears, nothing else changes, and writing works again afterwards.
       const r = await run(async () => {
