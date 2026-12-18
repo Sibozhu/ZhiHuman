@@ -23,7 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LIST, TEXT } from "../src/appeal_rules.js";
 import { CHANGELOG, compareVersions } from "../src/changelog.js";
-import { roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
+import { about, roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
 // The totals as they stand when the site is built: the first screen shows them at once and then follows the
@@ -50,6 +50,11 @@ if (!/^v\d+\.\d+\.\d+$/.test(RELEASED ?? "")) throw Error("site/roadmap.json: th
 // A page and its stylesheet or script are cached for an hour each. The address carries the file's hash, so a page
 // never meets the other release's file.
 const stamp = (file) => createHash("sha1").update(readFileSync(join(ROOT, "site", file))).digest("hex").slice(0, 8);
+// Use the extension's badge layout, colours and motion. Only the home page needs them.
+const examplesCSS = ["zhihu_feed.css", "bilibili_feed.css", "douban_feed.css", "badge-motion.css"]
+  .map(file => readFileSync(join(ROOT, "static", file), "utf8")).join("\n")
+  .replaceAll('html[data-theme="dark"]', 'html[data-tone="dark"]') + "\n" + readFileSync(join(ROOT, "site", "examples.css"), "utf8");
+const examplesV = createHash("sha1").update(examplesCSS).digest("hex").slice(0, 8);
 const CSS_V = stamp("site.css"), JS_V = stamp("progress.js"), INSTALL_V = stamp("install.js"), HEADER_V = stamp("header.js");
 
 // ---- appeals (申诉公示) settings ----
@@ -132,12 +137,14 @@ const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
   return `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("data:font/woff2;base64,${data}") format("woff2"); }`;
 }).join("\n");
 
-// One navigation for every page, the home page's. The brand links home; appealing starts on the board. 安装 leads to
-// the overview of the ways to install, except on the home page, where those ways are further down the same page. An
-// item is marked on its own page ("page") and on the pages that belong to it ("true"): the install guides under 安装,
-// the appeal pages and the form under 申诉公示.
+// Keep the original #platforms and roadmap/ targets accessible from the grouped home sections.
 const appearance = readFileSync(join(ROOT, "site", "appearance.html"), "utf8").trim();
-const NAV = [["install/", "安装", /^install\/./, "#install"], ["#platforms", "效果"], ["#progress", "参与开发"], ["roadmap/", "路线图"], ["allowlist/", TEXT.boardTitle, /^(review|submit)\//]];
+const NAV = [
+  ["install/", "安装与使用", /^install\/./, "#install"],
+  ["#progress", "开发进展", /^(roadmap|changelog)\//],
+  ["#reading", "了解人乎"],
+  ["allowlist/", TEXT.boardTitle, /^(review|submit)\//],
+];
 const current = (p, path, within) => (p === path ? ' aria-current="page"' : within?.test(path) ? ' aria-current="true"' : "");
 // `robots: false` asks search engines not to index the page; `canonical: false` leaves out the canonical address
 // and the sharing tags (the appeal page answers for every appeal's address). `csp: true` is for the pages served
@@ -161,7 +168,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta name="theme-color" content="#ffffff">${live && (!path || path === "allowlist/") ? '\n<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>' : ""}
 <script src="${up}assets/theme.js?v=${stamp("theme.js")}"></script>
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<style>${wordmarkStyle}\n${readFileSync(join(ROOT, "site", "valley.css"), "utf8")}</style>`}
+<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<link rel="stylesheet" href="assets/examples.css?v=${examplesV}">\n<style>${wordmarkStyle}\n${readFileSync(join(ROOT, "site", "valley.css"), "utf8")}</style>`}
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -179,7 +186,7 @@ ${body}
 <footer class="bottom">
   <div class="wrap">
     <p class="pull">${ACADEMIC.footer}</p>
-    <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}<a href="${up}changelog/">更新记录</a>${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
+    <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}<a href="${up}changelog/">更新记录</a>${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}<a href="${path ? up : ""}#reading">了解人乎</a></p>
     <p class="fine">${esc(TEXT.footer)}见<a href="${up}privacy/#appeals">${esc(TEXT.privacyLabel)}</a>。</p>
   </div>
 </footer>
@@ -204,21 +211,35 @@ const installScript = (base = "") => `<script src="${base}assets/install.js?v=${
 // Hidden everywhere else (site.css), so it takes no room on a computer. The button appears with its script.
 const phoneHint = () => `<p class="phone-hint"><span>人乎运行在电脑上的 Chrome / Firefox 里</span><button type="button" data-copy-link hidden>复制链接</button><input class="copy-link" readonly aria-label="这个页面的链接" hidden><span class="copy-status" role="status"></span></p>`;
 
-function platformGallery() {
-  const tabs = roadmap.platforms.map(({ zh }, i) =>
-    `<button type="button" data-example="${i}" aria-pressed="${i === 0}">${esc(zh.name)}</button>`);
-  const panels = roadmap.platforms.map(({ image, width, height, zh }, i) => `
-    <div data-panel="${i}">
-      <a class="platform-shot" href="assets/${esc(image)}" aria-label="放大${esc(zh.name)}示例图" data-shot>
-        <img src="assets/${esc(image)}" width="${width}" height="${height}" alt="${esc(zh.alt)}" loading="lazy" decoding="async">
-      </a>
-      <p>${esc(zh.scope)} <a href="install/chrome/#${platformSection(zh.name)}">${esc(zh.name)}指南 →</a></p>
-    </div>`);
-  return `<div class="gallery" id="platforms">
-    <div class="example-tabs" hidden>${tabs.join("")}</div>
-    ${panels.join("").trim()}
-    <small>界面重绘 · 内容与分数均为示例 · 点击图片放大</small>
-  </div>`;
+// Draw both covers at build time. Opening the page never contacts the linked platforms.
+function landscapeCover(night) {
+  const sky = night
+    ? '<circle cx="202" cy="61" r="21" stroke="currentColor" stroke-width="1.4" fill="none"/><path fill="currentColor" d="M202 40a21 21 0 1 1 0 42a28 28 0 0 0 0-42Z"/>'
+    : '<circle cx="384" cy="53" r="23" fill="currentColor"/>';
+  const lines = Array.from({ length: 38 }, (_, i) => {
+    const t = i / 37;
+    const y = delta => Math.round(10 * (204 + (delta - 96) * t)) / 10;
+    return night
+      ? `M-6 ${y(-4)} C82 ${y(-32)} 163 ${y(101)} 275 ${y(-6)} S383 ${y(57)} 469 ${y(-34)} S568 ${y(-67)} 657 ${y(-21)}`
+      : `M-6 ${y(8)} C78 ${y(-40)} 98 ${y(-88)} 206 ${y(-36)} S346 ${y(65)} 489 ${y(-15)} Q570 ${y(-60)} 654 ${y(-50)}`;
+  });
+  return `<svg viewBox="0 0 644 177" aria-hidden="true">${sky}<path fill="none" stroke="currentColor" opacity=".76" d="${lines.join(" ")}"/></svg>`;
+}
+
+function aboutSection() {
+  const items = about.map(({ topic, title, author, source, url }, i) => `
+    <li><a class="work" href="${esc(url)}" target="_blank" rel="noopener noreferrer">
+      <div class="jacket">${landscapeCover(i % 2 === 1)}<span>${esc(topic)}</span>
+        <svg class="jump" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg>
+      </div>
+      <div class="credit">${esc(author)}　·　${esc(source)}</div>
+      <h3>${esc(title)}</h3>
+    </a></li>`);
+  return `<section class="wrap progress-section" id="reading" aria-labelledby="reading-title">
+  <h2 id="reading-title">了解人乎</h2>
+  <ul>${items.join("")}
+  </ul>
+</section>`;
 }
 
 function progressRow({ type, status, track = "platform", title, detail, link }) {
@@ -286,7 +307,8 @@ function home() {
   return page({
     path: "", title: "ZhiHuman · 检测中文里的 AI 写作痕迹",
     description: "人乎是一款在电脑上检测中文 AI 写作痕迹的工具。安装浏览器扩展，在知乎、B 站和豆瓣查看结果。",
-    scripts: feedScript() + progressScript() + installScript() + `<script src="assets/valley.js?v=${stamp("valley.js")}" defer></script>`,
+    scripts: feedScript() + progressScript() + installScript() + `<script src="assets/valley.js?v=${stamp("valley.js")}" defer></script>` +
+      `<script src="assets/examples.js?v=${stamp("examples.js")}" defer></script>`,
     body: `
 <section class="landscape" aria-labelledby="hero-title">
   <canvas class="valley" aria-hidden="true"></canvas>
@@ -312,34 +334,38 @@ function home() {
   </div>
 </section>
 <section class="scene" id="install">
-  <div class="wrap intro">
-    <div>
-      <h2>字里行间，读出 AI 的痕迹。</h2>
-      <p class="desc"><span>在知乎、B 站和豆瓣查看 AI 写作信号。</span>本机检测，正文留在浏览器里。</p>
+  <div class="wrap stage">
+    <div id="install-copy">
+      <h2>这么多条，先读哪一条？</h2>
+      <p class="desc">在列表里先看 AI 写作信号占比，再决定点开哪条。<br>本机检测，正文留在浏览器里。</p>
       ${phoneHint()}
       <div class="home-actions"><a class="btn primary" href="install/chrome/">Chrome 安装指南 ${arrow}</a><a href="#other-installs" class="btn">其他版本 ↓</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p><p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>
+      <p class="home-note"><a href="install/chrome/#manual-install">手动安装 ZIP</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>
+      <details class="setup">
+        <summary>安装后，怎么开启自动标记？</summary>
+        <div>打开扩展侧边栏，下载约 653 MB 的模型。在「自动标记」里选择平台并授权。满 200 字开始检测，悬停三个圆点可看进度。<a href="install/chrome/#auto-mark">设置指南 →</a></div>
+      </details>
+      <p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>
     </div>
-    <figure class="excerpt-demo" aria-label="知乎回答效果示意。文字与分数均为示例。">
-      <div class="sample-top">
-        <span>知乎回答 · 示例节选</span>
-        <button class="sample-badge" aria-pressed="true" aria-label="切换示例句子高亮，示例分数 38% AI"><span aria-hidden="true"><i></i></span>38% AI</button>
+    <section id="platforms" aria-label="平台交互示例">
+      <div id="example-controls" hidden>
+        <div id="toolbar">
+          <div class="platform-choices" role="group" aria-label="切换平台">
+            <button data-site="z">知乎<small>推荐</small></button>
+            <button data-site="b">B 站<small>视频字幕</small></button>
+            <button data-site="d">豆瓣<small>影评</small></button>
+          </div>
+          <button role="switch" aria-checked="true" class="mode-toggle"><i aria-hidden="true"></i>显示人乎标记</button>
+        </div>
+        <div id="scene-list"></div>
+        <div class="footline"><span id="caption"></span><span class="sample-notice">虚构内容 · 模型 0.8 预先检测</span></div>
+        <span class="sr" id="announce" role="status"></span>
       </div>
-      <blockquote>我最喜欢雨后的山。<mark>远处的山峦若隐若现，宛如一幅徐徐展开的水墨画。</mark>我爸却指着山脚说：“车来了。”</blockquote>
-      <figcaption>分数为示例，点按可切换高亮</figcaption>
-    </figure>
+      <noscript><a href="install/chrome/#zhihu">知乎指南</a> · <a href="install/chrome/#bilibili">B 站指南</a> · <a href="install/chrome/#douban">豆瓣指南</a></noscript>
+    </section>
   </div>
 </section>
-<section class="wrap home-hero" id="start" aria-label="使用示例和其他安装方式">
-  <div class="product">
-    <div>
-      <h2>分数就在内容旁边。</h2>
-      <p>打开扩展侧边栏，下载约 653 MB 的模型。<br>在「自动标记」里选择平台并授权。</p>
-      <p>满 200 字开始检测。把鼠标移到三个圆点上，就能看到检测进度。</p>
-      <a href="install/chrome/#auto-mark">设置自动标记 →</a>
-    </div>
-    ${platformGallery()}
-  </div>
+<section class="wrap home-hero" id="start" aria-label="其他安装方式">
   <nav id="other-installs" class="channel-strip" aria-label="其他安装方式">
     <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
     <a href="install/tampermonkey/"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
@@ -363,16 +389,21 @@ function home() {
 
 <section class="wrap progress-section" id="progress">
   <div class="progress-heading">
-    <h2>参与开发</h2>
+    <h2>开发进展</h2>
     <a href="roadmap/">完整路线图 →</a>
   </div>
-  <p>选一个平台，在 GitHub 留言认领。英文检测因误报偏高暂时关闭，欢迎提供公开样本。</p>
+  <div class="latest-update">
+    <a href="changelog/">${esc(roadmap.updates[0].zh.title)} <small>${esc(updateLink(roadmap.updates[0], GH).label)} ↗</small></a>
+    <p>${esc(roadmap.updates[0].zh.detail)}</p>
+  </div>
+  <p><strong>参与开发</strong>选一个平台，在 GitHub 留言认领。英文检测因误报偏高暂时关闭，欢迎提供公开样本。</p>
   <div class="tickets">${[...roadmap.tasks, { name: "英文评测", issue: roadmap.englishIssue }].map(({name, issue}) =>
     `<a href="${GH}/issues/${issue}">${esc(name)} <small>#${issue} ↗</small></a>`).join("")}</div>
 </section>
-<dialog class="shot-dialog" aria-label="扩展演示截图">
-  <form method="dialog"><button>关闭</button></form>
-  <img alt="">
+${aboutSection()}
+<dialog id="reader" aria-labelledby="reader-title">
+  <div class="reader-head"><span id="reader-title"></span><button aria-label="关闭" autofocus>×</button></div>
+  <div id="reader-body"></div>
 </dialog>`,
   });
 }
@@ -435,13 +466,6 @@ function copyBox(id, text, label) {
     <pre id="${id}"><code>${esc(text)}</code></pre>
     <div class="copy-actions"><button class="btn" type="button" data-copy="${id}" hidden>${label}</button><span class="copy-status" role="status"></span></div>
   </div>`;
-}
-
-// Where each platform is explained in the Chrome guide, for the home page's cards.
-const PLATFORM_SECTION = { "知乎": "zhihu", "B 站": "bilibili", "豆瓣作品与社区": "douban" };
-function platformSection(name) {
-  if (!PLATFORM_SECTION[name]) throw Error(`scripts/site.mjs: no Chrome guide section for the platform ${name}`);
-  return PLATFORM_SECTION[name];
 }
 
 // The ways to install, in the order of the overview page: who each one suits, in one sentence.
@@ -1028,6 +1052,10 @@ export function buildSite(out) {
   copyFileSync(join(ROOT, "site", "install.js"), join(out, "assets", "install.js"));
   if (!MIRROR) copyFileSync(join(ROOT, "site", "theme.js"), join(out, "assets", "theme.js"));
   copyFileSync(join(ROOT, "site", "header.js"), join(out, "assets", "header.js"));
+  if (!MIRROR) {
+    writeFileSync(join(out, "assets", "examples.css"), examplesCSS);
+    copyFileSync(join(ROOT, "site", "examples.js"), join(out, "assets", "examples.js"));
+  }
   copyFileSync(join(ROOT, "site", "progress.js"), join(out, "assets", "progress.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));
   copyFileSync(join(DOCS, "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
