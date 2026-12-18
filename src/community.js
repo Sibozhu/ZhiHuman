@@ -3,7 +3,8 @@ import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.
 import { day } from "./activity.js";
 import { HOUR, earlyDeadline, mergeDelay, observe, finishWindow, track, freezeTimings, countRequest, closeTimings, deferTimings } from "./pulse_study.js";
 export const pilot = typeof __PULSE_PILOT__ !== "undefined" && __PULSE_PILOT__ === true;
-export const EXTRA = "pilot-early-v1";
+export const gate = typeof __PULSE_GATE__ !== "undefined" && __PULSE_GATE__ || "";
+export const EXTRA = pilot ? "pilot-early-v1" : "share-early-v1";
 // Sharing is inactive in builds without an explicitly configured collector.
 export const cloud = typeof __PULSE_URL__ !== "undefined" && __PULSE_URL__ || "";
 const LOOPBACK = "http://127.0.0.1:8787/v1/counts";
@@ -54,7 +55,7 @@ export const choice = () => stored(SHARE);
 // that was counted (see `add`), nor with fewer than MIN_DETECTIONS detections, and switching them off deletes what
 // was waiting and the installation's random number.
 export const sharing = () => !!endpoint && (pilot ? choice() === true : choice() !== false);
-export const accelerated = () => pilot && sharing() && stored(EXTRA)===true;
+export const accelerated = () => (pilot || !!gate) && sharing() && stored(EXTRA)===true;
 export const postsChoice = () => stored(POSTS);
 export const posting = () => !!cloud && sharing() && postsChoice() === true;
 // Two batches in a row were given up without one answer from the collector, each after five tries or more: its host
@@ -137,8 +138,10 @@ function leaveOld(pending, time) {
 }
 export function outbox(url, send = fetch, now = Date.now) {
   const relay = pilot && url===cloud;
+  const adaptive = relay || (!!gate && url===cloud);
+  const optedIn = () => adaptive && accelerated() && !posting();
   const google = relay || /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url);
-  let controller;
+  let controller, viaGate=false;
   const canSend = () => url && sharing();
   const read = () => JSON.parse(localStorage.getItem(QUEUE) || "null");
   const save = q => localStorage.setItem(QUEUE, JSON.stringify(q));
@@ -148,7 +151,7 @@ export function outbox(url, send = fetch, now = Date.now) {
   function settle(q, time) {
     let moved = false;
     if (q.next > time + HORIZON) { q.next = time + HORIZON; moved = true; }
-    if (relay && q.regularAt > time + HORIZON) { q.regularAt=time+HORIZON; moved=true; }
+    if (adaptive && q.regularAt > time + HORIZON) { q.regularAt=time+HORIZON; moved=true; }
     if (q.batch && !(q.frozen <= time)) { q.frozen = time; moved = true; }
     return moved;
   }
@@ -170,13 +173,13 @@ export function outbox(url, send = fetch, now = Date.now) {
     // from the upload time (a retry can reach the server on another day).
     if (google) a.lastDay = Math.floor((time + 8 * 3600000) / DAY);
     a.detections++; a.chars += chars; a.scores[score]++;
+    if(adaptive && q.confirmed && q.earlyAvailable && optedIn() && !q.suppressed &&
+       !q.candidate && a.detections>=50) q.candidate=time+mergeDelay();
     if(relay && q.confirmed){
       track(q,time);
       if(!q.batch && time>=q.next && q.studyWindow)finishWindow(q,time);
       if(time<q.next)observe(q,time);
       if(posting() && q.studyWindow)q.studyWindow.excluded=true;
-      if(a.detections>=50 && q.earlyAvailable && !posting() && !q.candidate)
-        q.candidate=time+mergeDelay();
     }
     save(q);
   }
@@ -241,19 +244,19 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (google && posting()) { if (posts == null) latest.receivedMore = true; else latest.receivedPosts = posts; }
     delete latest.attempt; delete latest.heard; delete latest.unreached;
     delete latest.batch;
-    if(relay && early && latest.regularAt){
+    if(adaptive && early && latest.regularAt){
       latest.extraUntil=latest.frozen+DAY+30000;
       latest.next=Math.max(latest.regularAt,latest.frozen+2*HOUR);
       latest.suppressed=true;
     }else{
       latest.confirmed = now();
       latest.next = latest.confirmed + after();
-      if(relay){
-        latest.earlyAvailable=available;
+      if(adaptive){
+        latest.earlyAvailable=available && (relay || optedIn());
         delete latest.suppressed;
         delete latest.candidate;
         delete latest.studyWindow;
-        if(latest.pending.detections>=50 && available && !posting())latest.candidate=now()+mergeDelay();
+        if(latest.pending.detections>=50 && latest.earlyAvailable && optedIn())latest.candidate=now()+mergeDelay();
       }
     }
     delete latest.regularAt;
@@ -286,7 +289,7 @@ export function outbox(url, send = fetch, now = Date.now) {
       }
       if (q.pending.detections < MIN_DETECTIONS) return;
       if(relay)freezeTimings(q,q.earlyAvailable && accelerated() && !posting());
-      if(relay && time<q.next)q.regularAt=q.next;
+      if(adaptive && time<q.next)q.regularAt=q.next;
       delete q.candidate;
       if (google) {
         q.install ??= crypto.randomUUID();
@@ -309,7 +312,10 @@ export function outbox(url, send = fetch, now = Date.now) {
     // has been out of reach for fourteen days (a network that blocks its host), once a day, until something answers.
     q.attempt=(q.attempt||0)+1;
     q.next = time + (unreachable(q) ? DAY : Math.min(6*3600000,60000*2**Math.min(q.attempt,9)));
-    const early = relay && !!q.regularAt && time<q.regularAt;
+    // Only pure totals with a recent detection date can use the new route.
+    // Never expose posts or a previously frozen detailed batch to the relay.
+    const signed = relay || (optedIn() && q.batch.schema===4 && validDay(q.batch.lastDay));
+    const early = signed && !!q.regularAt && time<q.regularAt;
     if(early){
       // If the ACK is lost, confirm the very same id via the regular lane
       // at the original deadline. Never route an uncertain batch elsewhere.
@@ -320,11 +326,12 @@ export function outbox(url, send = fetch, now = Date.now) {
       q.requests=(q.requests||0)+1;
     }
     save(q);
+    viaGate=signed && !relay;
     controller = new AbortController();
     try {
-      const r = await send(url, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
-        cache: "no-store", redirect: google && !relay ? "follow" : "error", headers: { "Content-Type": google ? "text/plain;charset=UTF-8" : "application/json" },
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(relay?15000:google?90000:10000)]), body: JSON.stringify(early?{...q.batch,early:true}:q.batch) });
+      const r = await send(signed && !relay ? gate : url, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
+        cache: "no-store", redirect: google && !signed ? "follow" : "error", headers: { "Content-Type": google ? "text/plain;charset=UTF-8" : "application/json" },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(signed?15000:google?90000:10000)]), body: JSON.stringify(early?{...q.batch,early:true}:q.batch) });
       // A reply that is not a success (a proxy's 403, a server error) did not come from the collector: as if
       // nothing had answered.
       const reply = r.ok ? await r.json() : null;
@@ -332,7 +339,7 @@ export function outbox(url, send = fetch, now = Date.now) {
       // The id back: the collector holds exactly the body that was just sent, whatever was removed here meanwhile.
       // It says how many of its post records it stored.
       const sent = q.batch.posts?.length || 0;
-      if (reply.id === q.batch.id) return delivered(q.batch.id, Number.isInteger(reply.received) && reply.received >= 0 && reply.received <= sent ? reply.received : sent, reply.early===true, reply.earlyAvailable===true);
+      if (reply.id === q.batch.id) return delivered(q.batch.id, Number.isInteger(reply.received) && reply.received >= 0 && reply.received <= sent ? reply.received : sent, reply.early===true, signed && reply.earlyAvailable===true);
       if(early){
         const saved=read();
         if(saved?.batch?.id!==q.batch.id || reply.error!=="defer" || saved.attempt!==1)return;
@@ -342,7 +349,7 @@ export function outbox(url, send = fetch, now = Date.now) {
         if(!p.detections)p.lastDay=b.lastDay;
         for(const k of ["detections","chars","manual","activeDays"])p[k]+=b[k];
         b.scores.forEach((n,i)=>p.scores[i]+=n);
-        deferTimings(saved);
+        if(relay)deferTimings(saved);
         saved.next=saved.regularAt;
         saved.suppressed=true;
         delete saved.attempt; delete saved.batch; delete saved.regularAt;
@@ -372,5 +379,8 @@ export function outbox(url, send = fetch, now = Date.now) {
       save(saved);
     } finally { controller = null; }
   }
-  return { add, flush, clear, post, act, revoke };
+  function stopExtra(){
+    if(viaGate && !optedIn()) controller?.abort();
+  }
+  return { add, flush, clear, post, act, revoke, stopExtra };
 }

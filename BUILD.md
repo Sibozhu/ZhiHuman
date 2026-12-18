@@ -1,5 +1,7 @@
 # 从源码构建
 
+Chrome 正式版如需提供「允许提前回传一批」，同时配置 `PULSE_DEPLOYMENT` 和 `PULSE_GATE`（仅填已部署的 workers.dev HTTPS 源地址）。签名只在服务端完成。打包前检查 `build-info.json` 的 `adaptive` 为 `true`。不设置后者时维持原来的常规队列。内测版仍使用独立的 `PULSE_PILOT`。
+
 使用 Node.js 22.12 或更新版本。
 
 ```bash

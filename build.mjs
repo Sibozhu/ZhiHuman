@@ -53,6 +53,11 @@ const modelInfo = { remote: !!man, downloadMb: Math.round(downloadFiles.reduce((
 const SITE = process.env.SITE_URL || "https://zhihuman.web.app/", REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TEST__: JSON.stringify(process.env.PULSE_TEST === "1"), __PULSE_QUICK__: JSON.stringify(QUICK), __PULSE_SYNC__: JSON.stringify(SYNC), __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __ENGLISH__: JSON.stringify(process.env.ENGLISH === "1"), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO) }, dropLabels: SYNC ? [] : ["PULSE_SYNC"], bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
 common.define.__PULSE_PILOT__=JSON.stringify(PILOT);
+// The release keeps its original Google queue. Only separately enabled pure
+// aggregates can use the signed gateway. Add no mandatory host permission.
+const gate = process.env.PULSE_GATE && BROWSER==="chrome" ? pilotEndpoint(process.env.PULSE_GATE) : "";
+if (gate && (!collector || CHANNEL!=="release")) throw Error("PULSE_GATE needs a regular Chrome statistics build");
+common.define.__PULSE_GATE__=JSON.stringify(gate);
 if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
   // Firefox runs the background as a classic event page, and the model host lives in it.
@@ -134,5 +139,5 @@ if (QUICK || SYNC) {
 // until switched off). Earlier code of the same version number asked first and wrote no such field: a build or a
 // ZIP left over from it is refused by scripts/package.py and scripts/publish-store.mjs. Change the value whenever
 // that default changes. `syncNow`: the 立即同步 button (PULSE_SYNC), refused by both as well.
-writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, countsDefault: PILOT?"off":"on", quickFirstBatch: QUICK, syncNow: SYNC }));
+writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, ...(gate ? {adaptive:true} : {}), countsDefault: PILOT?"off":"on", quickFirstBatch: QUICK, syncNow: SYNC }));
 console.log("built", OUT, "browser", BROWSER, "model", MODEL, "| channel", CHANNEL, "| statistics", collector ? "collector configured" : "none", SYNC ? "| 立即同步 (test)" : "");
