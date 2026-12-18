@@ -520,7 +520,7 @@ function chromeGuide() {
   <h2 id="first-use">首次使用</h2>
   <ol>
     <li>安装后会打开引导页，点<strong>打开侧边栏并下载</strong>。也可以在 Chrome 工具栏的扩展程序菜单点<strong>人乎</strong>，打开侧边栏。</li>
-    <li>在侧边栏点击<strong>下载模型</strong>（从引导页进入时会自动开始）。首次下载约 653 MB，校验后保存在浏览器里。</li>
+    <li>在侧边栏点击<strong>下载模型</strong>（从引导页进入时会自动开始）。人乎 0.8 模型首次从魔搭下载约 653 MB，校验后保存在浏览器里。</li>
     <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中文字，或把文字粘贴到侧边栏。</li>
   </ol>
 
@@ -555,7 +555,7 @@ function chromeGuide() {
   </ol>
 
   <h2 id="update">更新扩展</h2>
-  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。升级到 v0.20.0 时，Chrome 可能提示允许访问 <code>book.douban.com</code>、<code>music.douban.com</code> 和 <code>www.douban.com</code>，用于标记作品评论和社区长文。</p>
+  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。收到 v1.0.0 后，请在侧边栏点<strong>更新模型</strong>。如果已装好 v0.24.1 的模型，只需从魔搭下载约 618 MB。下载中断后可以续传。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的页面。</p>`,
   });
 }
@@ -584,7 +584,7 @@ function firefoxGuide() {
   <ul>
     <li>检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。</li>
     <li>点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。</li>
-    <li>更新时下载新的安装包，按上面的步骤重新载入。</li>
+    <li>更新时下载新的安装包，按上面的步骤重新载入。如果从 v0.24.1 升级，请在侧边栏点<strong>更新模型</strong>，从魔搭下载人乎 0.8 模型。</li>
   </ul>`,
   });
 }

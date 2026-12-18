@@ -1,4 +1,4 @@
-<p class="muted">最近更新：2026 年 12 月 17 日。本页地址是 <a href="https://zhihuman.web.app/privacy/">zhihuman.web.app/privacy/</a>。</p>
+<p class="muted">最近更新：2026 年 12 月 18 日。本页地址是 <a href="https://zhihuman.web.app/privacy/">zhihuman.web.app/privacy/</a>。</p>
 <p>本政策适用于 Chrome 扩展「人乎」（ZhiHuman），以及它的 Firefox 版、油猴版、DSH Web 版和 macOS 桌面版。</p>
 <h2 id="glance">一眼看懂</h2>
 <ul class="glance">
@@ -6,7 +6,7 @@
 <li><strong>使用统计默认开启。</strong>为了了解人乎用得怎么样，Chrome 版会发送检测次数、字数和分数分布等数字（带一个随机的安装编号，不含账号、正文和网址），开始使用约半小时后攒满 5 次检测发第一批、之后每天最多一批，点侧边栏卡片上的「关闭」或在设置里就能关掉。<a href="#stats">细节</a></li>
 <li><strong>帖子信息默认关闭。</strong>只有你单独同意后，每天那一批才会带上自动检测过的帖子的编号、标题、作者、赞评等数字、检测分数、你有没有展开或点开，以及一个不能还原出正文的指纹，用来把模型调得更准；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。<a href="#posts">细节</a></li>
 <li><strong>申诉公示是公开的。</strong>在申诉公示提交的帖子链接、摘录、分数、申诉次数、第一次申诉的日期和票数所有人都能看到，提交、投票和举报要经过 Cloudflare 的人机验证、存放在 Google 的服务器上，我们不收集你的姓名或联系方式。<a href="#appeals">细节</a></li>
-<li><strong>模型来自 Hugging Face 或魔搭 ModelScope。</strong>首次使用时从那里下载模型文件，在本机校验后保存在浏览器里。<a href="#models">细节</a></li>
+<li><strong>扩展从魔搭 ModelScope 下载人乎 0.8 模型。</strong>旧版也可能从 Hugging Face 下载旧模型，文件都在本机校验并保存在浏览器里。<a href="#models">细节</a></li>
 <li><strong>删除和联系。</strong>检测足迹、待发数据和模型可以在侧边栏删除，卸载扩展会删除全部；帖子作者可以发邮件到 <a href="mailto:siboz1995@gmail.com">siboz1995@gmail.com</a>（不公开）或在 <a href="https://github.com/Sibozhu/ZhiHuman/issues">GitHub Issues</a>（公开）要求删除关于自己帖子的记录。<a href="#contact">细节</a></li>
 </ul>
 
@@ -59,10 +59,10 @@
 </details>
 
 <h2 id="models">模型下载</h2>
-<p>首次使用时，扩展从 Hugging Face 或魔搭 ModelScope 下载模型文件，在本机校验后保存在浏览器里。</p>
+<p>首次使用或更新模型时，扩展从魔搭 ModelScope 下载人乎 0.8 模型，在本机校验后保存在浏览器里。旧版扩展也可能从 Hugging Face 下载旧模型。</p>
 <details>
 <summary>细节</summary>
-<p>下载通过 HTTPS 连接这两个来源和它们的下载分发域名（自动选择时会测试两边的连接），不带站点凭据和来源页地址；下载服务可以收到 IP 地址等网络请求信息。侧边栏的「删除已下载的模型」可以释放空间。</p>
+<p>下载通过 HTTPS 连接模型来源及其下载分发域名，不带站点凭据和来源页地址；下载服务可以收到 IP 地址等网络请求信息。侧边栏的「删除已下载的模型」可以释放空间。</p>
 </details>
 
 <h2 id="userscript">油猴版和 DSH Web 版</h2>

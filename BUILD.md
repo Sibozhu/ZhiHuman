@@ -12,6 +12,6 @@ npm test
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 
-更换检测模型时，将新文件发布到 Hugging Face 和魔搭，再更新 `models_ms/` 里的 `model_manifest.json`（各文件的大小、SHA-256 和固定版本的下载地址）、计算图和自检参考。已安装的用户升级后只重新下载哈希有变化的文件，新文件校验通过后才替换旧文件。
+更换检测模型时，核实可用的固定版本下载源（人乎 0.8 由魔搭提供），在扩展清单里只保留需要的下载域名，再更新 `models_ms/` 里的 `model_manifest.json`（各文件的大小、SHA-256 和固定版本的下载地址）、计算图和自检参考。已安装的用户升级后只重新下载哈希有变化的文件，新文件校验通过后才替换旧文件。
 
 运行 `npm run integrations` 可重新生成官网推理页面、油猴脚本和 DSH 安装包。发新版时先更新 `integrations/dsh/package.json` 里的接入版本，再将生成的 `docs/` 提交到项目仓库。

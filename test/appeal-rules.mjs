@@ -426,7 +426,7 @@ for (const bad of ["a", "ab=", "a+b/", "ab$", "aB"]) assert.equal(R.fromBase64ur
   fails(req({ ...ext, x: "0.22.0" }), "build");
   const model08 = "zhihuman-AI-text-detect-0.8";
   fails(req({ ...ext, m: model08, x: "0.24.2" }), "build");
-  for (const x of ["0.25.0", "0.26.0"])
+  for (const x of ["0.25.0", "0.26.0", "1.0.0"])
     assert.deepEqual(req({ ...ext, m: model08, x }).score, { ...e.score, m: model08, v: x });
   assert.deepEqual(req({ ...ext, x: "0.100.1" }).score, { ...e.score, v: "0.100.1" });
   fails(req({ ...ext, s: 100.5 }), "invalid");

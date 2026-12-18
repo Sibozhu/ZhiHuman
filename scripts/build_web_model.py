@@ -175,7 +175,11 @@ def sha256(path):
 listed = ["token_embeddings_fp16.bin", "weights_fp16.bin", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json"]
 files = [{"path": p, "size": (FILES / p).stat().st_size, "sha256": sha256(FILES / p)} for p in listed]
 sources = [s for s in ({"id": "hf", "name": "Hugging Face", "base": args.hf}, {"id": "ms", "name": "魔搭 ModelScope", "base": args.ms}) if s["base"]]
-release = config.get("metadata", {}).get("release", {})
+metadata = config.get("metadata", {})
+release = metadata.get("release", {})
+# 0.8 uses a version string, with the checkpoint and task alongside it.
+if isinstance(release, str):
+    release = metadata
 manifest = {"version": 2, "model": NAME, "files": files, "sources": sources,
             "embeddings": {"rows": int(embeddings.shape[0]), "dim": int(HIDDEN), "bytes": files[0]["size"], "sha256": files[0]["sha256"]},
             "weights": {"bytes": files[1]["size"], "sha256": files[1]["sha256"]},
@@ -183,7 +187,7 @@ manifest = {"version": 2, "model": NAME, "files": files, "sources": sources,
 (PKG / "model_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 (FILES / "SHA256SUMS").write_text("".join(f"{f['sha256']}  {f['path']}\n" for f in files), encoding="utf-8")
 inference = {"kind": "laya3", "name": NAME, "prefix": config.get("prefix", ""), "prefixes": PREFIXES, "max_length": MAX_LENGTH,
-             "graph_fp16": "encoder_graph_fp16.onnx", "ai_threshold": 0.5, "model_ai_threshold": thresholds["head1_ai"],
+             "graph_fp16": "encoder_graph_fp16.onnx", "ai_threshold": thresholds["head1_ai"], "model_ai_threshold": thresholds["head1_ai"],
              "token_threshold": thresholds["token_segmentation"], "strong_threshold": args.strong}
 (PKG / "inference_config.json").write_text(json.dumps(inference, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 

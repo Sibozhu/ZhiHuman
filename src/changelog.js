@@ -9,9 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
-  { version: "0.24.2", date: "2026-12-17", kind: "fix", items: [
+  { version: "1.0.0", date: "2026-12-18", kind: "action", items: [
+    { text: "检测模型升级到人乎 0.8。请在侧边栏点「更新模型」，从魔搭下载约 618 MB。支持断点续传，检测仍在本机完成。" },
     { text: "开启使用统计时，每批汇总会附上这批最近一次检测的北京日期，用于区分当天使用与补报。只发日期，不发具体时刻。发送频率不变，仍可在设置中关闭。" },
-    { text: "更新扩展后，只要检测模型和申诉格式兼容，就能继续一键申诉。" },
+    { text: "新旧模型的检测结果都支持一键申诉，后续兼容更新无需逐版等待登记。" },
   ] },
   { version: "0.24.1", date: "2026-12-17", kind: "fix", items: [
     { text: "检测足迹把单次 AI 信号占比、检测次数和占总次数的比例分列显示。三档结果一眼看全，无需切换。" },
