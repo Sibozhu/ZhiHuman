@@ -23,7 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LIST, TEXT } from "../src/appeal_rules.js";
 import { CHANGELOG, compareVersions } from "../src/changelog.js";
-import { about, roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
+import { about, publicationDate, roadmap, updateLink, recommendLink, sampleLink, syncRoadmapDocs } from "./roadmap.mjs";
 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
 // The totals as they stand when the site is built: the first screen shows them at once and then follows the
@@ -227,12 +227,12 @@ function landscapeCover(night) {
 }
 
 function aboutSection() {
-  const items = about.map(({ topic, title, author, source, url }, i) => `
+  const items = about.map(({ topic, title, author, source, url, published }, i) => `
     <li><a class="work" href="${esc(url)}" target="_blank" rel="noopener noreferrer">
       <div class="jacket">${landscapeCover(i % 2 === 1)}<span>${esc(topic)}</span>
         <svg class="jump" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg>
       </div>
-      <div class="credit">${esc(author)}　·　${esc(source)}</div>
+      <div class="credit">${esc(author)}　·　${esc(source)}　·　<time datetime="${published}">${publicationDate(published)}</time></div>
       <h3>${esc(title)}</h3>
     </a></li>`);
   return `<section class="wrap progress-section" id="reading" aria-labelledby="reading-title">
