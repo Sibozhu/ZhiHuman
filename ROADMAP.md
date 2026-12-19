@@ -5,6 +5,7 @@
 
 ## 最近进展
 
+- **Microsoft Edge 商店上架。** 可在 Microsoft Edge 加载项商店安装人乎并自动更新。B 站播放页的申诉按钮从字幕标记向右展开。 [v1.6.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.1)
 - **人乎 0.9 和 B 站字幕标记。** 已装好的旧模型会在后台自动更新。B 站分数注明「字幕」，视频标注含 AI 时优先显示红标，悬停可看字幕分数。在播放量旁可查看标记和申诉。 [v1.6.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.0)
 - **安装时一键授权。** 在引导页直接打开知乎、B 站或豆瓣。Chrome 和 Edge 可一次授权知乎专栏和 B 站。升级后若 B 站权限不全，点工具栏的「缺」即可补齐。 [v1.5.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.5.0)
 - **统一使用统计开关。** 提前回传随使用统计一起开关。分享帖子信息仍需单独同意。 [v1.4.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.1)

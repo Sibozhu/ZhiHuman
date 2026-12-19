@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome Web Store"></a>
-  <!-- edge:begin --><a href="https://zhihuman.web.app/install/edge/"><img src="https://img.shields.io/badge/Microsoft%20Edge%20Add--ons-%E5%BE%85%E4%B8%8A%E6%9E%B6-64748b?style=flat-square" alt="Microsoft Edge Add-ons · 待上架"></a><!-- edge:end -->
+  <!-- edge:begin --><a href="https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Fbihdgkdhgfdmdonaigiopfidkcfbhgpo&query=%24.version&prefix=v&label=Microsoft%20Edge%20Add-ons&color=087f83&style=flat-square&cacheSeconds=300" alt="Microsoft Edge Add-ons"></a><!-- edge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
@@ -16,11 +16,12 @@
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="site/hero/chrome-zh.svg" alt="Chrome 商店安装"></a>&nbsp;
+  <a href="https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo"><img src="site/hero/edge-zh.svg" alt="Edge 商店安装"></a>&nbsp;
   <a href="https://zhihuman.web.app/install/chrome/#manual-install"><img src="site/hero/zip-zh.svg" alt="手动安装 ZIP"></a>
 </p>
 
 <p align="center">
-  <a href="#microsoft-edge">Edge</a> ·
+  <a href="#microsoft-edge">Edge 安装说明</a> ·
   <a href="#firefox">Firefox</a> ·
   <a href="#油猴">油猴</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
@@ -71,6 +72,7 @@
 
 | 状态 | 条目 | 进展 |
 | --- | --- | --- |
+| 已发布 | Microsoft Edge 商店上架 | [v1.6.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.1) |
 | 已发布 | 人乎 0.9 和 B 站字幕标记 | [v1.6.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.0) |
 | 已发布 | 安装时一键授权 | [v1.5.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.5.0) |
 | 已发布 | 统一使用统计开关 | [v1.4.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.1) |
@@ -126,9 +128,11 @@
 
 ### Microsoft Edge
 
+[从 Microsoft Edge 加载项商店安装人乎](https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo)，后续由 Edge 自动更新。如果已安装 ZIP 版，请先在 `edge://extensions` 停用手动版，避免重复标记。
+
 [Edge 安装指南](https://zhihuman.web.app/install/edge/) · [下载 Edge ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-edge.zip) · [Edge 隐私政策](https://zhihuman.web.app/privacy/edge/)
 
-解压后打开 `edge://extensions`，开启「开发人员模式」，点「加载解压缩的扩展」，选择直接包含 `manifest.json` 的文件夹。手动版需自行更新。请只启用一份人乎，避免重复标记。
+**手动安装**　解压后打开 `edge://extensions`，开启「开发人员模式」，点「加载解压缩的扩展」，选择直接包含 `manifest.json` 的文件夹。手动版需自行更新。
 
 ### 油猴
 

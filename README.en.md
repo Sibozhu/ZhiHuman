@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome Web Store"></a>
-  <!-- edge:begin --><a href="https://zhihuman.web.app/install/edge/"><img src="https://img.shields.io/badge/Microsoft%20Edge%20Add--ons-Coming%20soon-64748b?style=flat-square" alt="Microsoft Edge Add-ons · Coming soon"></a><!-- edge:end -->
+  <!-- edge:begin --><a href="https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Fbihdgkdhgfdmdonaigiopfidkcfbhgpo&query=%24.version&prefix=v&label=Microsoft%20Edge%20Add-ons&color=087f83&style=flat-square&cacheSeconds=300" alt="Microsoft Edge Add-ons"></a><!-- edge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
@@ -16,11 +16,12 @@
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="site/hero/chrome-en.svg" alt="Add to Chrome"></a>&nbsp;
+  <a href="https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo"><img src="site/hero/edge-en.svg" alt="Add to Edge"></a>&nbsp;
   <a href="https://zhihuman.web.app/install/chrome/#manual-install"><img src="site/hero/zip-en.svg" alt="Install ZIP"></a>
 </p>
 
 <p align="center">
-  <a href="#microsoft-edge">Edge</a> ·
+  <a href="#microsoft-edge">Edge setup</a> ·
   <a href="#firefox">Firefox</a> ·
   <a href="#tampermonkey">Tampermonkey</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
@@ -65,6 +66,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | Available on Microsoft Edge Add-ons | [v1.6.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.1) |
 | Released | ZhiHuman 0.9 and subtitle scores on Bilibili | [v1.6.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.0) |
 | Released | One-step site access | [v1.5.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.5.0) |
 | Released | One control for usage statistics | [v1.4.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.1) |
@@ -118,9 +120,11 @@ Chrome automatically updates the store version. [Full Chrome guide (Chinese)](ht
 
 ### Microsoft Edge
 
+[Install ZhiHuman from Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo) for automatic updates. If you already use the ZIP, disable the unpacked copy at `edge://extensions` first to avoid duplicate badges.
+
 [Edge guide (Chinese)](https://zhihuman.web.app/install/edge/) · [Download the Edge ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-edge.zip) · [Edge privacy](https://zhihuman.web.app/privacy/edge/#english)
 
-Extract the ZIP. Open `edge://extensions`, enable **Developer mode**, select **Load unpacked** and choose the folder containing `manifest.json`. Update manual installations yourself. Enable only one copy of ZhiHuman to avoid duplicate badges.
+**Manual installation**  Extract the ZIP. Open `edge://extensions`, enable **Developer mode**, select **Load unpacked** and choose the folder containing `manifest.json`. Update manual installations yourself.
 
 ### Tampermonkey
 

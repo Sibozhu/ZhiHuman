@@ -223,6 +223,14 @@ await test("Edge: a working ZIP before publication, the real store version after
   for (const [file, lang] of [["README.md", "zh"], ["README.en.md", "en"]]) {
     const md = readFileSync(join(ROOT, file), "utf8");
     assert.ok(md.includes(edgeBadge(lang, site)));
+    if (store.published) {
+      const button = "site/hero/edge-" + lang + ".svg";
+      const url = edgeListing(store);
+      assert.ok(guide.includes('href="' + url + '"'));
+      assert.ok(md.includes('<a href="' + url + '"><img src="' + button + '"'));
+      assert.ok(md.split("### Microsoft Edge")[1].includes("](" + url + ")"));
+      assert.ok(readFileSync(join(ROOT, button), "utf8").includes("Edge"));
+    }
     assert.ok(md.includes("chrome-web-store/v/") && md.includes("label=Chrome%20Web%20Store&"));
     const pending = edgeBadge(lang, site, { ...store, published: false });
     assert.ok(pending.includes(site + "install/edge/") && !pending.includes(store.id));
