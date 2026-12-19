@@ -112,7 +112,7 @@ try {
   await welcome.close();
   const panel = await openPanel();
   await running(panel);
-  assert.ok(await panel.$eval("#model-example", el => !el.hidden && el.textContent.includes("100% AI")));
+  assert.ok(await panel.$eval("#model-example", (el,pct) => !el.hidden && el.textContent.includes(pct + "% AI"), readingSamples.scores[readingSamples.items[0][0]].pct));
   if (process.env.SHOTS) await panel.screenshot({path:join(process.env.SHOTS,"sidebar.png"),fullPage:true});
   await signal(panel,"tick");
   await running(panel,0.6);
@@ -153,6 +153,55 @@ try {
     document.getElementById("note").textContent.includes("已删除"), { polling:100, timeout:5000 });
   assert.deepEqual(errors, []);
   console.log("ok   background completion, reopening ready and manual deletion");
+
+  // Upgrade the same extension in place. No sidebar or install tab is open
+  // during the upgrade. Only a completed model with obsolete hashes qualifies.
+  await final.close();
+  await guide.close();
+  const raw = async () => {
+    const page = await browser.newPage();
+    await page.goto(base + "manifest.json");
+    return page;
+  };
+  const upgrade = async () => {
+    const file = join(dir, "manifest.json");
+    const manifest = JSON.parse(readFileSync(file));
+    manifest.version = manifest.version.replace(/\d+$/, n => String(+n + 1));
+    writeFileSync(file, JSON.stringify(manifest));
+    assert.equal(await browser.installExtension(dir), id);
+    return raw();
+  };
+  const stateOf = p => p.evaluate(() => localStorage.getItem("model-download-state"));
+  const noStart = async state => {
+    const page = await upgrade();
+    await new Promise(r => setTimeout(r, 1000));
+    assert.equal(await stateOf(page), state);
+    await page.close();
+  };
+  await noStart(null);
+  const seed = async state => {
+    const page = await raw();
+    await page.evaluate(async state => {
+      const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("model-laya3-v1", {create:true});
+      const w = await (await d.getFileHandle("state.json", {create:true})).createWritable();
+      await w.write(JSON.stringify({done:true,files:{"weights_fp16.bin":"a".repeat(64)}}));
+      await w.close();
+      localStorage.setItem("model-download-state", state);
+    }, state);
+    await page.close();
+  };
+  await seed("paused");
+  await noStart("paused");
+  await seed("ready");
+  const page = await upgrade();
+  await page.waitForFunction(() => localStorage.getItem("model-download-state") === "started", {timeout:8000});
+  const progress = await openPanel();
+  await progress.waitForFunction(() => document.body.innerText.includes("261 / 653 MB"), {timeout:5000});
+  await progress.close();
+  await signal(page, "ok");
+  await page.waitForFunction(() => localStorage.getItem("model-download-state") === "ready");
+  await page.close();
+  console.log("ok   extension update downloads an outdated model without a panel, respects deletion and pause");
 } finally {
   await browser.close();
   rmSync(dir, {recursive:true,force:true});

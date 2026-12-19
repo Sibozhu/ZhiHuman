@@ -235,10 +235,12 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   const remember = { load: () => saved, put: (key, entry) => { saved = { ...saved, [key]: JSON.parse(JSON.stringify(entry)) }; }, clear: () => { saved = {}; }, statusTtlMs: 1e9 };
   const b = host({ name: "bili-feed", jobPrefix: "bili:", appeals: listed(), appealPost: biliAppeal, offer, remember });
   const ba = b.page("bili-feed");
-  ba.say({ type: "score", key: "bili:BV1xx411c7mD", paragraphs: body("癸"), meta: { url: "https://www.bilibili.com/video/BV1xx411c7mD/" }, sc: "head" });
+  ba.say({ type: "score", key: "bili:BV1xx411c7mD", paragraphs: body("癸"), meta: { declaredAi: true, url: "https://www.bilibili.com/video/BV1xx411c7mD/" }, sc: "head" });
   await b.run(); await later();
   const scored = decode(ba.of("appeal-offer")[0]);
   assert.deepEqual([scored.url, scored.sc], ["https://www.bilibili.com/video/BV1xx411c7mD", "head"]);
+  assert.equal(scored.declaredAi, undefined);
+  assert.equal(saved["bili:BV1xx411c7mD"].declaredAi, true);
   const kept = saved["bili:BV1xx411c7mD"].x;
   assert.deepEqual(kept, { text: scored.text, sc: "head" }, "the excerpt and its scope are kept with the result");
   assert.ok(R.excerptLength(kept.text) <= R.LIMITS.excerptMax && body("癸").join("\n").startsWith(kept.text), "only the opening excerpt, not the text");

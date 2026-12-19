@@ -90,6 +90,7 @@ export const XB = "v1";
 export const MIN_BUILDS = [
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" },
   { m: "zhihuman-AI-text-detect-0.8", x: "0.25.0" },
+  { m: "zhihuman-AI-text-detect-0.9", x: "1.6.0" },
 ];
 
 // Report reasons (no 「其他」: decision 16). A report carries no note (decision 11). `mismatch` names the excerpt.

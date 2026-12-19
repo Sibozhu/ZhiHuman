@@ -8,7 +8,8 @@
   white-space: nowrap; user-select: none; cursor: default; pointer-events: auto;
 }
 .zhb-host > .zhb-badge { position: absolute; left: 6px; top: 6px; z-index: 5; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
-.zhb-badge[data-kind="title"] { margin: 4px 0 0; vertical-align: middle; }
+.zhb-badge[data-kind="title"] { position: relative; flex: none; margin: 0 8px 0 0; vertical-align: middle; z-index: 5; }
+.zhb-badge[data-placement="detail"] { margin: 0 0 0 10px; align-self: center; }
 .zhb-badge[data-state="hold"], .zhb-badge[data-state="skip"] { opacity: .75; }
 .zhb-badge[data-state="paused"], .zhb-badge[data-state="error"] { --zhb-fg: #8a5200; --zhb-bg: #fff6e2; --zhb-bd: #ecc98a; cursor: pointer; }
 .zhb-badge[data-state="partial"] { opacity: .8; border-style: dashed; }
@@ -16,3 +17,23 @@
 .zhb-badge[data-level="some"] { --zhb-fg: #8a5200; --zhb-bg: #fff6e2; --zhb-bd: #ecc98a; }
 .zhb-badge[data-level="clear"] { --zhb-fg: #2f6f3e; }
 .zhb-badge[data-state="incomplete"] { border-style: dashed; }
+
+/* The red label belongs to the video, not the model. Show the measured
+   subtitle score below it, leaving the side free for the appeal action. */
+.zhb-badge[data-subtitle] {
+  --zhb-fg: #fff; --zhb-bg: #ba2525; --zhb-bd: #a42121;
+  opacity: 1; border-style: solid;
+}
+.zhb-badge[data-subtitle]:is(:hover, :focus-within)::after {
+  content: attr(data-subtitle); position: absolute; top: calc(100% + 4px); left: 0;
+  z-index: 7; pointer-events: none; padding: 5px 8px; border-radius: 7px;
+  background: #20232b; color: #fff; box-shadow: 0 2px 7px #0003;
+  white-space: nowrap; font: 500 11px/1.25 system-ui, sans-serif;
+}
+
+/* A metadata row can be as short as the badge. Reveal the subtitle in
+   place, so neither it nor the adjacent appeal needs vertical overflow. */
+.zhb-badge[data-kind="title"][data-subtitle]:is(:hover, :focus-within)::after {
+  display: grid; place-items: center; inset: -1px; padding: 0 3px;
+  border-radius: 10px; box-shadow: none; font-size: 10px;
+}

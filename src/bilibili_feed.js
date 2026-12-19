@@ -78,18 +78,26 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   let pageCap = false, needLogin = false;
 
   // ---- badge ----
+  const declaration = bvid => videos.get(bvid)?.declaredAi ? { declaredAi: true } : {};
   function paint(v) {
     for (const b of v.badges) {
       b.dataset.state = v.state; b.dataset.level = v.level ?? "";
-      paintLabel(b, v.label);
+      const label = v.declaredAi ? "B 站标注 · 含 AI" : v.label;
+      paintLabel(b, label);
+      if (v.declaredAi) {
+        b.dataset.subtitle = SCORED.has(v.state) ? v.label :
+          v.label === PROCESSING ? "字幕检测中…" : "字幕 · " + v.label;
+      } else delete b.dataset.subtitle;
       // The appeal entry, one chip on hover or focus: 「有人申诉」 for a post on the list (the host says so after the
       // score), else the one-click appeal beside a finished score (decision 21; the host's, kept here, not in the
       // page). Opened by the extension, not by the cover's link, and drawn as on every platform (src/badges.js
-      // attachOffer). Covers and titles both open to the right.
+      // attachOffer). Open toward the inside of the row, away from clipping.
       attachOffer(b, { prefix: "zhb", appeal: v.appeal && openAppeal && SCORED.has(v.state) ? v.appeal : null,
-        offer: !!(v.offer && openSubmit && v.state === "done"), side: "end" });
-      b.title = v.tip ?? "";
-      b.setAttribute("aria-label", v.label === PROCESSING ? b.title || "等待检测字幕" : v.label);
+        offer: !!(v.offer && openSubmit && v.state === "done"), side: b.dataset.placement === "detail" ? "start" : "end" });
+      b.title = v.declaredAi ? "B 站标注视频含 AI 生成内容，未指明字幕来源。\n" +
+        b.dataset.subtitle + "\n" + (v.tip ?? "") : v.tip ?? "";
+      b.setAttribute("aria-label", v.declaredAi ? label + "，" + b.dataset.subtitle :
+        v.label === PROCESSING ? b.title || "等待检测字幕" : v.label);
     }
   }
   function set(bvid, state, label, tip, extra = {}) {
@@ -101,18 +109,18 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   function showResult(bvid, r, used) {
     const head = r.level === "ai" ? "字幕整体被模型判为 AI 写的。" : r.level === "some" ? "字幕里有一部分出现 AI 信号。" : "字幕里没有明显的 AI 信号。";
     // The number alone on a cover says nothing: every result names what it measures, as on zhihu. The colour carries the level.
-    set(bvid, "done", `${r.pct}% AI`,
+    set(bvid, "done", `字幕 ${r.pct}% AI`,
       `${head}\n字幕开头${used ? `约 ${used} 字` : ""}中,${r.pct}% 的文字出现 AI 信号(${r.sents} 段/句里 ${r.flagged} 个)。\n${SCOPE}\n有 AI 信号不等于确定是 AI 写的。点开视频后在人乎侧边栏可以看逐段结果。`, { level: r.level });
   }
   // The first stretch of the subtitles has been scored and the rest is on its way: the number may still move.
   function showPartial(bvid, r, used) {
     const v = videos.get(bvid); if (v) { v.used = used; v.part = r; }
-    set(bvid, "partial", previewLabel(r.pct), `初步结果:只检测了字幕最开头的一段,其中 ${r.pct}% 的文字出现 AI 信号。剩下的部分检测完后,这个数字会更新。\n${SCOPE}`, { level: r.level });
+    set(bvid, "partial", "字幕 " + previewLabel(r.pct), `初步结果:只检测了字幕最开头的一段,其中 ${r.pct}% 的文字出现 AI 信号。剩下的部分检测完后,这个数字会更新。\n${SCOPE}`, { level: r.level });
   }
   // The rest will not come (the model stopped, or the connection to it went): the first stretch is what there is.
   function settlePartial(bvid) {
     const v = videos.get(bvid); if (v?.state !== "partial" || !v.part) return;
-    set(bvid, "incomplete", previewLabel(v.part.pct, true), `只检测了字幕最开头的一段,其中 ${v.part.pct}% 的文字出现 AI 信号;剩下的部分没有检测完。\n${SCOPE}`, { level: v.part.level });
+    set(bvid, "incomplete", "字幕 " + previewLabel(v.part.pct, true), `只检测了字幕最开头的一段,其中 ${v.part.pct}% 的文字出现 AI 信号;剩下的部分没有检测完。\n${SCOPE}`, { level: v.part.level });
   }
   const idle = (bvid) => set(bvid, "idle", PROCESSING, "还没有检测。停留在视野里的视频会依次读取字幕并检测。");
   const hold = (bvid) => set(bvid, "hold", "未开启", disabledTip ?? "检测没有开启。");
@@ -190,6 +198,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (m?.type === "gate-resumed") { setGate(null); return; }
     const bvid = typeof m?.key === "string" && m.key.startsWith("bili:") ? m.key.slice(5) : null;
     if (!bvid) return;
+    if (m.declaredAi === true && videos.has(bvid)) videos.get(bvid).declaredAi = true;
     // A whole result computed just now, for a video this tab read: the page part of its record. A result that
     // came for a video another tab read is left to that tab, which has the numbers.
     if (posts.active && m.type === "result" && !m.partial && !m.cached && views.has(bvid)) {
@@ -282,13 +291,13 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   async function score(bvid, clip, url, timing = null) {
         const answer = await new Promise((done) => {
           waiting.set(bvid, done);
-          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url }, sc: clip.sc, textType: clip.punctuated ? undefined : "zh_subtitle", ...(timing ? { timing } : {}) })
+          post({ type: "score", key: `bili:${bvid}`, paragraphs: clip.paragraphs, meta: { url, ...declaration(bvid) }, sc: clip.sc, ...(timing ? { timing } : {}) })
             .then((ok) => { if (!ok && waiting.get(bvid) === done) { waiting.delete(bvid); done({ type: "error", message: "模型没有启动" }); } });
         });
         if (stopped) return;
         if (answer.type === "result" && answer.partial) showPartial(bvid, answer.result, clip.used);
         else if (answer.type === "result") showResult(bvid, answer.result, clip.used);
-        else if (answer.type === "skip") { set(bvid, "skip", answer.label, answer.tip); post({ type: "note", key: `bili:${bvid}`, status: "skip", label: answer.label, tip: answer.tip }); }
+        else if (answer.type === "skip") { set(bvid, "skip", answer.label, answer.tip); post({ type: "note", ...declaration(bvid), key: `bili:${bvid}`, status: "skip", label: answer.label, tip: answer.tip }); }
         else if (answer.type === "hold") { keep(bvid, clip, url); hold(bvid); halted = busy; } // only a pump that is running has anything to stop
         else set(bvid, "error", "失败", `检测失败:${answer.message}。点标记重试。`);
   }
@@ -358,6 +367,10 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
         const r = await read(url, undefined, shared);
         const t2 = performance.now();
         if (stopped) return;
+        // Keep the platform tag independent of the subtitle read, even
+        // if the video has no subtitle track or the player requires login.
+        v.declaredAi = r.declaredAi === true;
+        paint(v);
         const refused = r.status === "error" && TURNED_AWAY.has(Number(r.code ?? NaN));
         const gone = r.status === "error" && GONE.has(Number(r.code ?? NaN));
         errorsInARow = r.status === "error" && !gone ? errorsInARow + 1 : 0;
@@ -370,7 +383,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
           continue;
         }
         const nothing = gone ? "gone" : NOTHING[r.status] ? r.status : null;
-        if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", key: `bili:${bvid}`, status: nothing }); continue; }
+        if (nothing) { set(bvid, "skip", ...NOTHING[nothing]); post({ type: "note", ...declaration(bvid), key: `bili:${bvid}`, status: nothing }); continue; }
         const clip = clipParagraphs(r.cues, L.MAX_CHARS);
         // Of a video in several parts only the first part's subtitles are read (the address above names no part):
         // the record is about that part, so it is a "head" and its length is that part's, not the sum of all parts.
@@ -414,7 +427,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   // Other installs share this DOM. A live badge answers the probe, a cloned or orphaned node cannot.
   const probe = "zhb-badge-live";
   const mine = (b) => videos.get(b.dataset.bvid)?.badges.has(b) === true;
-  function attach(host, bvid, kind) {
+  function attach(host, bvid, kind, detail = null) {
     // Adding a child before Vue adopts the server HTML can make Bilibili replace the whole player page.
     if (host.closest(NO_BADGES)) return;
     const b = doc.createElement("span");
@@ -447,7 +460,13 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (!v) { v = { state: "idle", badges: new Set(), label: PROCESSING, tip: "" }; videos.set(bvid, v); }
     v.badges.add(b);
     const watched = kind === "cover" ? host : b;
-    if (kind === "cover") { host.classList.add("zhb-host"); host.append(b); } else host.after(b);
+    if (kind === "cover") { host.classList.add("zhb-host"); host.append(b); }
+    else if (detail) {
+      // The title's right edge belongs to the native expand arrow. A
+      // sibling there also loses the appeal chip to overflow: hidden.
+      b.dataset.placement = "detail";
+      detail.append(b);
+    } else host.before(b); // watch-later / title-only layouts
     observer.unobserve(watched); observer.observe(watched); // observed again, so that where it is now is reported
     if (v.state === "idle") idle(bvid); else paint(v);
     if (paused() && v.state === "idle") showPause();
@@ -500,9 +519,12 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     // The video being watched, including watch-later and playlist URLs.
     const here = doc.location.hostname === "www.bilibili.com" && bilibiliVideo(doc.location.href)?.bvid;
     const title = here ? doc.querySelector("h1.video-title, .video-info-title h1, #viewbox_report h1") : null;
+    const info = title?.closest("#viewbox_report, .video-info-container");
+    const detail = info?.querySelector(".video-info-detail-list") ?? info?.querySelector(".video-info-detail");
     const old = doc.querySelector(`.${BADGE}[data-kind="title"]`);
-    if (old && mine(old) && (old.dataset.bvid !== here || !title || old.previousElementSibling !== title)) detach(old);
-    if (title && !doc.querySelector(`.${BADGE}[data-kind="title"]`)) attach(title, here, "title");
+    if (old && mine(old) && (old.dataset.bvid !== here || !title ||
+        (detail ? old.parentElement !== detail : old.nextElementSibling !== title))) detach(old);
+    if (title && !doc.querySelector(`.${BADGE}[data-kind="title"]`)) attach(title, here, "title", detail);
     // A cover that is in view and still unasked (the host was not reachable the first time).
     if (enabled && !paused()) for (const [bvid, v] of videos) if (v.state === "idle") consider(bvid);
     // Badges whose card left the page.

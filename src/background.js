@@ -1,3 +1,4 @@
+import { modelStatus } from "./modelstore.js";
 import { ext } from "./ext.js";
 import { badgeFor, getSeen, news, setSeen } from "./changelog.js";
 import { openTarget } from "./appeal_offer.js";
@@ -108,9 +109,16 @@ const mark = (before) => (marking = marking.then(before).then(markNews).catch((e
 let firstWelcome;
 // The install tab only makes the request. Finish handing it to the model host
 // even if the reader closes that tab before the host has been created.
-let prepareInstall = async () => {
+let prepareInstall = async (upgrade = false) => {
+  // Avoid launching a hidden page on unrelated updates. The host checks
+  // again because the user may have removed the model in the meantime.
+  if (upgrade) {
+    if (!__MODEL__.remote) return false;
+    const manifest = await (await fetch(ext.runtime.getURL("models/model_manifest.json"))).json();
+    if (!(await modelStatus(manifest)).upgrade) return false;
+  }
   await ensureHost();
-  return ext.runtime.sendMessage({ type: "prepare-install" });
+  return ext.runtime.sendMessage({ type: "prepare-install", upgrade });
 };
 export function useLocalHost(prepare) { prepareInstall = prepare; }
 ext.runtime.onMessage.addListener((m, sender, respond) => {
@@ -126,7 +134,12 @@ ext.runtime.onMessage.addListener((m, sender, respond) => {
   });
   return true;
 });
-ext.runtime.onInstalled.addListener(({ reason }) => {
+ext.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  // No UI is required. The host checks for a completed, outdated install
+  // and the same network restrictions as a fresh download.
+  if (reason === "update" && previousVersion && previousVersion !== VERSION) {
+    prepareInstall(true).catch(e => console.warn("checking the installed model failed", e));
+  }
   if (reason === "install") {
     const fresh = getSeen();
     firstWelcome = ext.tabs.create({ url: ext.runtime.getURL("welcome.html") })

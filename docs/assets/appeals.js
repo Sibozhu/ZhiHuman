@@ -1,4 +1,4 @@
-// Built by scripts/site.mjs from src/appeal_rules.js (sha256 629ce5d16355) and site/appeals.js.
+// Built by scripts/site.mjs from src/appeal_rules.js (sha256 50c5d4008f29) and site/appeals.js.
 (function () {
 "use strict";
 const R = (function () {
@@ -94,6 +94,7 @@ const XB = "v1";
 const MIN_BUILDS = [
   { m: "laya-multilingual-zh-ai-detector-023", x: "0.23.0" },
   { m: "zhihuman-AI-text-detect-0.8", x: "0.25.0" },
+  { m: "zhihuman-AI-text-detect-0.9", x: "1.6.0" },
 ];
 
 // Report reasons (no 「其他」: decision 16). A report carries no note (decision 11). `mismatch` names the excerpt.

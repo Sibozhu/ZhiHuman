@@ -65,6 +65,7 @@ Illustrations use fictional content and example scores. Select an image to enlar
 
 | Status | Work | Progress |
 | --- | --- | --- |
+| Released | ZhiHuman 0.9 and subtitle scores on Bilibili | [v1.6.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.0) |
 | Released | One-step site access | [v1.5.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.5.0) |
 | Released | One control for usage statistics | [v1.4.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.1) |
 | Released | Daily counts in Beijing time | [v1.4.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.0) |
@@ -166,6 +167,8 @@ For a PDF on your computer, click **打开 PDF** under the text box or drop the 
 
 ## Bilibili videos
 
+Scores labeled **字幕** refer to subtitle text. A red **B 站标注 · 含 AI** badge shows Bilibili’s video declaration. Hover to see the subtitle score. On video pages, hover near the view count to access appeals.
+
 Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the video's subtitles and scores them: a Chinese track the uploader provided if there is one, otherwise Bilibili's AI subtitles (automatic speech recognition). Chinese subtitles that Bilibili machine-translated from another language are not checked: machine-translated text is AI-written whoever spoke. For a video in several parts, the part being shown is checked. Click a flagged passage to take the video there.
 
 - **Chrome and Edge cover badges**. Open **自动标记** (Automatic badges) in the side panel, enable **哔哩哔哩** and grant access to the main site, creator spaces and search. If the toolbar shows **缺** after an update, click the extension icon and select **补齐授权**. Open Bilibili pages pick up the change without a reload. Visible videos are checked in turn using the beginning of their subtitles. All tabs share one rate limit.
@@ -205,7 +208,7 @@ If you think ZhiHuman wrongly flagged a post as AI-written, put it on the [appea
 ## Local inference and privacy
 
 - Checked text stays in the browser; for statistics, see above. The Chrome extension uses WebGPU when available and falls back to WASM on the CPU.
-- The extension downloads ZhiHuman 0.8 from ModelScope and can resume interrupted downloads. When upgrading from v0.24.1, click **更新模型** in the sidebar to download about 618 MB. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
+- The extension downloads ZhiHuman 0.9 from ModelScope and can resume interrupted downloads. Starting in v1.6.0, installed models update in the background. The update from 0.8 to 0.9 downloads about 618 MB. When offline or using a detected cellular network or data saver, start the update later in the sidebar. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
 - At most once a day the extension downloads the public list of appealed posts from the project website. It holds only truncated hashes of post IDs and is matched locally against the posts you see. The request comes from the extension's own pages, omits credentials and the referring URL, and says nothing about what you read. A web page opens only when you click **有人申诉** or **认为误报**; what **认为误报** carries is put after the `#` of the address, which is not sent to any server, and is sent only after you confirm on the page. That address, excerpt included, stays in your browser history.
 - To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
 - To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). Subtitles are processed locally, including in the background when cover badges are enabled.

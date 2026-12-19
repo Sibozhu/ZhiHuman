@@ -35,6 +35,9 @@ export const SOME_PCT = 10; // share of flagged text at which a card not judged 
 
 export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "https://www.zhihu.com/*", remember = null, gate = null, scoreIdentity = null, ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, appeals = null, appealPost = null, offer = null, onActivity, onTiming, onUsage, platform = null, posts, onPost, onAct, staged = false, restDelayMs = 150 }) {
   const zhihu = name === "zhihu-feed";
+  // Display-only metadata in the local Bilibili cache. It never enters
+  // model inputs, recorded scores, shared posts, or appeal payloads.
+  const declaration = meta => name === "bili-feed" && meta?.declaredAi === true ? { declaredAi: true } : {};
   // Post records, only while `posts()` says the reader shares them. `platform` is this feed's name in the records.
   // What the model found is kept here, per page and card, until that page says what it shows about the post: a
   // few numbers and a fingerprint, never the text. Nothing is kept for private windows.
@@ -210,7 +213,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
     // Its result is the same post's, so the excerpt of the page that sent the text goes with it.
     for (const port of job.followers ?? []) if (port !== job.port) { send(port, { ...m, key: job.key }); if (scored) noteShown(port, job.key, job.meta, whole ? withScore(job.fact, m.result) ?? undefined : null); }
   };
-  const partialMessage = (job) => ({ type: "result", partial: true, result: summarise([job.results[0]]) });
+  const partialMessage = (job) => ({ ...declaration(job.meta), type: "result", partial: true, result: summarise([job.results[0]]) });
   const ms = (x) => Math.max(0, Math.round(x));
   function timing(reader, fields) {
     try {
@@ -304,7 +307,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
         const x = keptExcerpt(c.fact);
-        keep(c.key, { result: entry.result, used: c.used, ...(x ? { x } : {}) }, c.quiet);
+        keep(c.key, { ...declaration(c.meta), result: entry.result, used: c.used, ...(x ? { x } : {}) }, c.quiet);
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
         tell(c, c.detail ? { type: "detail", ...entry } : { type: "result", result: entry.result });
         // How long it took, in numbers only: nothing that says which text it was.
@@ -402,7 +405,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       }
       // The page found nothing to score for this key (a video without subtitles): remembered, so it is not read again soon.
       if (m?.type === "note" && typeof m.key === "string" && typeof m.status === "string") {
-        keep(m.key, { status: m.status.slice(0, 20), ...(typeof m.label === "string" ? { label: m.label.slice(0, 20) } : {}), ...(typeof m.tip === "string" ? { tip: m.tip.slice(0, 300) } : {}) }, quiet);
+        keep(m.key, { ...declaration(m), status: m.status.slice(0, 20), ...(typeof m.label === "string" ? { label: m.label.slice(0, 20) } : {}), ...(typeof m.tip === "string" ? { tip: m.tip.slice(0, 300) } : {}) }, quiet);
         return;
       }
       if ((m?.type !== "score" && m?.type !== "detail") || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;

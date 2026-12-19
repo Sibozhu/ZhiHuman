@@ -1,4 +1,4 @@
-// Six fictional examples scored offline by ZhiHuman 0.8. No inference or site requests here.
+// Six fictional examples scored offline by ZhiHuman 0.9. No inference or site requests here.
 ((sample) => {
   const $ = (id) => document.getElementById(id),
     one = (s, root = document) => root.querySelector(s),
@@ -9,27 +9,27 @@
     ...sample.scores,
     d3: {
       text: "二刷，补点细节。开场小孩拿手指在玻璃上画的那个圈，片尾有！我还很无聊地拿手机掐了个表，02分11秒和最后倒数第二个镜头。\n几个穿帮（？）：\n① 男主找他妈拿钥匙，前一个镜头里墙上挂历翻到 6 月了，下一秒变 5 月。这个我也没看太清，坐第三排脖子都快断了……\n② 去码头那段有点搞笑，老家就在那儿的表示，走后门出去拐个弯儿就到的事，两人骑小电驴骑了大概有两首歌的时间哈哈哈哈哈。\n③ 42 分左右那段，船上报站的方言念错了啊！东澳的澳我们这儿念ao一声，字幕倒是没打错。\n另，求插曲歌名！！散场亮灯保洁阿姨进来赶人，没等到字幕走完。",
-      pct: 69,
+      pct: 100,
       level: "some",
-      n: 224,
+      n: 261,
     },
     d2: {
       text: "看完这部电影，我一直在想一个问题，究竟是什么让我们不断回望故乡？《渡口以南》给出了一个温柔而坚定的答案。影片以一座即将停运的渡口为切入点，通过一对母子的日常生活，展现了时代变迁下普通人的情感困境。从叙事层面来看，导演巧妙地运用双线并行的结构，将过去与现在交织在一起，赋予了故事更加丰富的层次感。在视听语言上，冷暖色调的交替与环境音的巧妙运用相得益彰，营造出极具感染力的氛围。更难能可贵的是，影片并没有刻意煽情，而是通过大量留白，让观众在沉默中感受到亲情的重量。这是一部值得反复品味的诚意之作。",
       pct: 100,
       level: "ai",
-      n: 225,
+      n: 246,
     },
     b2: {
       text: "在这条蜿蜒的沿海公路尽头，矗立着一座守望了百年风浪的灯塔。每当夜幕降临，它就会准时亮起，为往来的船只指引方向。今天，就让我们一起走近这座海边的地标，揭开它鲜为人知的故事。沿着斑驳的石阶拾级而上，映入眼帘的是一望无际的蔚蓝大海。这里的每一块砖石，都见证了无数次潮起潮落，也承载着一代又一代守塔人的青春与梦想。随着时代的发展，现代化的导航设备逐渐普及，灯塔的功能也在悄然发生着变化。然而，它所象征的坚守与希望，依然深深地扎根在人们心中。如果有机会来到这里，不妨放慢脚步，感受这份跨越时光的宁静与美好。",
       pct: 100,
       level: "ai",
-      n: 226,
+      n: 248,
     },
     b4: {
       text: "唉唉唉等会等会 是这个门不 啊前面儿 还在前面儿是吧 你们先走你们先走 哎呦我去 我这个背的太重了我 哦对了哥几个 刚才有人问我早上这趟轮渡能不能上小车啊 我过去问一下\n师傅咱这个六点这趟能上车不能啊 啥啊 那得走那边啊 噢噢这是光坐人的啊 人跟自行车是吧 哦哦好 好嘞好嘞谢谢您了\n听见了没 家人们 人这个说是啊 小车你得去那个西边的那个码头 我给你们指一下啊 看得见不 那个那个上头有个白的那个楼 就那边啊 我反正也没开车 我就骑的车 我就搁这儿走了啊",
-      pct: 0,
-      level: "clear",
-      n: 201,
+      pct: 62,
+      level: "some",
+      n: 226,
     },
   };
   let tag = 0;
@@ -142,7 +142,7 @@
       s = scores[id],
       zh = p === "z",
       typ = zh ? "zhai" : p === "b" ? "zhb" : "zh-douban";
-    const text = s.pct + "% AI",
+    const text = (p === "b" ? "字幕 " : "") + s.pct + "% AI",
       tip = summary(id) + (zh && s.pct ? " 点分数切换高亮。" : "");
     const bar = zh
       ? `<span class="zhai-bar"><i class="zhai-weak" style="width:${s.pct}%"></i><i class="zhai-strong" style="width:${(100 * s.strongChars) / s.chars}%"></i></span>`
@@ -365,7 +365,7 @@
     $("reader-body").innerHTML =
       `<article class="expanded w-${p}" data-id="${id}"><h3>${title}</h3><div class="byline">${name} <span>${s.n} 字</span>${active ? badge(id) : ""}</div>
  <div class="post-text">${escapeText(s.text)}</div>
- <div class="reader-note">${active ? summary(id) : "人乎标记已隐藏。"}<br>内容为虚构示例，分数由人乎 0.8 模型预先计算。${guides(p)}</div></article>`;
+ <div class="reader-note">${active ? summary(id) : "人乎标记已隐藏。"}<br>内容为虚构示例，分数由人乎 ${sample.model} 模型预先计算。${guides(p)}</div></article>`;
     readBox.showModal();
     readBox.scrollTop = 0;
   }

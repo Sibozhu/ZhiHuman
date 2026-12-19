@@ -73,24 +73,35 @@ function publicView(data) {
 // `shared` may be an object kept between calls: the request-signing keys are then asked for once in ten minutes
 // instead of once per video. An "error" result carries `code` when Bilibili or the network gave one (an API code such
 // as -412, or an HTTP status), so a caller reading many videos can tell that it is being turned away.
+// Only the video declaration returned by the platform. In particular,
+// ai-zh denotes speech recognition, and titles/descriptions are free text.
+export function hasAiDeclaration(data) {
+  const message = data?.argue_info?.argue_msg;
+  if (typeof message !== "string") return false;
+  const text = message.replace(/\s+/g, "").replace(/^作者声明[：:]/, "").replace(/[。.]$/, "");
+  return /^(?:含有?AI生成内容|(?:该|本)(?:视频|内容)使用人工智能合成技术)$/i.test(text);
+}
+
 export async function readBilibiliSubtitles(href = location.href, fetchJson = defaultFetchJson, shared = null) {
+  let declared = {};
   const video = bilibiliVideo(href);
   if (!video) return { status: "error", message: "这不是 B站的视频页面" };
   try {
     const view = await fetchJson(`${API}/x/web-interface/view?${video.bvid ? `bvid=${video.bvid}` : `aid=${video.aid}`}`);
     if (view.code !== 0 || !view.data) return { status: "error", code: view.code, message: view.message || `视频信息请求失败(${view.code})` };
     const { aid, bvid, title } = view.data;
+    if ((!video.bvid || video.bvid === bvid) && hasAiDeclaration(view.data)) declared = { declaredAi: true };
     const part = view.data.pages?.find((x) => x.page === video.p) ?? view.data.pages?.[0];
     const cid = part?.cid ?? view.data.cid;
     const fresh = shared?.nav && Date.now() - shared.navAt < 600e3;
     const nav = fresh ? shared.nav : await fetchJson(`${API}/x/web-interface/nav`);
     if (shared && !fresh && nav.data?.wbi_img) { shared.nav = nav; shared.navAt = Date.now(); }
     const img = nav.data?.wbi_img;
-    if (!img?.img_url || !img?.sub_url) return { status: "error", code: nav.code || null, message: nav.code && !nav.data ? nav.message || `签名参数请求失败(${nav.code})` : "没有拿到 B站的请求签名参数" };
+    if (!img?.img_url || !img?.sub_url) return { ...declared, status: "error", code: nav.code || null, message: nav.code && !nav.data ? nav.message || `签名参数请求失败(${nav.code})` : "没有拿到 B站的请求签名参数" };
     const player = await fetchJson(`${API}/x/player/wbi/v2?${wbiQuery({ aid, cid }, img.img_url, img.sub_url)}`);
-    if (player.code !== 0) return { status: "error", code: player.code, message: player.message || `字幕列表请求失败(${player.code})` };
+    if (player.code !== 0) return { ...declared, status: "error", code: player.code, message: player.message || `字幕列表请求失败(${player.code})` };
     const subtitles = player.data?.subtitle?.subtitles ?? [];
-    const base = { aid, bvid, cid, title, part: (view.data.pages?.length ?? 1) > 1 ? { p: part?.page ?? 1, title: part?.part ?? "" } : null,
+    const base = { ...declared, aid, bvid, cid, title, part: (view.data.pages?.length ?? 1) > 1 ? { p: part?.page ?? 1, title: part?.part ?? "" } : null,
       duration: part?.duration ?? view.data.duration ?? null, loggedIn: nav.data?.isLogin === true, tracks: subtitles.map((t) => t.lan),
       spoken: spokenLanguage(subtitles), view: publicView(view.data) };
     if (!subtitles.length) return { ...base, status: player.data?.need_login_subtitle && !base.loggedIn ? "login" : "none" };
@@ -101,7 +112,7 @@ export async function readBilibiliSubtitles(href = location.href, fetchJson = de
     const cues = (file.body ?? []).map((c) => ({ start: Math.round((c.from ?? 0) * 1000), end: Math.round((c.to ?? 0) * 1000), text: String(c.content ?? "") }));
     return { ...base, status: "ok", lan: track.lan, lanDoc: track.lan_doc || track.lan, ai: track.lan.startsWith("ai-"), cues };
   } catch (e) {
-    return { status: "error", code: e?.httpStatus ?? null, message: String(e?.message ?? e) };
+    return { ...declared, status: "error", code: e?.httpStatus ?? null, message: String(e?.message ?? e) };
   }
 }
 

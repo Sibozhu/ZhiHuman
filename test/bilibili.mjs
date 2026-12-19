@@ -8,12 +8,28 @@ import { registerCovers, grantedSites, BILI_SITES } from "../src/bilibili_sites.
 import puppeteer from "puppeteer";
 import { OFFLINE } from "./offline.mjs"; // nothing reaches a live website (the appeals list, a collector)
 import { md5 } from "../src/md5.js";
-import { bilibiliVideo, pickTrack, readBilibiliSubtitles, spokenLanguage, subtitleProblem, wbiQuery } from "../src/bilibili.js";
+import { hasAiDeclaration, bilibiliVideo, pickTrack, readBilibiliSubtitles, spokenLanguage, subtitleProblem, wbiQuery } from "../src/bilibili.js";
 import { clock, paragraphsFromCues, timeAt } from "../src/subtitles.js";
 import { makeChunks } from "../src/chunk.js";
 
 let passed = 0;
 const ok = (what) => { passed++; console.log("ok  ", what); };
+
+// Keep the structured declaration separate from free text and ASR track metadata.
+{
+  const bvid = "BV15WCbzaENy";
+  const video = { bvid, aid: 123, cid: 1, argue_info: { argue_msg: "含AI生成内容", argue_type: 0 } };
+  assert.equal(hasAiDeclaration(video), true);
+  for (const msg of ["含有 AI 生成内容", "作者声明：含AI生成内容", "该视频使用人工智能合成技术"])
+    assert.equal(hasAiDeclaration({argue_info:{argue_msg:msg}}), true);
+  for (const msg of ["AI字幕", "不含AI生成内容", "未经证实", "", null])
+    assert.equal(hasAiDeclaration({title:"含AI生成内容", lan:"ai-zh", argue_info:{argue_msg:msg}}), false);
+  const read = data => readBilibiliSubtitles("https://www.bilibili.com/video/" + bvid + "/", async url =>
+    url.includes("/view?") ? { code:0, data } : {code:-1, message:"fixture"});
+  assert.equal((await read(video)).declaredAi, true);
+  assert.equal((await read({...video,bvid:"BV1xx411c701"})).declaredAi, undefined);
+  ok("An AI declaration belongs to the requested video and survives an unavailable player");
+}
 
 // ---- signature ---------------------------------------------------------------------------------------------
 for (const t of ["", "abc", "人乎字幕检测", "x".repeat(55), "x".repeat(56), "x".repeat(64), "长".repeat(1000)]) {

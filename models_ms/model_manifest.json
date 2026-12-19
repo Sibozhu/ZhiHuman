@@ -1,16 +1,16 @@
 {
  "version": 2,
- "model": "zhihuman-AI-text-detect-0.8",
+ "model": "zhihuman-AI-text-detect-0.9",
  "files": [
   {
    "path": "token_embeddings_fp16.bin",
    "size": 393216000,
-   "sha256": "a7daecfc969bb7b0be8a6baa21ad94b581521d6af6fadf4030a976c8dc5a8609"
+   "sha256": "42513a75c93ebe8478948302b93b8f8acdaf6ab5b3368339be22259d3bd974ce"
   },
   {
    "path": "weights_fp16.bin",
    "size": 225166864,
-   "sha256": "cb9259f3f00faded437c6453836ada90270c4439e643bf36293879f80c6c3f1a"
+   "sha256": "aead5cfc643423f98100bc54aa6ea9045584ae1ac9edd4e03023a7e068add34c"
   },
   {
    "path": "tokenizer/tokenizer.json",
@@ -27,29 +27,30 @@
   {
    "id": "ms",
    "name": "魔搭 ModelScope",
-   "base": "https://modelscope.cn/models/LuoTuo2023/zhihuman-AI-text-detect-0.8/resolve/df842a9197ecca65e477419636c65119d8fd0026/"
+   "base": "https://modelscope.cn/models/LuoTuo2023/zhihuman-AI-text-detect-0.9/resolve/3d5ca6d2d8f1039ee17ab8df1e4b27017e1e7dba/"
   }
  ],
  "embeddings": {
   "rows": 256000,
   "dim": 768,
   "bytes": 393216000,
-  "sha256": "a7daecfc969bb7b0be8a6baa21ad94b581521d6af6fadf4030a976c8dc5a8609"
+  "sha256": "42513a75c93ebe8478948302b93b8f8acdaf6ab5b3368339be22259d3bd974ce"
  },
  "weights": {
   "bytes": 225166864,
-  "sha256": "cb9259f3f00faded437c6453836ada90270c4439e643bf36293879f80c6c3f1a"
+  "sha256": "aead5cfc643423f98100bc54aa6ea9045584ae1ac9edd4e03023a7e068add34c"
  },
  "source": {
-  "checkpoint": "JY-42",
+  "checkpoint": "UT-42",
   "task": "Document detection, token localization and AI proportion estimation",
-  "sha256": "7cceac761bc6a2762cd2809e42301dbc86e23834ab11926e08efb41f9aa1a86d"
+  "sha256": "aa226fb185d7fa09315a7b58c54b0bcf76d1d2604a90d3739d2f6305d2938220",
+  "auxiliary_sha256": "9c2a81371d587080cfe8ab4a33f2498594392e3774817a7d1081308c7722d546"
  },
  "assemble": {
   "source": {
    "path": "model.safetensors",
    "size": 618324904,
-   "sha256": "7cceac761bc6a2762cd2809e42301dbc86e23834ab11926e08efb41f9aa1a86d"
+   "sha256": "aa226fb185d7fa09315a7b58c54b0bcf76d1d2604a90d3739d2f6305d2938220"
   },
   "outputs": {
    "token_embeddings_fp16.bin": [ [  "copy",  19620,  393216000 ] ],

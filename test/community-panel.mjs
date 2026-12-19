@@ -334,7 +334,7 @@ try {
     assert.deepEqual(await panel.$$eval("#how + ul > li:nth-child(-n+2)", els => els.map(e => e.textContent)),
       ["检测全部在本机完成，正文不会上传。", "除了发送使用统计，联网只用于下载模型、每天更新一次被申诉帖子的名单，以及读取你要检测的 PDF、B 站字幕和豆瓣正文。详情"]);
     assert.match(await panel.$eval("#foot-net a", e => e.href), /^https:\/\/zhihuman\.web\.app\/privacy\/$/);
-    assert.equal(await text(panel, "#foot-train"), "当前模型：zhihuman-AI-text-detect-0.8，训练数据来自知乎、论文等，其他文体未经独立验证；英文检测暂时关闭。");
+    assert.equal(await text(panel, "#foot-train"), "当前模型：zhihuman-AI-text-detect-0.9，训练数据来自知乎、论文等，其他文体未经独立验证；英文检测暂时关闭。");
     assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[true, false], [false, false]]);
     assert.equal(await panel.$("#pilot-extra"),null,"no standalone early switch");
     assert.equal(await panel.$("#pilot-help"),null,"no extra settings paragraph");

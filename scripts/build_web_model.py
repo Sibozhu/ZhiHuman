@@ -46,11 +46,24 @@ PKG, FILES = args.out / "package", args.out / "files"
 for d in (PKG, FILES / "tokenizer"):
     d.mkdir(parents=True, exist_ok=True)
 
-model = ThreeHeadClassifier.from_checkpoint(ROOT).float().eval()
-tokenizer = ThreeHeadClassifier.load_tokenizer(ROOT)
 thresholds = json.loads((ROOT / "thresholds.json").read_text(encoding="utf-8"))
 config = json.loads((ROOT / "model_config.json").read_text(encoding="utf-8"))
 MAX_LENGTH = int(config["max_length"])
+# UT-42's document score includes a Chinese-only residual, not just the
+# underlying binary head. Keep the official predictor as an independent reference.
+wrapped = config.get("metadata", {}).get("requires_language_wrapper", False)
+if wrapped:
+    detector = ThreeHeadDetector.from_pretrained(ROOT, device="cpu", compute_dtype="float32")
+    reference_model, tokenizer = detector.model, detector.tokenizer
+    model = reference_model.base
+    if set(reference_model.heads) != {"domain", "residual", "generator"}:
+        raise ValueError("unsupported auxiliary branches")
+    if hashlib.sha256((ROOT / "auxiliary.safetensors").read_bytes()).hexdigest() != config["metadata"]["auxiliary_sha256"]:
+        raise ValueError("incorrect auxiliary checkpoint")
+else:
+    model = reference_model = ThreeHeadClassifier.from_checkpoint(ROOT).float().eval()
+    tokenizer = ThreeHeadClassifier.load_tokenizer(ROOT)
+    detector = ThreeHeadDetector(model, tokenizer, config, thresholds, "cpu")
 # One prefix per kind of text; a checkpoint without the map has a single prefix for everything.
 PREFIXES = config.get("prefix_map") or {"zh": config.get("prefix", "")}
 state = {k: v.detach().numpy() for k, v in model.state_dict().items()}
@@ -66,9 +79,23 @@ class Graph(torch.nn.Module):
         super().__init__()
         self.m = m
 
-    def forward(self, inputs_embeds, attention_mask, pooling_mask):
+        if wrapped:
+            # These small heads are embedded in the graph. The generator
+            # classifier has no effect on any of the three detector outputs.
+            self.domain = reference_model.heads["domain"]
+            self.residual = reference_model.heads["residual"]
+
+    def forward(self, inputs_embeds, attention_mask, pooling_mask, is_chinese=None):
         m = self.m
-        hidden = m.encoder(inputs_embeds=inputs_embeds, attention_mask=attention_mask).last_hidden_state.float()
+        taps = []
+        def capture(layer, args, out):
+            taps.append(out[0] if isinstance(out, tuple) else out)
+        hooks = [m.encoder.layers[i - 1].register_forward_hook(capture) for i in reference_model.taps] if wrapped else []
+        try:
+            hidden = m.encoder(inputs_embeds=inputs_embeds, attention_mask=attention_mask).last_hidden_state.float()
+        finally:
+            for hook in hooks:
+                hook.remove()
         body = (pooling_mask * attention_mask).to(hidden.dtype)
         mask = body.unsqueeze(-1)
         pooled = (hidden * mask).sum(1) / mask.sum(1)
@@ -81,7 +108,17 @@ class Graph(torch.nn.Module):
             if isinstance(layer, torch.nn.Conv1d):
                 value = value * mask
         segmentation = m.segmentation_output(value).squeeze(1) * body
-        return m.binary_head(pooled), segmentation, m.proportion_head(pooled).squeeze(-1)
+        logits = m.binary_head(pooled)
+        if wrapped:
+            features = torch.cat([
+                torch.nn.functional.layer_norm((x.float() * body.unsqueeze(-1)).sum(1) / body.sum(1, keepdim=True), (HIDDEN,))
+                for x in taps
+            ], dim=-1)
+            probabilities = self.domain(features).softmax(dim=1)
+            offsets = 2.0 * torch.tanh(self.residual(features) * 0.5)
+            delta = (probabilities * offsets).sum(dim=1) * is_chinese
+            logits = logits + torch.stack([torch.zeros_like(delta), delta], dim=1)
+        return logits, segmentation, m.proportion_head(pooled).squeeze(-1)
 
 
 def features(text, text_type):
@@ -97,8 +134,13 @@ ids = np.array([f.input_ids])
 example = (torch.from_numpy(embeddings[ids]), torch.ones(1, ids.shape[1], dtype=torch.long), torch.tensor([f.pooling_mask]))
 names = ["binary_logits", "segmentation_logits", "proportion_logits"]
 dynamic = {k: {0: "b", 1: "s"} for k in ("inputs_embeds", "attention_mask", "pooling_mask", "segmentation_logits")}
+inputs = ["inputs_embeds", "attention_mask", "pooling_mask"]
+if wrapped:
+    inputs.append("is_chinese")
+    dynamic["is_chinese"] = {0: "b"}
+    example += (torch.ones(1, dtype=torch.float32),)
 tmp = args.out / "export.onnx"
-torch.onnx.export(Graph(model).eval(), example, str(tmp), input_names=["inputs_embeds", "attention_mask", "pooling_mask"],
+torch.onnx.export(Graph(model).eval(), example, str(tmp), input_names=inputs,
                   output_names=names, dynamic_axes=dynamic, opset_version=17, dynamo=False)
 
 # Every large weight in the graph must be a tensor of the checkpoint, as it is or transposed. It moves to the
@@ -184,23 +226,27 @@ manifest = {"version": 2, "model": NAME, "files": files, "sources": sources,
             "embeddings": {"rows": int(embeddings.shape[0]), "dim": int(HIDDEN), "bytes": files[0]["size"], "sha256": files[0]["sha256"]},
             "weights": {"bytes": files[1]["size"], "sha256": files[1]["sha256"]},
             "source": {"checkpoint": release.get("checkpoint"), "task": release.get("task"), "sha256": sha256(ROOT / "model.safetensors")}}
+if wrapped:
+    manifest["source"]["auxiliary_sha256"] = sha256(ROOT / "auxiliary.safetensors")
 (PKG / "model_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 (FILES / "SHA256SUMS").write_text("".join(f"{f['sha256']}  {f['path']}\n" for f in files), encoding="utf-8")
 inference = {"kind": "laya3", "name": NAME, "prefix": config.get("prefix", ""), "prefixes": PREFIXES, "max_length": MAX_LENGTH,
              "graph_fp16": "encoder_graph_fp16.onnx", "ai_threshold": thresholds["head1_ai"], "model_ai_threshold": thresholds["head1_ai"],
              "token_threshold": thresholds["token_segmentation"], "strong_threshold": args.strong}
+if wrapped:
+    inference["chinese_marker_id"] = reference_model.zh_id
+    assert thresholds["document_modes"]["default"] == inference["ai_threshold"]
 (PKG / "inference_config.json").write_text(json.dumps(inference, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 # Reference vectors. A text is given as the extension sends it: paragraphs joined by single line breaks.
 texts = [("zh", EXAMPLE),
          ("zh", "综上所述，提升社区图书馆的使用体验可以从以下三个方面入手。首先，优化空间导览，使读者能够快速找到所需资源；其次，完善数字化检索系统，提高借阅效率；最后，定期举办主题活动，增强读者的参与感与归属感。通过以上措施，图书馆不仅能够更好地满足读者的多样化需求，还能进一步发挥其在社区文化建设中的重要作用。"),
-         ("zh_subtitle", "大家好 今天我们来聊一聊 为什么周末的图书馆 总是比平时更安静 其实原因很简单 很多人以为周末人会更多 但实际上 来的人都是真的想看书的 所以反而没有人说话 我上周六去的时候 整个二楼只有翻书的声音"),
+         ("zh" if wrapped else "zh_subtitle", "大家好 今天我们来聊一聊 为什么周末的图书馆 总是比平时更安静 其实原因很简单 很多人以为周末人会更多 但实际上 来的人都是真的想看书的 所以反而没有人说话 我上周六去的时候 整个二楼只有翻书的声音"),
          ("en", "Anomaly detection is an important problem that has been well-studied within diverse research areas and application domains. The aim of this survey is two-fold, firstly we present a structured and comprehensive overview of research methods in deep learning-based anomaly detection. Furthermore, we review the adoption of these methods for anomaly across various application domains and assess their effectiveness."),
          ("en", "I walked home along the river last night, and the wind was so strong that my umbrella turned inside out twice. By the time I reached the bridge I had given up on it. A man selling roasted chestnuts laughed and said the same thing had happened to him an hour before."),
          ("en", "in summary, the proposed framework offers a robust, scalable, and efficient solution. It leverages state-of-the-art techniques to deliver significant improvements across a wide range of benchmarks, while remaining easy to deploy.")]
 if args.texts:
     texts += [tuple(row) for row in json.loads(args.texts.read_text(encoding="utf-8"))]
-detector = ThreeHeadDetector(model, tokenizer, config, thresholds, "cpu")
 session = ort.InferenceSession(str(beside), providers=["CPUExecutionProvider"])
 TOKEN = thresholds["token_segmentation"]
 vectors, worst, flips, total = [], [0.0, 0.0, 0.0], 0, 0
@@ -214,19 +260,20 @@ for text_type, text in texts:
         raise ValueError(f"the pooling mask is not one run of body tokens: {text[:20]!r}")
     ids_t, attention, pooling = torch.tensor([f.input_ids]), torch.ones(1, n, dtype=torch.long), torch.tensor([pool])
     with torch.inference_mode():
-        out = model(input_ids=ids_t, attention_mask=attention, pooling_mask=pooling)
+        out = reference_model(input_ids=ids_t, attention_mask=attention, pooling_mask=pooling)
     seg = out.segmentation_logits[0, head:n - 1]
     vector = {"text_type": text_type, "text": text, "input_ids": list(f.input_ids), "head": head,
               "binary_logits": out.binary_logits[0].tolist(), "segmentation_logits": [round(x, 5) for x in seg.tolist()],
               "proportion_logit": float(out.proportion_logits[0]), "p_ai": float(out.binary_logits.softmax(-1)[0, 1]),
               "proportion": float(out.proportion_logits[0].sigmoid()), "token_offsets": [list(x) for x in f.offset_mapping[head:n - 1]]}
     # The checkpoint's own entry point must give the same numbers.
-    published = detector.predict(text, text_type=text_type)
+    published = detector.predict(text, language=text_type) if wrapped else detector.predict(text, text_type=text_type)
     if abs(published["probability_ai"] - vector["p_ai"]) > 1e-5 or abs(published["ai_proportion"] - vector["proportion"]) > 1e-5:
         raise ValueError(f"predict.py disagrees on {text[:20]!r}")
     reference = seg.sigmoid().numpy()
     b, s, p = session.run(None, {"inputs_embeds": half_embeddings[list(f.input_ids)].astype(np.float32)[None],
-                                 "attention_mask": attention.numpy(), "pooling_mask": pooling.numpy()})
+                                 "attention_mask": attention.numpy(), "pooling_mask": pooling.numpy(),
+                                 **({"is_chinese": np.array([text_type == "zh"], dtype=np.float32)} if wrapped else {})})
     probabilities = 1 / (1 + np.exp(-s[0, head:n - 1]))
     deltas = [np.abs(b[0] - out.binary_logits[0].numpy()).max(), np.abs(probabilities - reference).max(), abs(p[0] - vector["proportion_logit"])]
     worst = [max(a, float(x)) for a, x in zip(worst, deltas)]

@@ -63,7 +63,11 @@ export async function modelStatus(manifest) {
     const d = await dir(), st = await readJson(d, STATE), need = await missing(d, manifest);
     const { fetch } = await toFetch(d, manifest, need, st);
     const partial = (await Promise.all(fetch.map(f => sizeOf(d, partName(f))))).some(n => n > 0);
-    return { ready: need.length === 0, bytes: fetch.reduce((a, f) => a + f.size, 0), partial, update: need.length > 0 && !!(st?.done || st?.had || st?.prepared) };
+    const upgrade = !!(st?.done || st?.prepared) && need.some(f => {
+      const prior = st.files?.[local(f)] ?? (f.sha256 === manifest.weights?.sha256 ? st.prepared : null);
+      return prior && prior !== f.sha256;
+    });
+    return { ready: need.length === 0, upgrade, bytes: fetch.reduce((a, f) => a + f.size, 0), partial, update: need.length > 0 && !!(st?.done || st?.had || st?.prepared) };
   } catch { return { ready: false, bytes: manifest.files.reduce((a, f) => a + f.size, 0), update: false }; }
 }
 export async function isPrepared(manifest) { return (await modelStatus(manifest)).ready; }
