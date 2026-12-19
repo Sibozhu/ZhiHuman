@@ -21,7 +21,6 @@
 </p>
 
 <p align="center">
-  <a href="#microsoft-edge">Edge setup</a> ·
   <a href="#firefox">Firefox</a> ·
   <a href="#tampermonkey">Tampermonkey</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·

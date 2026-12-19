@@ -21,7 +21,6 @@
 </p>
 
 <p align="center">
-  <a href="#microsoft-edge">Edge 安装说明</a> ·
   <a href="#firefox">Firefox</a> ·
   <a href="#油猴">油猴</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
