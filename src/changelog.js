@@ -9,6 +9,9 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.6.1", date: "2026-12-19", kind: "fix", items: [
+    { text: "B 站播放页的申诉按钮优先在字幕分数右侧展开，右侧放不下时才向左展开。", chromium: true },
+  ] },
   { version: "1.6.0", date: "2026-12-19", kind: "feature", items: [
     { text: "检测模型升级到人乎 0.9。已装好旧模型时，扩展会在后台自动更新。可以在侧边栏查看进度或暂停。" },
     { text: "B 站分数前加了「字幕」，只衡量字幕文字的 AI 写作信号。" },
