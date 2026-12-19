@@ -325,26 +325,26 @@ function home() {
     <div class="identity">
       <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
       <div class="go" id="stores" data-edge="${esc(EDGE_STORE || "install/edge/")}" data-chrome="${CHROME_STORE}">
-        <a class="btn primary" href="${CHROME_STORE}" target="_blank" rel="noopener">安装到 Chrome ↗</a>
-        <a class="switch-store" href="install/">其他版本 ↓</a>
+        <a class="btn primary" href="install/">查看安装方式 →</a>
       </div>
+      <p id="compat"></p>
       <dialog id="choose" aria-labelledby="choose-label">
-        <div class="sheet-head"><span id="choose-label">选择浏览器</span><button type="button" class="x" aria-label="关闭">×</button></div>
+        <div class="sheet-head"><span id="choose-label">其他版本</span><button type="button" class="x" aria-label="关闭">×</button></div>
         <div id="choices"></div><div class="feedback" role="status"></div>
       </dialog>
-      <div id="snack" role="status"></div>
     </div>
     ${homeTotals()}
   </div>
 </section>
+<div id="snack" role="status"></div>
+<template id="academic-info"><p class="explain">${ACADEMIC.guide}</p></template>
 <section class="scene" id="install">
   <div class="wrap stage">
     <div id="install-copy">
       <h2>这么多条，先读哪一条？</h2>
       <p class="desc">先看 AI 写作信号占比，再决定点开哪条。<br>检测中文，正文留在本机。首次从魔搭下载约 653 MB。</p>
-      ${phoneHint()}
       <div class="home-actions"><a class="btn primary" href="install/chrome/">Chrome 安装指南 ${arrow}</a><a href="#other-installs" class="btn">其他版本 ↓</a></div>
-      <p class="home-note"><a href="install/chrome/#manual-install">商店打不开？用 ZIP 安装</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>
+      <p class="home-note"><a href="install/chrome/#manual-install">商店打不开？用 ZIP 安装</a>　${ext(`${GH}/releases/latest`, "GitHub 最新版 ↗", "channel-version")}</p>
       <details class="setup">
         <summary>安装后，怎么开启自动标记？</summary>
         <div>模型就绪后，打开知乎推荐页或豆瓣影评。满 200 字开始检测，悬停三个圆点可看进度。Chrome 和 Edge v1.5.0 起，可以在引导页点「一键授权」开启知乎专栏和 B 站标记。<a href="install/chrome/#auto-mark">设置指南 →</a></div>
@@ -373,9 +373,9 @@ function home() {
   <nav id="other-installs" class="channel-strip" aria-label="其他安装方式">
     <a href="install/edge/"><strong>Microsoft Edge ${arrow}</strong><span>${EDGE_STORE ? "商店或 ZIP 安装" : "下载 ZIP 安装"}</span></a>
     <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
-    <a href="install/tampermonkey/"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
-    <a href="install/dsh/"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
-    <a href="install/macos/"><strong>macOS 桌面版 ${arrow}</strong><span>检测选区和屏幕文字</span></a>
+    <a href="install/tampermonkey/" data-channel="tampermonkey"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
+    <a href="install/dsh/" data-channel="dsh"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
+    <a href="install/macos/" data-channel="macos"><strong>macOS 桌面版 ${arrow}</strong><span>检测选区和屏幕文字</span></a>
   </nav>
 </section>
 
@@ -634,14 +634,14 @@ function firefoxGuide() {
     intro: "需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。",
     actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载最新的 Firefox 安装包 ${arrow}</a>`,
     body: `
-  <h2>临时载入</h2>
+  <h2 id="manual-install">临时载入</h2>
   <ol>
     <li>下载上方的安装包，不用解压。</li>
     <li>在地址栏打开 <code>about:debugging#/runtime/this-firefox</code>，点<strong>临时载入附加组件</strong>，选择下载的 ZIP。</li>
   </ol>
   <p>临时载入的附加组件在重启 Firefox 后会被移除，按第 2 步重新载入即可，已下载的模型会保留。</p>
 
-  <h2>首次使用</h2>
+  <h2 id="first-use">首次使用</h2>
   <ol>
     ${firstDownload}
     <li>准备好后，点工具栏图标可以检测当前页面、选区或粘贴文字。</li>
