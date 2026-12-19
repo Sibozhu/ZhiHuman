@@ -295,6 +295,9 @@ assert.equal(R.checkExcerpt("www.example.com 这个网站上面有很多内容�
     assert.equal(R.knownBuild("laya-multilingual-zh-ai-detector-023", v), true, v);
   for (const v of ["0.9.100", "0.22.65535", "0.023.1", "0.24.65536", "0.24.2-beta", "1.0.0.0.0", "", null, 23])
     assert.equal(R.knownBuild(model, v), false, String(v));
+  assert.equal(R.knownBuild("zhihuman-AI-text-detect-0.9", "1.5.9"), false);
+  assert.equal(R.knownBuild("zhihuman-AI-text-detect-0.9", "1.6.0"), true);
+  assert.equal(R.knownBuild("zhihuman-AI-text-detect-0.9", "1.10.0"), true);
   const model08 = "zhihuman-AI-text-detect-0.8";
   for (const v of ["0.25.0", "0.25.1", "0.100.0", "1.0.0"])
     assert.equal(R.knownBuild(model08, v), true, v);

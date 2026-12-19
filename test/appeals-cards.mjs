@@ -239,6 +239,39 @@ try {
     window.feed = ZhBili.startBilibiliFeed(() => window.connect(), { read, limits: { SETTLE_MS: 50 }, ...window.hooks });
   });
   {
+    // Reproduce the player header: a long ellipsized title with an
+    // absolutely positioned fold control and clipped metadata below.
+    const header = '<div id="viewbox_report" style="width:460px;overflow:hidden">' +
+      '<div class="video-info-title" style="display:flex;position:relative;overflow:hidden">' +
+      '<h1 class="video-title" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:30px">' +
+      '很长的标题'.repeat(40) + '</h1><button id="fold" style="position:absolute;right:0">⌄</button></div>' +
+      '<div class="video-info-detail-list" style="display:flex;overflow:hidden;height:22px">' +
+      '<span>3.6万播放　30弹幕　2026-12-18 18:11</span></div></div>';
+    const { p } = await open("https://www.bilibili.com/video/" + bvid(1) + "/", header,
+      { name: "bili-feed", platform: "bili", build: {m:"zhihuman-AI-text-detect-0.9",x:"1.6.0"} });
+    await p.addStyleTag({ content: css("bilibili_feed.css") });
+    await p.addScriptTag({ content: BILI });
+    await startBili(p);
+    const sel = '.video-info-detail-list > .zhb-badge > .zhb-offer';
+    await p.waitForSelector(sel);
+    await p.evaluate(() => {
+      window.folded = 0;
+      document.querySelector("#fold").onclick = () => { window.folded++; };
+    });
+    await p.click("#fold");
+    assert.equal(await p.evaluate(() => window.folded), 1);
+    await out(p, sel);
+    assert.ok(await p.$eval(sel, chip => {
+      const box = chip.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === chip &&
+        document.getElementById("fold").getBoundingClientRect().bottom <= chip.parentElement.getBoundingClientRect().top;
+    }), "The appeal is visible and clickable outside the clipped title");
+    await p.click(sel);
+    assert.deepEqual(await p.evaluate(() => window.opened), [{type:"open-submit",url:(await offers(p))[0].url}]);
+    await p.close();
+    console.log("Bilibili video header keeps the title fold control and the appeal independently clickable.");
+  }
+  {
     const { p, requests } = await open("https://www.bilibili.com/", biliPage, { name: "bili-feed", platform: "bili" });
     await p.addStyleTag({ content: css("bilibili_feed.css") }); await p.addScriptTag({ content: BILI });
     await startBili(p);
@@ -249,7 +282,7 @@ try {
     assert.equal(told[`bili:${bvid(2)}`].sc, "head", "long subtitles: only their beginning was scored");
     const sent = await p.evaluate(() => window.toHost.filter((m) => m.type === "score").map((m) => [m.key, m.paragraphs.join("\n"), m.sc]));
     for (const [key, text, sc] of sent) { assert.equal(told[key].text, R.excerptFromStart(text), key); assert.equal(told[key].sc, sc); }
-    assert.equal(await p.$eval(`.zhb-badge[data-bvid="${bvid(1)}"]`, (b) => b.firstChild.textContent), "37% AI");
+    assert.equal(await p.$eval(`.zhb-badge[data-bvid="${bvid(1)}"]`, (b) => b.firstChild.textContent), "字幕 37% AI");
     // The click is the extension's, never the cover's link, and no reader's click on the video.
     await p.evaluate(() => { window.left = 0; navigation.addEventListener("navigate", (e) => { window.left++; e.preventDefault(); }); });
     await out(p, `.zhb-badge[data-bvid="${bvid(1)}"] > .zhb-offer`);

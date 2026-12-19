@@ -56,6 +56,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v1.6.0",
+      "zh": { "title": "人乎 0.9 和 B 站字幕标记", "detail": "已装好的旧模型会在后台自动更新。B 站分数注明「字幕」，视频标注含 AI 时优先显示红标，悬停可看字幕分数。在播放量旁可查看标记和申诉。" },
+      "en": { "title": "ZhiHuman 0.9 and subtitle scores on Bilibili", "detail": "Installed models update in the background. Bilibili badges label subtitle scores and prioritize the platform’s AI declaration. Hover near the view count for the measured score and appeal action." }
+    },
+    {
+      "kind": "release",
       "ref": "v1.5.0",
       "zh": { "title": "安装时一键授权", "detail": "在引导页直接打开知乎、B 站或豆瓣。Chrome 和 Edge 可一次授权知乎专栏和 B 站。升级后若 B 站权限不全，点工具栏的「缺」即可补齐。" },
       "en": { "title": "One-step site access", "detail": "Open your favorite sites from the welcome page. Chrome and Edge can request access to Zhihu Columns and Bilibili together. A 缺 badge flags incomplete Bilibili access after an update." }

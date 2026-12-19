@@ -367,7 +367,7 @@ function home() {
           <button role="switch" aria-checked="true" class="mode-toggle"><i aria-hidden="true"></i>显示人乎标记</button>
         </div>
         <div id="scene-list"></div>
-        <div class="footline"><span id="caption"></span><span class="sample-notice">虚构内容 · 模型 0.8 预先检测</span></div>
+        <div class="footline"><span id="caption"></span><span class="sample-notice">虚构内容 · 模型 ${esc(readingSamples.model)} 预先检测</span></div>
         <span class="sr" id="announce" role="status"></span>
       </div>
       <noscript><a href="install/chrome/#zhihu">知乎指南</a> · <a href="install/chrome/#bilibili">B 站指南</a> · <a href="install/chrome/#douban">豆瓣指南</a></noscript>
@@ -587,6 +587,7 @@ function chromeGuide() {
   <p>点侧边栏底部的<strong>自动标记</strong>，分别管理知乎、B 站（开关名为<strong>哔哩哔哩</strong>）和豆瓣。后台检测也可以在这里关闭。</p>
   <p>新版自动标记中，「…」表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。</p>
   <h2 id="bilibili">在 B 站浏览</h2>
+  <p>「字幕 32% AI」表示检测到的字幕中，带有 AI 写作信号的句段约占 32% 的字数。视频标注含 AI 时，优先显示红色「B 站标注 · 含 AI」。悬停可看字幕实测分。播放页标记在播放量和发布时间旁，悬停可申诉。</p>
   <p>登录 B 站。如果跳过了引导页的授权，请在<strong>自动标记</strong>里开启<strong>哔哩哔哩</strong>并授权访问主站、个人空间和搜索页。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
   <h2 id="zhihu">在知乎浏览</h2>
   <p>如果还未授权知乎专栏，可在<strong>自动标记</strong>中重新打开知乎开关，或到专栏文章页点<strong>检测当前页面</strong>。确认授权后，专栏标题旁也会显示标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
@@ -599,7 +600,7 @@ function chromeGuide() {
   <p>还可以查看读书笔记、日记、广播、首页动态、活动详情和豆列长文。小组列表按需读取公开主帖，详情页仅在能确认访客可读时分别检测主帖与长回复。小组单帖明确要求登录时会跳过该帖。遇到限流时，悬停「暂缓读取」查看预计恢复时间。搜索页会标记可识别的长文和摘要，跳过普通作品条目。「摘要」表示只检测了页面显示的片段。通过侧边栏的<strong>自动标记 → 豆瓣</strong>可以关闭这项功能。</p>
 
   <h2 id="update">更新扩展</h2>
-  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。已装好人乎 0.8 模型的用户升级到 ${esc(RELEASED)} 无需重新下载。若仍在使用 v0.24.1 的模型，请在侧边栏点<strong>更新模型</strong>，从魔搭下载约 618 MB。</p>
+  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。从 v1.6.0 起，已装好旧模型的用户会自动在后台更新模型。从人乎 0.8 升级到 0.9 约需下载 618 MB，进度、暂停和续传都在侧边栏。离线、检测到省流模式或蜂窝网络时，请稍后手动更新。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的页面。</p>`,
   });
 }
@@ -627,7 +628,7 @@ function edgeGuide() {
   </ol>
   <p>使用统计默认开启，包含分日及分平台汇总，可在侧边栏关闭。分享帖子信息需单独开启。<a href="../../privacy/edge/">查看 Edge 版隐私政策</a></p>
   <h2 id="update">更新与切换版本</h2>
-  <p>手动版需要自行更新。用新版 ZIP 解压出的文件替换原文件夹内容，回到 <code>edge://extensions</code> 点击人乎卡片上的重新加载按钮，再刷新网页。</p>
+  <p>手动版需要自行更新。用新版 ZIP 解压出的文件替换原文件夹内容，回到 <code>edge://extensions</code> 点击人乎卡片上的重新加载按钮，再刷新网页。从 v1.6.0 起，已装好的旧模型会在后台更新。0.8 升到 0.9 约需 618 MB，可在侧边栏查看进度或手动续传。</p>
   <p>如果改用商店版，请先停用手动版，避免重复标记。两份扩展的设置、足迹和模型可能不互通。</p>`,
   });
 }
@@ -656,7 +657,7 @@ function firefoxGuide() {
   <ul>
     <li>检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。</li>
     <li>点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。</li>
-    <li>更新时下载新的安装包，按上面的步骤重新载入。如果从 v0.24.1 升级，请在侧边栏点<strong>更新模型</strong>，从魔搭下载人乎 0.8 模型。</li>
+    <li>更新时下载新的安装包，按上面的步骤重新载入。若模型未自动更新，请在侧边栏点<strong>更新模型</strong>。</li>
   </ul>`,
   });
 }

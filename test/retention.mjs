@@ -21,9 +21,6 @@ import { OFFLINE } from "./offline.mjs";
 import { day } from "../src/activity.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-// Seed the persisted format of a shipping build. The host migrates this to
-// the production model key even in a locally relabelled integration build.
-const VERSION = "1.2.0";
 const DAY = 86400e3, HOUR = 3600e3;
 let passed = 0;
 const ok = (name) => { passed++; console.log("ok  ", name); };
@@ -196,6 +193,9 @@ const temp = mkdtempSync(join(tmpdir(), "zh-retention-"));
 process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
 const out = join(temp, "ext");
 execFileSync(process.execPath, ["build.mjs"], { cwd: ROOT, env: { ...process.env, OUT_DIR: out, PULSE_TEST: "1", PULSE_DEPLOYMENT: "" }, stdio: "ignore" });
+// Retention tests start with a score from this model. Legacy formats and
+// invalidation on a scoring change are tested independently above.
+const VERSION = readFileSync(join(out, "offscreen.js"), "utf8").match(/version:\s*"(bili-1:[a-f0-9]{64})"/)[1];
 writeFileSync(join(out, "models", "model_manifest.json"), '{"files":[]}');
 // The stand-in collector: answers in turn from `answers` ("ok" confirms the batch it was sent).
 const collector = { log: [], answers: [] };

@@ -355,6 +355,7 @@ function renderSummary(final) {
   els.sumDoc.textContent = `模型的另外两个输出:全文分类分数 ${fmtP(pAi)}(阈值 ${aiThr.toFixed(6)},${pAi >= aiThr ? "判为 AI" : "判为人类"})· 估计 AI 占比 ${Math.round(prop * 100)}%`;
   els.gWeak.setAttribute("stroke-dasharray", `${(100 * flaggedChars) / chars} 100`);
   els.gStrong.setAttribute("stroke-dasharray", `${(100 * tot.strongChars) / chars} 100`);
+  $("gauge").querySelector("figcaption").textContent = job.video ? "字幕 AI 信号占比" : "AI 信号占比";
   els.gNum.textContent = `${pct}%`;
   job.summary = { ...tot, pct, pAi, proportion: prop };
   setBadge(job.tabId, `${pct}%`, tot.strongChars ? "#c9372c" : flaggedChars ? "#b26a00" : "#5f6b7a");
@@ -588,7 +589,7 @@ async function analyse({ paragraphs, sections = null, title, source, sourceLabel
   els.progress.hidden = false; els.progress.value = 0;
   scoring = true;
   // Subtitles without punctuation are a kind of text the model has a prefix of its own for.
-  worker.postMessage({ type: "score", job: job.id, chunks, wantTokens: params.has("tokens"), textType: video?.unit === "段" ? "zh_subtitle" : undefined });
+  worker.postMessage({ type: "score", job: job.id, chunks, wantTokens: params.has("tokens") });
 }
 
 function beginRun() {
@@ -702,12 +703,13 @@ async function analyseVideo({ tabId, tab, key, auto }, run) {
   const r = await inVideoPage(tabId, () => globalThis.__zhBili?.read());
   if (run !== runSeq) return;
   if (!r) throw Object.assign(new Error("读取 B站字幕失败:页面脚本没有运行。请刷新视频页面后再试。"), { shown: true });
+  const declaration = r.declaredAi === true ? "B 站标注 · 含 AI。该标注针对视频，以下只检测字幕文字。" : "";
   const problem = subtitleProblem(r);
-  if (problem) { setBadge(tabId, ""); finish(problem, !["none", "translated"].includes(r.status) && !auto); return; }
+  if (problem) { setBadge(tabId, ""); finish((declaration ? "B 站标注 · 含 AI。" : "") + problem, !["none", "translated"].includes(r.status) && !auto); return; }
   const url = `https://www.bilibili.com/video/${r.bvid}/` + (r.part ? `?p=${r.part.p}` : "");
   let paragraphs = paragraphsFromCues(r.cues);
   const total = paragraphs.reduce((a, p) => a + p.text.length, 0);
-  const notes = [], head = total > VIDEO_MAX_CHARS;
+  const notes = declaration ? [declaration] : [], head = total > VIDEO_MAX_CHARS;
   if (head) {
     let n = 0, i = 0;
     while (i < paragraphs.length && n + paragraphs[i].text.length <= VIDEO_MAX_CHARS) n += paragraphs[i++].text.length;
@@ -1127,7 +1129,7 @@ function modelNowReady() {
   pausing = false;
   if (!was && document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。");
 }
-const MODEL_PROMPT = `首次使用需从魔搭下载 0.8 模型（约 ${MODEL.downloadMb} MB），中断后可以续传。`;
+const MODEL_PROMPT = `首次使用需从魔搭下载 ${MODEL.name.split("-").at(-1)} 模型（约 ${MODEL.downloadMb} MB），中断后可以续传。`;
 // A later version can ship a newer model: only the files that changed are downloaded again.
 const updatePrompt = (bytes) => `检测模型有更新，需再下载约 ${Math.max(1, Math.round(bytes / 1e6))} MB 才能检测。`;
 async function downloadModel() {

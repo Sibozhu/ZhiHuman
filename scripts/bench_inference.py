@@ -49,7 +49,7 @@ def quantize(src, dst):
 
 
 def sample(body, mode):
-    prefix = cfg['prefixes'][mode]
+    prefix = cfg["prefixes"][mode]
     enc = tok.encode(prefix + body)
     head = next(i for i, (a, b) in enumerate(enc.offsets) if a >= len(prefix))
     return enc.ids, head
@@ -65,12 +65,15 @@ def run(model, samples):
         x[i, :len(ids)] = table[ids]
         att[i, :len(ids)] = 1
         mask[i, head:len(ids)-1] = 1
-    binary, seg, prop = model.run(None, dict(inputs_embeds=x, attention_mask=att, pooling_mask=mask))
+    inputs = dict(inputs_embeds=x, attention_mask=att, pooling_mask=mask)
+    if 'chinese_marker_id' in cfg:
+        inputs['is_chinese'] = np.array([ids[1] == cfg['chinese_marker_id'] for ids, _ in samples], dtype='f4')
+    binary, seg, prop = model.run(None, inputs)
     return [np.r_[binary[i], seg[i, head:len(ids)-1], prop[i]] for i, (ids, head) in enumerate(samples)]
 
 
 samples = [sample(ref['text'], 'zh')]
-for mode, body in [('zh_subtitle', '今天我们从这个镜头开始看，大家注意右边的树影。'),
+for mode, body in [('zh', '今天我们从这个镜头开始看，大家注意右边的树影。'),
                    ('zh', '看到最后我才明白，开头那趟车根本没开走。'),
                    ('zh', '首先，需要从多个维度分析这一问题。其次，应结合实际情况提出方案。')]:
     samples.extend(sample(body * n, mode) for n in (12, 16, 20))

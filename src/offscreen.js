@@ -165,18 +165,23 @@ function onWorker(m) {
 }
 
 const storedModel = async () => modelStatus(await (await fetch(new URL("models/model_manifest.json", location.href))).json());
-// Only the fresh-install claim can reach this path. A pause, retry or
-// deletion during the disk check wins over the pending automatic start.
-export async function prepareInstall() {
-  if (!REMOTE || phase !== "none" || downloadState() || manualReason(navigator)) return false;
+// A pause, retry or deletion during the disk check wins. A normal update
+// must not restore a removed model or resume an interrupted transfer.
+export async function prepareInstall(upgrade = false) {
+  const blocked = () => {
+    const state = downloadState();
+    return phase !== "none" || (state && !(upgrade && state === "ready")) || manualReason(navigator);
+  };
+  if (!REMOTE || blocked()) return false;
   const before = gen, st = await storedModel();
-  if (before !== gen || phase !== "none" || st.ready || st.partial || st.update || !st.bytes || downloadState() || manualReason(navigator)) return false;
+  if (before !== gen || blocked() || st.ready || st.partial || !st.bytes) return false;
+  if (upgrade ? !st.upgrade : st.update) return false;
   start({ allowDownload: true, prefer: "ms" });
   return true;
 }
 if (!__FIREFOX__) ext.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.type !== "prepare-install" || sender.tab || sender.id !== ext.runtime.id) return;
-  prepareInstall().then(reply, () => reply(false));
+  prepareInstall(m.upgrade === true).then(reply, () => reply(false));
   return true;
 });
 
@@ -193,7 +198,7 @@ async function refreshModel() {
 const feedOn = () => flag("feed", true), bgOn = () => flag("feed-bg", true);
 const disabledReason = () => (!modelOk ? "model" : !feedOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
 const TIPS = {
-  get model() { return modelUpdate ? "这个版本更新了检测模型,需要重新下载。在人乎的侧边栏里点「更新模型」,下载完成后这里会继续检测。" : "还没有下载检测模型。在人乎的侧边栏里下载后,这里会自动检测。"; },
+  get model() { return isDownloading() ? "模型正在后台下载，可在侧边栏查看进度。下载完成后会自动检测。" : modelUpdate ? "这个版本更新了检测模型,需要重新下载。在人乎的侧边栏里点「更新模型」,下载完成后这里会继续检测。" : "还没有下载检测模型。在人乎的侧边栏里下载后,这里会自动检测。"; },
   off: "「平台自动标记」中的知乎已关闭。",
   panel: "「关闭侧边栏后继续检测」已关闭。打开人乎的侧边栏后继续。",
 };

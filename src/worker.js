@@ -51,7 +51,7 @@ function buildHalfTable() {
   return t;
 }
 
-// The prefix that tells the model what kind of text follows. A model with one prefix per kind lists them in
+// 0.9 has only language prefixes. A model with one prefix per kind lists them in
 // inference_config.json; the caller may ask for a kind (subtitles), otherwise the text's language decides.
 function textTypeFor(text, asked) {
   if (!cfg.prefixes) return null;
@@ -87,6 +87,10 @@ async function forwardSeq(sess, ids, head) {
     attention_mask: new ort.Tensor("int64", attn, [1, n]),
     pooling_mask: new ort.Tensor("int64", pool, [1, n]),
   };
+  if (cfg.chinese_marker_id != null) {
+    // UT-42 uses the language marker after BOS, never the source platform.
+    feeds.is_chinese = new ort.Tensor("float32", Float32Array.of(ids[1] === cfg.chinese_marker_id ? 1 : 0), [1]);
+  }
   let out;
   try {
     out = await sess.run(feeds);

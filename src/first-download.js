@@ -6,7 +6,7 @@ export function rememberDownload(state) {
   try { if (state) localStorage.setItem(DOWNLOAD_STATE, state); else localStorage.removeItem(DOWNLOAD_STATE); } catch { /* OPFS still retains the partial files. */ }
 }
 
-// Only the tab opened by a fresh installation is eligible. A missing network hint
+// Both installation and model updates use these hints. A missing network hint
 // is common on desktop and does not establish whether the connection is metered.
 export function manualReason({ onLine, connection }) {
   if (onLine === false) return "当前离线，联网后可继续下载。";

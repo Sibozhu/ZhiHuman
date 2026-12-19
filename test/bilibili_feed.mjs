@@ -37,6 +37,8 @@ try {
         await new Promise((r) => setTimeout(r, 40)); reading--;
         // "parts": a video in two parts. What was read is part 1 (60 s); the video-details response gives the sum.
         const view = { title: "图书馆的事情", duration: 3600, owner: { mid: 7, name: "某位 UP" }, stat: { like: 3, view: 0 } };
+        if (what === "declared") return { status: "ok", declaredAi: true, cues: cues(40), ai: false, view };
+        if (what === "declared-none") return { status: "none", declaredAi: true };
         if (what === "ok") return { status: "ok", cues: cues(40), ai: true, part: null, duration: 3600, view };
         if (what === "parts") return { status: "ok", cues: cues(40), ai: true, part: { p: 1, title: "预告" }, duration: 60, view };
         // "long": subtitles longer than what is scored; "long-parts": the same, as the first part of two (600 s).
@@ -72,6 +74,21 @@ try {
   const reads = (p) => p.evaluate(() => window.log.filter((x) => x.t === "read"));
   const settle = (p, fn, arg) => p.waitForFunction(fn, { timeout: 15000, polling: 50 }, arg);
   const HOME = "https://www.bilibili.com/";
+  {
+    const p = await open(HOME, page(card(1) + card(2) + card(3)), {
+      [id(1)]: "declared", [id(2)]: "declared-none"
+    }, {}, { [id(3)]: { declaredAi:true, result:{ pct:0, level:"clear", sents:1, flagged:0 } } });
+    await settle(p, () => document.querySelectorAll("[data-subtitle]").length === 3 &&
+      document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
+    const labels = await p.$$eval(".zhb-badge", els => els.map(e => [e.firstChild.textContent, e.dataset.subtitle]));
+    assert.deepEqual(labels.map(x => x[0]), Array(3).fill("B 站标注 · 含 AI"));
+    assert.deepEqual(labels.map(x => x[1]), ["字幕 42% AI","字幕 · 无字幕","字幕 0% AI"]);
+    await p.hover(".zhb-badge");
+    assert.match(await p.$eval(".zhb-badge", el => getComputedStyle(el,"::after").content), /字幕 42% AI/);
+    assert.equal((await reads(p)).length, 2);
+    await p.close();
+    ok("Video declarations coexist with real, missing and cached zero subtitle scores");
+  }
 
   {
     const url = "https://space.bilibili.com/339736687/upload/video";
@@ -106,7 +123,7 @@ try {
       for (let i = 0; i < 8; i++) {
         a.replaceChildren(document.createElement("img"));
         await new Promise(requestAnimationFrame);
-        if (a.querySelector(".zhb-badge") !== badge || badge.textContent !== "42% AI") return false;
+        if (a.querySelector(".zhb-badge") !== badge || badge.textContent !== "字幕 42% AI") return false;
       }
       return true;
     });
@@ -134,7 +151,7 @@ try {
       <div class="upload-video-card"><div class="bili-cover-card" style="height:120px"></div><a class="title" href="${href(2)}">标题</a></div>
       <a href="https://example.org/video/${id(3)}"><img width="220" height="120"></a>`));
     await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
-    assert.deepEqual(await badges(p), { "01": "done:42% AI", "02": "done:42% AI" });
+    assert.deepEqual(await badges(p), { "01": "done:字幕 42% AI", "02": "done:字幕 42% AI" });
     assert.ok(await p.evaluate(async () => {
       const host = document.querySelector("div.bili-cover-card");
       const original = host.querySelector(".zhb-badge");
@@ -146,7 +163,7 @@ try {
     }), "another feed instance must leave existing badges intact");
     await p.$eval(".title", (a, href) => { a.href = href; }, href(4));
     await settle(p, () => document.querySelector('.zhb-badge[data-bvid$="04"][data-state="done"]'));
-    assert.deepEqual(await badges(p), { "01": "done:42% AI", "04": "done:42% AI" });
+    assert.deepEqual(await badges(p), { "01": "done:字幕 42% AI", "04": "done:字幕 42% AI" });
     assert.equal((await reads(p)).length, 3);
     await p.close();
     ok("space uploads handle separate titles, reused covers and duplicate links");
@@ -163,7 +180,7 @@ try {
       <div class="video-page-card-small"><div class="pic-box" style="height:100px"><a href="/video/${id(2)}"></a></div></div>`,
       '<h1 class="video-title">稍后再看</h1>'));
     await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
-    assert.deepEqual(await badges(p), { "01t": "done:42% AI", "02": "done:42% AI" });
+    assert.deepEqual(await badges(p), { "01t": "done:字幕 42% AI", "02": "done:字幕 42% AI" });
     await p.close();
     ok("watch-later titles and player recommendations with an empty overlay link");
   }
@@ -190,7 +207,7 @@ try {
     });
     await settle(p, () => document.querySelector('#viewbox_report .zhb-badge[data-state="done"]')
       && document.querySelector('aside .zhb-badge[data-state="done"]'));
-    assert.deepEqual(await badges(p), { "01t": "done:42% AI", "02": "done:42% AI" });
+    assert.deepEqual(await badges(p), { "01t": "done:字幕 42% AI", "02": "done:字幕 42% AI" });
     assert.equal(await p.$eval("#biliMainHeader", (header) => header.outerHTML), navBefore);
     assert.equal(await p.$eval("#biliMainHeader", (header) => header === window.nativeHeader), true);
     await p.click("#search");
@@ -291,10 +308,10 @@ try {
     assert.deepEqual(new Set(r.map((x) => x.bvid.slice(-2))), new Set(["01", "02", "03"]));
     assert.ok(r.every((x) => !x.overlapping), "one video at a time");
     assert.ok(r.slice(1).every((x, i) => x.at - r[i].at >= 270), `the gap (300 ms from start to start; the log is written a message later) between two videos between two videos: ${r.map((x) => Math.round(x.at)).join(", ")}`);
-    assert.equal(b["01"], "done:42% AI"); assert.equal(b["04"], "idle:");
+    assert.equal(b["01"], "done:字幕 42% AI"); assert.equal(b["04"], "idle:");
     assert.equal(await p.$eval(".zhb-badge", (x) => x.parentElement.matches("a.bili-video-card__image--link.zhb-host")), true);
     const sent = await p.evaluate(() => window.log.filter((x) => x.t === "score"));
-    assert.ok(sent.every((x) => x.textType === "zh_subtitle" && x.chars > 200 && x.chars <= 2400 + 300), JSON.stringify(sent[0]));
+    assert.ok(sent.every((x) => x.textType === undefined && x.chars > 200 && x.chars <= 2400 + 300), JSON.stringify(sent[0]));
     await new Promise((x) => setTimeout(x, 800));
     assert.equal((await reads(p)).length, 3, "videos out of view are not read");
     await p.evaluate(() => document.querySelectorAll(".bili-video-card")[3].scrollIntoView());
@@ -316,7 +333,7 @@ try {
   { // What the host already knows costs no request; a video without subtitles is noted for next time.
     const p = await open(HOME, page([1, 2, 3].map(card).join("")), { [id(3)]: "none" }, {}, { [id(1)]: { result: { pct: 91, level: "ai", sents: 9, flagged: 8 }, used: 2300 }, [id(2)]: { status: "none" } });
     await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every((b) => ["done", "skip"].includes(b.dataset.state)));
-    assert.deepEqual(await badges(p), { "01": "done:91% AI", "02": "skip:无字幕", "03": "skip:无字幕" });
+    assert.deepEqual(await badges(p), { "01": "done:字幕 91% AI", "02": "skip:无字幕", "03": "skip:无字幕" });
     assert.deepEqual((await reads(p)).map((x) => x.bvid), [id(3)]);
     assert.equal(await p.evaluate(() => window.log.some((x) => x.t === "note" && x.key.endsWith("03"))), true);
     assert.match(await p.$eval(".zhb-badge", (b) => b.title), /字幕整体被模型判为 AI[\s\S]*只看字幕文字/);
@@ -352,10 +369,10 @@ try {
       const q = await open(HOME, page([1, 2, 3].map(card).join("")), { [id(3)]: "parts" }, { GAP_MS: 50, SCORE_MS: 60, REST_MS: 1500 });
       await settle(q, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 3 && b.every((x) => x.dataset.state === "partial"); });
       const part = await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level, b.title.includes("初步结果")]));
-      assert.deepEqual(part, Array(3).fill(["10% AI…", "clear", true]));
+      assert.deepEqual(part, Array(3).fill(["字幕 10% AI…", "clear", true]));
       assert.equal(await q.evaluate(() => window.posts), undefined, "a first-part result makes no post record");
       await settle(q, () => [...document.querySelectorAll(".zhb-badge")].every((b) => b.dataset.state === "done"));
-      assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level])), Array(3).fill(["42% AI", "some"]));
+      assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll(".zhb-badge")].map((b) => [b.textContent, b.dataset.level])), Array(3).fill(["字幕 42% AI", "some"]));
       assert.equal(await q.evaluate(() => window.log.filter((x) => x.t === "read").length), 3);
       // One record per video, once its whole result is there: what the video-details response said, no score, no text.
       // The third video has two parts and only its first was read: its record says "head", with that part's length.
@@ -404,7 +421,7 @@ try {
       await settle(r, () => { const b = [...document.querySelectorAll(".zhb-badge")]; return b.length === 2 && b.every((x) => x.dataset.state === "partial"); });
       await r.evaluate(() => { window.host.say({ type: "partial-final", key: "bili:" + document.querySelector(".zhb-badge").dataset.bvid }); });
       await settle(r, () => document.querySelector(".zhb-badge").dataset.state === "incomplete");
-      assert.deepEqual(await r.evaluate(() => { const b = document.querySelector(".zhb-badge"); return [b.textContent, b.title.includes("没有检测完")]; }), ["仅开头 10% AI", true]);
+      assert.deepEqual(await r.evaluate(() => { const b = document.querySelector(".zhb-badge"); return [b.textContent, b.title.includes("没有检测完")]; }), ["字幕 仅开头 10% AI", true]);
       await r.evaluate(() => { window.host.say({ type: "enabled", enabled: false, tip: "已关闭" }); });
       await new Promise((x) => setTimeout(x, 100));
       assert.equal(await r.evaluate(() => document.querySelectorAll('.zhb-badge[data-state="partial"]').length), 1, "a partial result is not taken away when detection is switched off");
@@ -414,7 +431,7 @@ try {
       await settle(h, () => document.querySelector(".zhb-badge")?.dataset.state === "partial");
       await h.evaluate(() => { window.host.say({ type: "result", key: "bili:" + document.querySelector(".zhb-badge").dataset.bvid, result: { pct: 42, level: "some", sents: 3, flagged: 1 } }); });
       await settle(h, () => document.querySelector(".zhb-badge").dataset.state === "done");
-      assert.deepEqual(await h.evaluate(() => [document.querySelector(".zhb-badge").textContent, window.log.filter((x) => x.t === "read").length]), ["42% AI", 0]);
+      assert.deepEqual(await h.evaluate(() => [document.querySelector(".zhb-badge").textContent, window.log.filter((x) => x.t === "read").length]), ["字幕 42% AI", 0]);
       ok("a video the host is half way through is shown as partial and not read again");
       await h.close();
       await r.close();
@@ -472,7 +489,7 @@ try {
     const url = `https://www.bilibili.com/video/${id(7)}/`;
     const p = await open(url, page(card(1), `<h1 class="video-title">正在看的视频</h1>`));
     await settle(p, () => document.querySelector('.zhb-badge[data-kind="title"]')?.dataset.state === "done");
-    assert.equal((await badges(p))["07t"], "done:42% AI");
+    assert.equal((await badges(p))["07t"], "done:字幕 42% AI");
     await p.evaluate((href) => { document.querySelector("a.bili-video-card__image--link").href = href; }, `https://www.bilibili.com/video/${id(8)}`);
     await settle(p, () => document.querySelector('a .zhb-badge')?.dataset.bvid.endsWith("08") && document.querySelector('a .zhb-badge').dataset.state === "done");
     assert.equal(await p.$$eval("a .zhb-badge", (x) => x.length), 1);

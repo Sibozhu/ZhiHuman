@@ -9,6 +9,11 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.6.0", date: "2026-12-19", kind: "feature", items: [
+    { text: "检测模型升级到人乎 0.9。已装好旧模型时，扩展会在后台自动更新。可以在侧边栏查看进度或暂停。" },
+    { text: "B 站分数前加了「字幕」，只衡量字幕文字的 AI 写作信号。" },
+    { text: "视频标注含 AI 时，优先显示红色「B 站标注 · 含 AI」。悬停可看字幕实测分。播放页的标记移到播放量旁，悬停可申诉。", chromium: true },
+  ] },
   { version: "1.5.0", date: "2026-12-19", kind: "feature", items: [
     { text: "安装后可以从引导页直接去常看的站点。模型下载进度仍在侧边栏。" },
     { text: "Chrome 和 Edge 的「一键授权」可同时开启知乎专栏和 B 站封面标记。也可以稍后再说。", chromium: true },
