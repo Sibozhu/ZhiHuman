@@ -1,9 +1,10 @@
-// The content script on supported Bilibili sites. It is not in the manifest: the side panel registers it when the reader
+// The content script on supported Bilibili sites. It is not in the manifest: the extension registers it when the reader
 // turns the cover badges on and grants access to the site, and takes it away again when they are turned off.
 import { startBilibiliFeed } from "./bilibili_feed.js";
+import { coverSite } from "./bilibili_sites.js";
 import { ext } from "./ext.js";
 
-if (!globalThis.__zhBiliFeed) {
+if (coverSite(location.href) && !globalThis.__zhBiliFeed) {
   const alive = () => Boolean(ext.runtime?.id);
   const feed = globalThis.__zhBiliFeed = startBilibiliFeed(() => {
     if (!alive()) { queueMicrotask(off); return null; } // the extension was updated or removed: this copy is done
@@ -17,9 +18,15 @@ if (!globalThis.__zhBiliFeed) {
     openAppeal: (link) => { if (alive()) ext.runtime.sendMessage({ type: "open-appeal", link }).catch(() => {}); },
     openSubmit: (url) => { if (alive()) ext.runtime.sendMessage({ type: "open-submit", url }).catch(() => {}); },
   });
-  function off() { feed.stop(); if (globalThis.__zhBiliFeed === feed) globalThis.__zhBiliFeed = null; }
-  ext.runtime.onMessage.addListener((m) => {
-    if (m?.type === "bili-feed-panel-ready") feed.reconnect();
+  function off() {
+    if (alive()) ext.runtime.onMessage.removeListener(message);
+    feed.stop();
+    if (globalThis.__zhBiliFeed === feed) globalThis.__zhBiliFeed = null;
+  }
+  function message(m, sender, respond) {
+    if (m?.type === "bili-feed-live") respond(true);
+    else if (m?.type === "bili-feed-panel-ready") feed.reconnect();
     else if (m?.type === "bili-feed-off") off();
-  });
+  }
+  ext.runtime.onMessage.addListener(message);
 }

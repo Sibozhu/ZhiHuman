@@ -352,7 +352,7 @@ function home() {
       <p class="home-note"><a href="install/chrome/#manual-install">商店打不开？用 ZIP 安装</a>　${ext(`${GH}/releases/tag/${RELEASED}`, `GitHub ${RELEASED}`, "channel-version")}</p>
       <details class="setup">
         <summary>安装后，怎么开启自动标记？</summary>
-        <div>模型就绪后，打开知乎推荐页或豆瓣影评。满 200 字开始检测，悬停三个圆点可看进度。B 站需要在「自动标记」中开启并授权。<a href="install/chrome/#auto-mark">设置指南 →</a></div>
+        <div>模型就绪后，打开知乎推荐页或豆瓣影评。满 200 字开始检测，悬停三个圆点可看进度。Chrome 和 Edge v1.5.0 起，可以在引导页点「一键授权」开启知乎专栏和 B 站标记。<a href="install/chrome/#auto-mark">设置指南 →</a></div>
       </details>
       <p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>
     </div>
@@ -538,9 +538,12 @@ ${body}
   });
 }
 
-const firstDownload = `<li>从 v1.1.0 起，首次安装时会自动从魔搭下载约 653 MB 的模型。下载期间可以点引导页里的示例分数查看高亮。</li>
+const firstDownload = `<li>从 v1.1.0 起，首次安装时会自动从魔搭下载约 653 MB 的模型。</li>
     <li>从 v1.2.2 起，点工具栏的<strong>人乎</strong>，在侧边栏查看进度、暂停或续传。关闭引导页和侧边栏后仍会下载。退出浏览器后，重新打开侧边栏点<strong>继续下载</strong>。</li>
     <li>浏览器报告省流模式、蜂窝网络或离线时，请联网后在侧边栏点<strong>下载模型</strong>。部分手机热点无法识别，使用热点时请留意流量。</li>`;
+
+const firstAccess = `<li>从 v1.5.0 起，在引导页点<strong>一键授权</strong>，确认浏览器提示，即可开启知乎专栏和 B 站主站、个人空间、搜索页的标记。点<strong>稍后再说</strong>仍可使用知乎主站和豆瓣，之后可在侧边栏的<strong>自动标记</strong>中设置。</li>
+    <li>升级后如果人乎图标出现<strong>缺</strong>，点图标打开侧边栏，再点<strong>补齐授权</strong>。已打开的 B 站页面无需刷新。读取中文字幕需要登录 B 站。</li>`;
 
 function chromeGuide() {
   return installGuide({
@@ -567,6 +570,7 @@ function chromeGuide() {
   <h2 id="first-use">首次使用</h2>
   <ol>
     ${firstDownload}
+    ${firstAccess}
     <li>如使用 v1.0.0，请点<strong>打开侧边栏并下载</strong>。<a href="../../#install">试读示例回答</a></li>
     <li>模型就绪后打开<a href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">知乎推荐页</a>，在满 200 字的回答旁看标记。也可以打开文章，点<strong>检测当前页面</strong>，或把文字粘贴到侧边栏。</li>
   </ol>
@@ -583,9 +587,9 @@ function chromeGuide() {
   <p>点侧边栏底部的<strong>自动标记</strong>，分别管理知乎、B 站（开关名为<strong>哔哩哔哩</strong>）和豆瓣。后台检测也可以在这里关闭。</p>
   <p>新版自动标记中，「…」表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。</p>
   <h2 id="bilibili">在 B 站浏览</h2>
-  <p>登录 B 站，开启<strong>哔哩哔哩</strong>（B 站）并授权访问主站、个人空间和搜索页。已开启的用户可点<strong>补齐个人空间和搜索页授权</strong>。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
+  <p>登录 B 站。如果跳过了引导页的授权，请在<strong>自动标记</strong>里开启<strong>哔哩哔哩</strong>并授权访问主站、个人空间和搜索页。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
   <h2 id="zhihu">在知乎浏览</h2>
-  <p>知乎专栏的授权并在<strong>自动标记</strong>的知乎开关里：打开知乎时一并请求，或在专栏文章页第一次点<strong>检测当前页面</strong>时请求，同意后专栏标题旁也会显示标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
+  <p>如果还未授权知乎专栏，可在<strong>自动标记</strong>中重新打开知乎开关，或到专栏文章页点<strong>检测当前页面</strong>。确认授权后，专栏标题旁也会显示标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>关闭侧边栏后继续检测</strong>。</p>
   <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
   <p>「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
@@ -618,7 +622,8 @@ function edgeGuide() {
   <h2 id="first-use">首次使用</h2>
   <ol>
     ${firstDownload}
-    <li>模型就绪后打开知乎或豆瓣，在满 200 字的内容旁查看分数。B 站需要在「自动标记」里单独开启并授权。</li>
+    ${firstAccess}
+    <li>模型就绪后打开知乎或豆瓣，在满 200 字的内容旁查看分数。</li>
   </ol>
   <p>使用统计默认开启，包含分日及分平台汇总，可在侧边栏关闭。分享帖子信息需单独开启。<a href="../../privacy/edge/">查看 Edge 版隐私政策</a></p>
   <h2 id="update">更新与切换版本</h2>

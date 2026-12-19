@@ -75,7 +75,14 @@ await test("the website builds its pages, the board's three pages and the files 
   assert.ok(read(site, "install/chrome/index.html").includes('<a href="../../allowlist/"><strong>被误报了'));
   // 知乎专栏 access is part of the 知乎 switch (as in the README): there is no 「授权专栏文章页」 to click any more.
   const zhihuGuide = read(site, "install/chrome/index.html").match(/<h2 id="zhihu">[\s\S]*?<h2 /)[0];
-  assert.ok(!zhihuGuide.includes("授权专栏") && zhihuGuide.includes("在专栏文章页第一次点<strong>检测当前页面</strong>时请求"), zhihuGuide);
+  assert.ok(!zhihuGuide.includes("授权专栏") && zhihuGuide.includes("重新打开知乎开关") &&
+    zhihuGuide.includes("专栏文章页点<strong>检测当前页面</strong>"), zhihuGuide);
+  for (const browser of ["chrome", "edge"]) {
+    const guide = read(site, "install/" + browser + "/index.html");
+    assert.match(guide, /一键授权[\s\S]+知乎专栏和 B 站主站、个人空间、搜索页/);
+    assert.ok(guide.includes("稍后再说") && guide.includes("补齐授权") && !guide.includes("示例分数"));
+  }
+  assert.doesNotMatch(read(site, "install/firefox/index.html"), /一键授权|示例分数/);
   assert.match(home, /src="assets\/progress\.js\?v=[0-9a-f]{8}"/);
   assert.match(read(site, "404.html"), /href="\/assets\/site\.css\?v=[0-9a-f]{8}"[\s\S]*<a href="\/allowlist\/">申诉公示<\/a>/);
   const roadmap = JSON.parse(readFileSync(join(ROOT, "site", "roadmap.json"), "utf8"));

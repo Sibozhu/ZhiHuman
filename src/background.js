@@ -1,8 +1,8 @@
 import { ext } from "./ext.js";
 import { badgeFor, getSeen, news, setSeen } from "./changelog.js";
 import { openTarget } from "./appeal_offer.js";
-import { restoreColumn } from "./zhihu_column.js";
-import { restoreCovers } from "./bilibili_sites.js";
+import { missingSites, syncArticleAccess, withCovers } from "./site_access.js";
+import { grantedSites, registerCovers, restoreCovers, siteName, startOpenCovers } from "./bilibili_sites.js";
 
 // Chrome opens the panel through the sidePanel API; Firefox has no such API and shows the same
 // page in a sidebar instead. Chrome's call names the window, Firefox's acts on the active window,
@@ -82,14 +82,22 @@ ext.runtime.onMessage.addListener((m, sender, respond) => {
 // After an update that brought something worth telling, the toolbar icon carries a mark until the reader has
 // looked at the card in the side panel. Nothing is opened: an update happens while the reader is busy elsewhere.
 const VERSION = ext.runtime.getManifest().version;
+// Only a registered feed represents an enabled feature. A declined first
+// prompt or an old grant kept after switching off must not trigger a warning.
+const supportsCovers = !__FIREFOX__ && !!ext.scripting?.registerContentScripts;
+const registeredFeed = async () => (await ext.scripting.getRegisteredContentScripts({ ids: ["bili-feed"] }))[0];
 async function markNews() {
-  const text = badgeFor(news(await getSeen(), VERSION).entries);
+  const feed = supportsCovers && await registeredFeed();
+  const gap = feed?.matches.length ? missingSites(feed.matches) : [];
+  const text = gap.length ? "缺" : badgeFor(news(await getSeen(), VERSION).entries);
   try {
     await ext.action.setBadgeText({ text });
+    if (supportsCovers) await ext.action.setTitle({ title: gap.length
+      ? "人乎 · B 站" + gap.map(siteName).join("和") + "待授权"
+      : ext.runtime.getManifest().action.default_title });
     if (text) { await ext.action.setBadgeBackgroundColor({ color: "#b3261e" }); await ext.action.setBadgeTextColor?.({ color: "#ffffff" }); }
   } catch (e) { console.warn("marking the icon failed", e); }
 }
-const clearMark = () => ext.action.setBadgeText({ text: "" }).catch(() => {});
 // One at a time, in order: an install records what it has seen before the mark is worked out.
 let marking = Promise.resolve();
 const mark = (before) => (marking = marking.then(before).then(markNews).catch((e) => console.warn("marking the icon failed", e)));
@@ -130,17 +138,28 @@ ext.runtime.onInstalled.addListener(({ reason }) => {
 // still held, and the B 站 cover one (src/bilibili_sites.js), for the sites still held where the switch is on. Both
 // are registered again here, without waiting for the panel to be opened. The switch is read by the hidden page,
 // which is started for it only when a B 站 site is held. Chrome only: Firefox declares no optional site.
-if (!__FIREFOX__ && ext.scripting?.registerContentScripts) {
+if (supportsCovers) {
   const biliSwitch = async () => { await ensureHost(); return ext.runtime.sendMessage({ type: "bili-switch" }); };
   ext.runtime.onInstalled.addListener(({ reason }) => {
     if (reason !== "update") return;
-    restoreColumn(ext).catch((e) => console.warn("registering the 知乎专栏 script failed", e));
-    restoreCovers(ext, biliSwitch).catch((e) => console.warn("registering the B 站 cover script failed", e));
+    syncArticleAccess().catch((e) => console.warn("registering the 知乎专栏 script failed", e));
+    withCovers(() => restoreCovers(ext, biliSwitch)).then(() => mark(), e => console.warn("restoring B 站 failed", e));
   });
+  // Reconcile browser-menu grants or revocations even with the panel closed.
+  const changed = () => withCovers(async () => {
+    if (!await registeredFeed()) return;
+    const added = await registerCovers(ext.scripting, await grantedSites(ext.permissions));
+    if (added.length) await startOpenCovers(ext, added);
+  }).then(() => mark(), e => console.warn("refreshing B 站 access failed", e));
+  ext.permissions.onRemoved.addListener(changed);
+  ext.permissions.onAdded.addListener(changed);
 }
 ext.runtime.onStartup.addListener(() => mark()); // the mark does not survive a restart of the browser by itself
-// The panel has recorded it; clearing here does not depend on reading that back.
-ext.runtime.onMessage.addListener((m) => { if (m?.type === "news-seen") marking = marking.then(clearMark); });
+// Acknowledging news never clears a missing permission.
+ext.runtime.onMessage.addListener((m, sender) => {
+  if (m?.type !== "news-seen" && m?.type !== "cover-mark") return;
+  if ([ext.runtime.getURL("welcome.html"), ext.runtime.getURL("sidepanel.html")].includes(sender.url?.split("?")[0])) mark();
+});
 // Switching the extension off and on again loses the mark without either event above. Late enough for an
 // install to have recorded itself first.
 setTimeout(() => mark(), 1500);

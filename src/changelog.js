@@ -9,6 +9,11 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.5.0", date: "2026-12-19", kind: "feature", items: [
+    { text: "安装后可以从引导页直接去常看的站点。模型下载进度仍在侧边栏。" },
+    { text: "Chrome 和 Edge 的「一键授权」可同时开启知乎专栏和 B 站封面标记。也可以稍后再说。", chromium: true },
+    { text: "已开启 B 站标记但缺少部分站点权限时，工具栏会显示「缺」。点开侧边栏补齐授权，已打开的个人空间和搜索页无需刷新。", chromium: true },
+  ] },
   { version: "1.4.1", date: "2026-12-19", kind: "fix", items: [
     { text: "提前回传随「分享使用统计」一起开关。分享帖子信息仍需单独同意。" },
   ] },
@@ -151,7 +156,7 @@ export function news(seen, current, log = CHANGELOG, noBili = NO_BILI) {
   if (seen === undefined) return { entries: [], more: 0 };
   const from = seen ?? UNANNOUNCED_SINCE;
   const all = log.filter((e) => e.kind !== "fix" && compareVersions(e.version, from) > 0 && compareVersions(e.version, current) <= 0)
-    .map((e) => (noBili ? { ...e, items: e.items.filter((i) => i.action !== "bili") } : e)).filter((e) => e.items.length);
+    .map((e) => (noBili ? { ...e, items: e.items.filter((i) => i.action !== "bili" && !i.chromium) } : e)).filter((e) => e.items.length);
   return { entries: all.slice(0, MAX_VERSIONS), more: Math.max(0, all.length - MAX_VERSIONS) };
 }
 // The mark on the toolbar icon for those entries.

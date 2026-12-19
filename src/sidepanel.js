@@ -2,7 +2,8 @@ import { statsPrivacyPath, endpoint, pilot } from "./community.js";
 import { mountCommunity } from "./community_panel.js";
 import { mountActivity } from "./activity_panel.js";
 import { sourceOf } from "./activity.js";
-import { BILI_SITES, grantedSites, registerCovers } from "./bilibili_sites.js";
+import { BILI_SITES, coverSite, siteName } from "./bilibili_sites.js";
+import { missingSites, syncArticleAccess, syncCoverAccess } from "./site_access.js";
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
 import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
@@ -14,7 +15,7 @@ import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.
 import { createAppealsStore } from "./appeals_store.js";
 import { appealOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
-import { COLUMN_ID, COLUMN_ORIGINS, COLUMN_PAGES, restoreColumn } from "./zhihu_column.js";
+import { COLUMN_ORIGINS } from "./zhihu_column.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
 import { doubanReviewUrl, publicUrl, route, isDoubanWork, isDoubanPage } from "./douban.js";
@@ -941,22 +942,7 @@ let columnSync = Promise.resolve();
 const syncColumn = () => (columnSync = columnSync.then(checkColumn, checkColumn));
 async function checkColumn() {
   try {
-    const { granted, registered, added } = await restoreColumn(ext);
-    if (added) {
-      // Open articles get their badges too, without reloading the reader's page.
-      for (const tab of await ext.tabs.query({ url: COLUMN_PAGES })) {
-        const target = { tabId: tab.id };
-        await ext.scripting.insertCSS({ target, files: ["zhihu_feed.css"] }).catch(() => {});
-        await ext.scripting.executeScript({ target, files: ["zhihu_feed.js"] }).catch(() => {});
-      }
-    }
-    if (registered && !granted) {
-      await ext.scripting.unregisterContentScripts({ ids: [COLUMN_ID] });
-      for (const tab of await ext.tabs.query({ url: COLUMN_PAGES })) {
-        ext.tabs.sendMessage(tab.id, { type: "column-stop" }).catch(() => {});
-      }
-    }
-    columnReady = granted;
+    columnReady = await syncArticleAccess();
   } catch { columnReady = false; }
   $("feed-note").textContent = columnReady ? "回答 · 文章 · 专栏" : "回答 · 文章";
   renderColumnHint();
@@ -1225,78 +1211,103 @@ doubanFeedEl.addEventListener("change", () => {
 });
 // ---- Bilibili cover badges ----
 const BILI = { origins: BILI_SITES };
-const biliEl = $("opt-bili"), biliExtend = $("bili-extend");
-async function setBili(on) {
-  const sites = on ? await grantedSites(ext.permissions) : [];
-  const added = await registerCovers(ext.scripting, sites);
-  const active = sites.length > 0;
-  localStorage.setItem("bili-feed", active ? "1" : "0");
-  biliExtend.hidden = !active || sites.length === BILI_SITES.length;
-  // Registration handles future navigations. Also cover already-open tabs on newly enabled sites.
-  const urls = active ? added : BILI_SITES;
-  if (urls.length) for (const tab of await ext.tabs.query({ url: urls }).catch(() => [])) {
-    if (!active) ext.tabs.sendMessage(tab.id, { type: "bili-feed-off" }).catch(() => {});
-    else {
-      ext.scripting.insertCSS({ target: { tabId: tab.id }, files: ["bilibili_feed.css"] }).catch(() => {});
-      ext.scripting.executeScript({ target: { tabId: tab.id }, files: ["bilibili_feed.js"] }).catch(() => {});
-    }
-  }
-  toEngine({ t: "settings" });
-  return active;
+const biliEl = $("opt-bili"), biliExtend = $("bili-extend"), biliOffer = $("bili-offer");
+let biliSites = [], dismissedGap = "", offerSeq = 0;
+const coverGap = () => biliSites.length ? missingSites(biliSites) : [];
+async function setBili(want) {
+  const sites = await syncCoverAccess(want);
+  biliSites = sites;
+  const missing = coverGap();
+  $("bili-note").textContent = !sites.length ? "需要登录 B 站并授权。" : sites.map(siteName).join("、") + "已授权";
+  biliExtend.hidden = !missing.length;
+  biliExtend.textContent = "补齐" + missing.map(siteName).join("和") + "授权";
+  if (want != null) toEngine({ t: "settings" });
+  return !!sites.length;
 }
-async function reconcileBili() {
-  try {
-    if (localStorage.getItem("bili-feed") === "1") return await setBili(true);
-  } catch { /* settings unavailable */ }
-  return false;
-}
-// The badges are not switched on for anyone: that would need access to bilibili.com for every installation. A
-// reader who has a Bilibili page in front of them is asked once instead, and one click switches them on.
-const biliOffer = $("bili-offer");
-let offerSeq = 0;
-// The page in front also decides the sentence about 知乎专栏 under 「检测当前页面」.
+// The gap card is independent of the active tab: without the new host
+// permission Chrome may not expose even its address. Dismiss for this panel
+// only. The settings row and toolbar indicator remain available.
 async function offerPlatform() {
   if (!biliOffer?.isConnected || !optionalSites) return;
   const seq = ++offerSeq;
-  biliOffer.hidden = true;
+  const missing = coverGap();
+  const gap = missing.length && missing.join() !== dismissedGap;
+  biliOffer.hidden = !gap;
+  if (gap) {
+    $("offer-title").textContent = "B 站还有" + (missing.length === 2 ? "两" : "一") + "处未授权";
+    $("offer-copy").textContent = biliSites.map(siteName).join("、") + "已授权。补齐后，" +
+      missing.map(siteName).join("和") + "的视频封面也能显示字幕检测结果。";
+    $("btn-bili-on").textContent = "补齐授权";
+    $("btn-bili-no").textContent = "稍后再说";
+  }
   try {
     const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
     if (seq !== offerSeq) return;
     onColumnPage = !!tab?.url?.startsWith("https://zhuanlan.zhihu.com/p/");
     renderColumnHint();
-    if (!$("news").hidden || biliEl.checked || localStorage.getItem("bili-feed") != null || localStorage.getItem("bili-offer") === "0"
-        || !BILI_SITES.some(site => tab?.url?.startsWith(site.slice(0, -1)))) return;
+    if (missing.length || !$("news").hidden || biliEl.checked || localStorage.getItem("bili-feed") != null ||
+        localStorage.getItem("bili-offer") === "0" || !coverSite(tab?.url)) return;
+    $("offer-title").textContent = "在 B 站使用人乎";
     $("offer-copy").textContent = "在视频封面显示字幕检测结果，需要登录 B 站并授权。";
+    $("btn-bili-on").textContent = "开启自动标记";
+    $("btn-bili-no").textContent = "暂不开启";
     biliOffer.hidden = false;
   } catch { /* the active tab may have closed */ }
 }
-if (biliEl && (__FIREFOX__ || !ext.scripting?.registerContentScripts)) { $("bili-row").remove(); biliExtend.remove(); biliOffer?.remove(); }
+if (biliEl && !optionalSites) { $("bili-row").remove(); biliExtend.remove(); biliOffer?.remove(); }
 else if (biliEl) {
-  $("btn-bili-on").addEventListener("click", () => { biliOffer.hidden = true; biliEl.click(); }); // the switch's own handler asks for the permission, inside this click
-  $("btn-bili-no").addEventListener("click", () => { biliOffer.hidden = true; try { localStorage.setItem("bili-offer", "0"); } catch { /* storage unavailable */ } });
+  async function reconcileBili() {
+    if (biliEl.disabled) return;
+    try {
+      biliEl.checked = await setBili();
+      syncBg();
+      offerPlatform();
+    } catch { $("bili-note").textContent = "暂时无法读取授权，请重新打开侧边栏。"; }
+  }
+  async function changeBili(want, origins) {
+    if (biliEl.disabled) return;
+    biliEl.disabled = biliExtend.disabled = $("btn-bili-on").disabled = true;
+    $("offer-error").hidden = true;
+    try {
+      // Keep the native prompt in the click. A refusal never revokes a
+      // working subset, and never changes the existing automatic switch.
+      if (want && !await ext.permissions.request({ origins })) {
+        biliEl.checked = biliSites.length > 0;
+        return;
+      }
+      biliEl.checked = await setBili(want);
+      dismissedGap = "";
+    } catch {
+      biliEl.checked = biliSites.length > 0;
+      $("offer-error").hidden = false;
+      $("bili-note").textContent = "未能更新授权，请重试。";
+    } finally {
+      biliEl.disabled = biliExtend.disabled = $("btn-bili-on").disabled = false;
+      syncBg();
+      offerPlatform();
+      if (biliEl.checked) document.querySelectorAll(".news-bili").forEach(x => x.remove());
+    }
+  }
+  $("btn-bili-on").addEventListener("click", () => {
+    const missing = coverGap();
+    changeBili(true, missing.length ? missing : BILI.origins);
+  });
+  $("btn-bili-no").addEventListener("click", () => {
+    biliOffer.hidden = true;
+    if (coverGap().length) dismissedGap = coverGap().join();
+    else try { localStorage.setItem("bili-offer", "0"); } catch { /* storage unavailable */ }
+  });
   ext.runtime?.onMessage?.addListener((m) => { if (m?.type === "action-clicked") setTimeout(offerPlatform, 300); });
   ext.tabs?.onActivated?.addListener(() => { offerPlatform(); });
   ext.tabs?.onUpdated?.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === "complete")) offerPlatform(); });
-  // The card first: it makes the same offer, and the two are not shown together.
-  reconcileBili().then((on) => { biliEl.checked = on; syncBg(); return showNews(); }).finally(offerPlatform);
-  ext.permissions.onRemoved?.addListener(() => { reconcileBili().then((on) => { biliEl.checked = on; syncBg(); }); });
-  biliExtend.addEventListener("click", async () => {
-    biliEl.disabled = biliExtend.disabled = true;
-    try {
-      if (await ext.permissions.request(BILI)) biliEl.checked = await setBili(true);
-    } catch (e) { $("bili-note").textContent = `未能扩展访问范围：${e.message}`; }
-    finally { biliEl.disabled = biliExtend.disabled = false; syncBg(); }
+  ext.permissions.onRemoved?.addListener(reconcileBili);
+  ext.permissions.onAdded?.addListener(reconcileBili);
+  window.addEventListener("storage", e => {
+    if (e.key === "bili-feed") reconcileBili();
   });
-  biliEl.addEventListener("change", async () => {
-    const want = biliEl.checked;
-    biliEl.disabled = true; // one change at a time: a second click cannot overtake the first
-    try {
-      // permissions.request must run inside this click.
-      if (want && !(await ext.permissions.request(BILI))) { biliEl.checked = false; return; }
-      biliEl.checked = await setBili(want);
-    } catch (e) { biliEl.checked = false; await setBili(false).catch(() => {}); $("bili-note").textContent = `没有打开:${e?.message ?? e}`; }
-    finally { biliEl.disabled = false; syncBg(); offerPlatform(); if (biliEl.checked) document.querySelectorAll(".news-bili").forEach((x) => x.remove()); }
-  });
+  biliExtend.addEventListener("click", () => changeBili(true, coverGap()));
+  biliEl.addEventListener("change", () => changeBili(biliEl.checked, BILI.origins));
+  reconcileBili().then(showNews).finally(offerPlatform);
 }
 // ---- what is new since the reader last looked ----
 // Shown after an update that brought something worth telling (changelog.js), until "知道了" is clicked; the mark on
@@ -1339,12 +1350,19 @@ async function showNews() {
   if (more) { const p = document.createElement("p"); p.id = "news-more"; p.textContent = `更早还有 ${more} 个版本的更新,见「全部更新记录」。`; list.append(p); }
   box.hidden = false;
   offerPlatform();
+  // Seeing a feature announcement clears the toolbar mark. Leave the
+  // actual card until dismissal and keep required actions explicit.
+  if (entries.every(e => e.kind !== "action") && !document.hidden) await rememberNews();
+
 }
-$("btn-news-ok")?.addEventListener("click", async () => {
-  $("news").hidden = true;
+async function rememberNews() {
   try { localStorage.setItem("changelog-seen", __VERSION__); } catch { /* storage unavailable */ }
   await setSeen(__VERSION__);
   ext.runtime.sendMessage({ type: "news-seen" }).catch(() => {});
+}
+$("btn-news-ok")?.addEventListener("click", async () => {
+  $("news").hidden = true;
+  await rememberNews();
   offerPlatform();
 });
 // Seen in another window's panel: this one's card goes too.

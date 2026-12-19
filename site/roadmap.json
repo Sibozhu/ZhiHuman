@@ -56,6 +56,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v1.5.0",
+      "zh": { "title": "安装时一键授权", "detail": "在引导页直接打开知乎、B 站或豆瓣。Chrome 和 Edge 可一次授权知乎专栏和 B 站。升级后若 B 站权限不全，点工具栏的「缺」即可补齐。" },
+      "en": { "title": "One-step site access", "detail": "Open your favorite sites from the welcome page. Chrome and Edge can request access to Zhihu Columns and Bilibili together. A 缺 badge flags incomplete Bilibili access after an update." }
+    },
+    {
+      "kind": "release",
       "ref": "v1.4.1",
       "zh": { "title": "统一使用统计开关", "detail": "提前回传随使用统计一起开关。分享帖子信息仍需单独同意。" },
       "en": { "title": "One control for usage statistics", "detail": "The usage statistics switch now also controls early delivery. Sharing individual posts still requires separate consent." }
