@@ -4,7 +4,7 @@ export function reportingClient(nav) {
   if (!nav) return undefined;
   const brands = nav.userAgentData?.brands?.map(x => x.brand) || [];
   const ua = nav.userAgent || "";
-  if (/\bFirefox\//.test(ua)) return undefined;
+  if (/\bFirefox\//.test(ua)) return "firefox";
   if (brands.includes("Microsoft Edge") || /\bEdg\//.test(ua)) return "edge";
   if (brands.includes("Google Chrome")) return "chrome";
   return "other";

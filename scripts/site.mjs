@@ -218,7 +218,7 @@ const installScript = (base = "") => `<script src="${base}assets/install.js?v=${
 
 // On a phone, above the way to install: 人乎 runs on a computer, so the reader can take this page's address there.
 // Hidden everywhere else (site.css), so it takes no room on a computer. The button appears with its script.
-const phoneHint = () => `<p class="phone-hint"><span>人乎运行在电脑上的 Chrome / Firefox 里</span><button type="button" data-copy-link hidden>复制链接</button><input class="copy-link" readonly aria-label="这个页面的链接" hidden><span class="copy-status" role="status"></span></p>`;
+const phoneHint = () => `<p class="phone-hint"><span>人乎运行在电脑上的 Chrome、Edge 或 Firefox 里</span><button type="button" data-copy-link hidden>复制链接</button><input class="copy-link" readonly aria-label="这个页面的链接" hidden><span class="copy-status" role="status"></span></p>`;
 
 // Draw both covers at build time. Opening the page never contacts the linked platforms.
 function landscapeCover(night) {
@@ -324,20 +324,15 @@ function home() {
   <div class="summit">
     <div class="identity">
       <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
-      <div class="go">
-        <a class="btn primary get-extension" href="${CHROME_STORE}" target="_blank" rel="noopener">
-          安装 Chrome 扩展
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>
-        </a>
-        <div class="take">
-          <button type="button" class="btn primary" data-copy-link hidden>
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg>
-            复制扩展链接，到电脑安装
-          </button>
-          <input class="copy-link" readonly aria-label="Chrome 扩展安装链接" hidden>
-          <span class="copy-status" role="status"></span>
-        </div>
+      <div class="go" id="stores" data-edge="${esc(EDGE_STORE || "install/edge/")}" data-chrome="${CHROME_STORE}">
+        <a class="btn primary" href="${CHROME_STORE}" target="_blank" rel="noopener">安装到 Chrome ↗</a>
+        <a class="switch-store" href="install/">其他版本 ↓</a>
       </div>
+      <dialog id="choose" aria-labelledby="choose-label">
+        <div class="sheet-head"><span id="choose-label">选择浏览器</span><button type="button" class="x" aria-label="关闭">×</button></div>
+        <div id="choices"></div><div class="feedback" role="status"></div>
+      </dialog>
+      <div id="snack" role="status"></div>
     </div>
     ${homeTotals()}
   </div>

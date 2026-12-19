@@ -102,6 +102,7 @@ await test("privacy: 「一眼看懂」 comes first, 6–7 points of one sentenc
   const want = [
     [/检测在本机/, /正文不会上传（申诉时你确认发出的一段摘录除外）/],
     [/使用统计默认开启/, /开始使用约半小时后攒满 5 次检测发第一批、之后每天最多一批/, /检测次数、字数和分数分布/, /为了了解人乎用得怎么样/, /「关闭」/],
+    [/Firefox 商店版/, /允许分享技术与交互数据/],
     [/帖子信息默认关闭/, /单独同意/, /标题、作者/, /指纹/, /让人乎知道你刷到过哪些帖子/, /设置里关掉/],
     [/申诉公示是公开的/, /帖子链接、摘录、分数、申诉次数、第一次申诉的日期和票数所有人都能看到/, /Cloudflare/, /Google/],
     [/Hugging Face/, /ModelScope/],
@@ -140,8 +141,8 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   for (const s of ["Google", "Cloudflare", "Hugging Face", "魔搭", "B 站", "豆瓣", "PDF 所在网站", "「反馈问题或建议」", "飞书", "版本、浏览器和运行方式"]) assert.ok(parties.includes(s), `parties: ${s}`);
   const panel = readFileSync(join(ROOT, "src", "sidepanel.js"), "utf8");
   assert.ok(panel.includes('"https://my.feishu.cn/share/base/form/') && /"版本": __VERSION__, "浏览器":[^\n]*"运行方式"/.test(panel), "what the page says of the form is what the panel does");
-  assert.deepEqual(ids, ["local", "stats", "adaptive", "sync-pilot", "usage", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
-  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 11);
+  assert.deepEqual(ids, ["local", "stats", "firefox", "adaptive", "sync-pilot", "usage", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
+  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 12);
   const adaptive = POLICY.split('id="adaptive"')[1].split('id="sync-pilot"')[0];
   for(const rule of [/提前回传随使用统计默认开启/, /Cloudflare/, /50 次新检测/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
   assert.doesNotMatch(adaptive, /关掉提前回传|「允许提前回传一批」默认关闭/);
@@ -324,7 +325,7 @@ try {
     for (const width of [1440, 390]) {
       const page = await open("privacy/", width);
       const state = await page.$$eval("main details", (ds) => ds.map((d) => ({ open: d.open, hidden: [...d.children].filter((c) => c.tagName !== "SUMMARY").every((c) => !c.checkVisibility()), summary: d.firstElementChild.tagName + " " + d.firstElementChild.textContent, h: d.firstElementChild.getBoundingClientRect().height })));
-      assert.equal(state.length, 11);
+      assert.equal(state.length, 12);
       for (const s of state) {
         assert.deepEqual([s.open, s.hidden, s.summary], [false, true, "SUMMARY 细节"]);
         assert.ok(s.h >= 44, `a 44 px target (${s.h})`);

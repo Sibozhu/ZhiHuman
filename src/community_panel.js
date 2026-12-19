@@ -1,3 +1,4 @@
+import { firefoxConsent } from "./firefox-consent.js";
 import { PLATFORMS, postKey, links } from "./post_record.js";
 import { p95 } from "./pulse_study.js";
 import { SHARE, PLATFORM_SHARE, discardPlatforms, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
@@ -203,7 +204,8 @@ export function mountCommunity({ privacy = "" } = {}) {
     const target = same ?? next[Math.min(index, next.length - 1)]?.querySelector("summary") ?? el("waiting-title");
     target.focus();
   }
-  function decide(on) {
+  async function decide(on) {
+    if (on && firefoxConsent.active && !await firefoxConsent.request(false)) { refresh(); return; }
     localStorage.setItem(SHARE, on ? "1" : "0");
     if (!on) {
       if (cloud && !pilot) discardPlatforms();
@@ -213,7 +215,8 @@ export function mountCommunity({ privacy = "" } = {}) {
     }
     refresh();
   }
-  function decidePosts(on) {
+  async function decidePosts(on) {
+    if (on && firefoxConsent.active && (!await firefoxConsent.request(true) || !sharing())) { refresh(); return; }
     localStorage.setItem(POSTS, on ? "1" : "0");
     if (!on) discardPosts();
     refresh();
@@ -306,6 +309,12 @@ export function mountCommunity({ privacy = "" } = {}) {
   window.addEventListener("storage", e => {
     if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
   });
+  if (firefoxConsent.active) {
+    const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、检测次数、日期、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";
+    el("share-counts-about").firstChild.textContent=text;
+    el("stats-note").querySelector("p").firstChild.textContent=text;
+    firefoxConsent.watch(refresh);
+  }
   el("community").hidden = false;
   PULSE_SYNC: mountSyncNow({ url: cloud, section: el("community") });
   refresh();

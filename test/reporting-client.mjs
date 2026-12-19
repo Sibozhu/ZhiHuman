@@ -6,14 +6,14 @@ assert.equal(reportingClient(nav("Chromium","Google Chrome")), "chrome");
 assert.equal(reportingClient(nav("Chromium","Microsoft Edge")), "edge");
 assert.equal(reportingClient({...nav("Google Chrome"),userAgent:"Chrome/99 Edg/99"}), "edge");
 assert.equal(reportingClient(nav("Chromium","Brave")), "other");
-assert.equal(reportingClient({userAgent:"Firefox/159"}), undefined);
+assert.equal(reportingClient({userAgent:"Firefox/159"}), "firefox");
 const mem = new Map();
 globalThis.localStorage={getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v)),removeItem:k=>mem.delete(k)};
 const url=globalThis.__PULSE_URL__="https://script.google.com/macros/s/AKfycb"+"x".repeat(40)+"/exec";
 const store=await import("../src/community.js");
 let time=Date.UTC(2026,11,18,2);
 const state=()=>JSON.parse(mem.get(store.QUEUE));
-for (const [client,error] of [["edge","lost"],["chrome","invalid"],[undefined,"lost"],["secret/99","lost"],["other","size"]]) {
+for (const [client,error] of [["firefox","lost"],["edge","lost"],["chrome","invalid"],[undefined,"lost"],["secret/99","lost"],["other","size"]]) {
   mem.clear();
   const calls=[];
   const send=async (_,opts)=>{

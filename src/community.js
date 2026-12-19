@@ -1,3 +1,4 @@
+import { firefoxConsent } from "./firefox-consent.js";
 import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
 // The cloud queue owns a random rate-limit key. Clearing the queue removes it.
 import { day } from "./activity.js";
@@ -54,13 +55,13 @@ export const choice = () => stored(SHARE);
 // The counts are shared unless the reader said no. Nothing leaves sooner than half an hour after the first detection
 // that was counted (see `add`), nor with fewer than MIN_DETECTIONS detections, and switching them off deletes what
 // was waiting and the installation's random number.
-export const sharing = () => !!endpoint && (pilot ? choice() === true : choice() !== false);
+export const sharing = () => !!endpoint && firefoxConsent.counts() && (pilot ? choice() === true : choice() !== false);
 // Only the pilot has a separate opt-in. Keep an explicit refusal from an
 // older release, including after the main switch is turned off and back on.
 export const accelerated = () => sharing() && (pilot ? stored(EXTRA) === true : !!gate && stored(EXTRA) !== false);
 export const statsPrivacyPath = (ua) => /\bEdg\//.test(ua) ? "privacy/edge/" : "privacy/";
 export const PLATFORM_SHARE = "share-platforms-v1";
-export const platformSharing = () => !!cloud && !pilot && sharing() && stored(PLATFORM_SHARE) !== false;
+export const platformSharing = () => !!cloud && !pilot && sharing() && firefoxConsent.sites() && stored(PLATFORM_SHARE) !== false;
 // One calendar per reporting installation. Personal history uses the reader's local zone.
 // Only share totals for today and the preceding seven Beijing dates. Older counts remain
 // in the batch total. Never reconstruct an old queue from the personal activity store.
@@ -101,7 +102,7 @@ export function discardPlatforms() {
   } catch { localStorage.removeItem(QUEUE); }
 }
 export const postsChoice = () => stored(POSTS);
-export const posting = () => !!cloud && sharing() && postsChoice() === true;
+export const posting = () => !!cloud && sharing() && firefoxConsent.posts() && postsChoice() === true;
 // Two batches in a row were given up without one answer from the collector, each after five tries or more: its host
 // cannot be reached from this network. Retries then come once a day, and the settings say so.
 export const unreachable = (q) => q?.unreached >= 2;
@@ -180,7 +181,7 @@ function leaveOld(pending, time) {
   else withoutPosts(pending);
   return true;
 }
-const knownClient = v => ["chrome", "edge", "other"].includes(v);
+const knownClient = v => ["chrome", "edge", "other", "firefox"].includes(v);
 export function outbox(url, send = fetch, now = Date.now, client) {
   const relay = pilot && url===cloud;
   const adaptive = relay || (!!gate && url===cloud);
@@ -341,6 +342,7 @@ export function outbox(url, send = fetch, now = Date.now, client) {
     if (q.pending.daily) q.pending.daily=q.pending.daily.filter(r=>!lost.includes(r[0]));
   }
   async function flush() {
+    if (firefoxConsent.active && !(await firefoxConsent.read())) return;
     forgetOld();
     if (!canSend()) { clear(); return; }
     if (controller) return;
