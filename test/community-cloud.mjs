@@ -14,7 +14,7 @@ const bare = await import("../src/community.js?bare");
 globalThis.__PULSE_URL__ = URL_;
 const store = await import("../src/community.js?store");
 const { SHARE, QUEUE, POSTS, NOTICE, DAY, LIMITS } = store;
-assert.deepEqual([SHARE, QUEUE, POSTS, NOTICE], ["share-cloud-v4", "outbox-cloud-v4", "share-posts-v1", "stats-notice-v1"]);
+assert.deepEqual([SHARE, QUEUE, POSTS, NOTICE], ["share-cloud-v4", "outbox-cloud-v4", "share-posts-v1", "stats-notice-v2"]);
 let time = Date.UTC(2026, 11, 15, 12);
 const now = () => time;
 const queue = () => JSON.parse(mem.get(QUEUE) ?? "null");
@@ -36,7 +36,7 @@ function collector(replies = [], skip = () => false) {
     if (forced === "lost") { seen.set(b.id, opts.body); if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r) && inWindow(r, time)).length); throw Error("reply lost"); }
     if (forced) return Response.json(forced);
     if ("lastDay" in b) assert.ok(Number.isSafeInteger(b.lastDay) && b.lastDay >= 0 && b.lastDay <= 1000000);
-    const keys = Object.keys(b).filter(k => k !== "lastDay").sort().join();
+    const keys = Object.keys(b).filter(k => k !== "lastDay" && k !== "daily").sort().join();
     const ok = b.schema === 4 ? keys === "activeDays,chars,detections,id,install,manual,schema,scores" :
       b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections, time);
     if (!ok || b.detections < store.MIN_DETECTIONS || b.detections > LIMITS.detections || b.chars > LIMITS.chars || b.activeDays > LIMITS.activeDays) return Response.json({ error: "invalid" });
@@ -102,7 +102,7 @@ function collector(replies = [], skip = () => false) {
   await box.flush();
   assert.equal(c.calls.length, 1);
   const b = c.calls[0];
-  assert.deepEqual([b.schema, b.detections, b.manual, b.chars, b.activeDays, b.scores[50], Object.keys(b).length], [4, 5, 1, 1500, 1, 5, 9]);
+  assert.deepEqual([b.schema, b.detections, b.manual, b.chars, b.activeDays, b.scores[50], Object.keys(b).length], [4, 5, 1, 1500, 1, 5, 10]);
   assert.deepEqual([queue().batch, queue().received], [undefined, 5]);
   // The next one a day and a random part of six hours later, never at the same hour every day, and never sooner
   // than a day and half a minute (the collector takes one a day).
@@ -190,8 +190,13 @@ function collector(replies = [], skip = () => false) {
   for (let i = 0; i < 5; i++) box.add(300, 50);
   time = queue().next;
   const refusing = collector([{ error: "invalid" }]);
-  await store.outbox(URL_, refusing.send, now).flush();
-  assert.deepEqual([queue().batch, refusing.calls.length], [undefined, 1]);
+  const retry=store.outbox(URL_,refusing.send,now);
+  await retry.flush();
+  assert(!queue().batch.daily);
+  assert.equal(queue().batch.id,refusing.calls[0].id);
+  time=queue().next;
+  await retry.flush();
+  assert.deepEqual([queue().batch, refusing.calls.length], [undefined, 2]);
   // Post records that the collector refuses do not take the counts with them: "invalid" (a collector that does
   // not know schema 6) or "size" (the records made the body too large) leaves the records behind, and the counts
   // go under the same id at the next retry. Nothing was stored for the refused body, so that is no replay.
@@ -309,6 +314,9 @@ function collector(replies = [], skip = () => false) {
   await store.outbox(URL_, async () => Response.json({ error: "quota" }), now).flush();
   assert.equal(queue().heard, true);
   time = queue().next;
+  await store.outbox(URL_, async () => Response.json({ error: "invalid" }), now).flush();
+  assert(!queue().batch.daily);
+  time=queue().next;
   await store.outbox(URL_, async () => Response.json({ error: "invalid" }), now).flush();
   assert.deepEqual([queue().batch, queue().heard], [undefined, undefined], "dropped after invalid: no answer is left over for the next batch");
   for (let i = 0; i < 5; i++) box.add(300, 50);
@@ -482,7 +490,7 @@ for (const [status, answer] of Object.entries(proxies)) {
   await box.flush();
   const b = c.calls[0];
   assert.deepEqual([c.calls.length, b.schema, Object.keys(b).sort().join(), b.posts.length, b.builds, b.detections],
-    [1, 6, "activeDays,builds,chars,detections,id,install,lastDay,manual,posts,schema,scores", 5, [build, later], 5]);
+    [1, 6, "activeDays,builds,chars,daily,detections,id,install,lastDay,manual,posts,schema,scores", 5, [build, later], 5]);
   assert.ok(b.posts.every(r => validRecord(r, time, 2)) && b.posts[0].author.name === "某人" && b.posts[0].approx[0] === "like");
   assert.deepEqual([queue().batch, queue().received, queue().receivedPosts, queue().pending.posts], [undefined, 5, 5, undefined]);
 
@@ -757,7 +765,7 @@ for (const how of ["flush", "post"]) {
   const c = collector(), box = store.outbox(URL_, c.send, now);
   for (let i = 0; i < 5; ++i) box.add(300, 50);
   const legacy = queue();
-  delete legacy.pending.lastDay;
+  delete legacy.pending.lastDay; delete legacy.pending.daily;
   mem.set(QUEUE, JSON.stringify(legacy));
   time += DAY;
   await box.flush();
@@ -766,7 +774,7 @@ for (const how of ["flush", "post"]) {
 
 console.log("Cloud statistics: on until switched off, the first batch after half an hour once it holds five and then one a day, nothing without a collector, ceilings, retries, give-up, post records only after their own yes, and their withdrawal, and records older than the collector keeps left behind one by one passed.");
 
-// Platform counts opt in separately. A mixed pending batch and a redacted
+// Respect explicit platform opt-outs made in 1.3. A mixed pending batch and a redacted
 // retry keep the original totals. A legacy server sees the same id twice.
 {
   mem.clear();
@@ -776,6 +784,7 @@ console.log("Cloud statistics: on until switched off, the first batch after half
     requests.push(b);
     return Response.json(mode?{error:mode}:{id:b.id});
   },now);
+  mem.set(store.PLATFORM_SHARE,"0");
   box.add(220,75,true,"zhihu");
   assert(!queue().pending.platforms);
   mem.set(store.PLATFORM_SHARE,"1");
@@ -801,3 +810,52 @@ console.log("Cloud statistics: on until switched off, the first batch after half
   assert.deepEqual(requests.at(-1),(({platforms,...b})=>b)(requests.at(-2)));
   mem.clear();
 }
+
+// The personal history timezone must not move the reporting boundary.
+const oldZone=process.env.TZ;
+for(const zone of ["America/Los_Angeles","Asia/Tokyo"]){
+  process.env.TZ=zone;
+  mem.clear();
+  time=Date.parse("2026-12-18T15:59:59.999Z");
+  const day=Math.floor((time+8*3600000)/DAY), sink=collector(), box=store.outbox(URL_,sink.send,now);
+  for(let i=0;i<64;i++)box.add(300,45,false,"bili");
+  time++;
+  for(let i=0;i<82;i++)box.add(300,10,false,"zhihu");
+  assert.equal(queue().pending.activeDays,2);
+  time=queue().next;
+  await box.flush();
+  assert.equal(sink.calls.length,1);
+  assert.deepEqual(sink.calls[0].daily,[[day,64,1],[day+1,82,1]]);
+  assert.deepEqual(sink.calls[0].platforms,[82,820,64,2880,0,0,0,0]);
+  assert.equal(sink.calls[0].lastDay,day+1);
+  box.add(100,25,false,"douban");
+  assert.deepEqual(queue().pending.daily,[[day+1,1,0]]);
+  time+=DAY*9;
+  for(let i=0;i<5;i++)box.add(100,25,false,"douban");
+  await box.flush();
+  assert.equal(sink.calls[1].detections,6);
+  assert.deepEqual(sink.calls[1].daily,[[day+10,5,1]]);
+  mem.clear();
+  mem.set(store.PLATFORM_SHARE,"0");
+  mem.set(POSTS,"1");
+  box.add(200,50,false,"zhihu");
+  box.post(record(1),build);
+  box.act("zhihu:answer:1","clicked");
+  box.post(record(1,{where:"page"}),build);
+  assert.equal(queue().pending.posts[0].where,"list");
+  assert.equal(queue().pending.posts[0].act,"clicked");
+  assert.equal(queue().pending.platforms,undefined);
+  const legacy=queue();
+  delete legacy.pending.daily;delete legacy.seenBJ;delete legacy.partialBJ;
+  mem.set(QUEUE,JSON.stringify(legacy));
+  box.add(300,10,false,"bili");
+  assert.equal(queue().pending.daily,undefined,"do not guess the denominator of an old queue");
+  time+=DAY;
+  box.add(300,10,false,"bili");
+  assert.deepEqual(queue().pending.daily,[[day+11,1,1]]);
+}
+if(oldZone==null)delete process.env.TZ;else process.env.TZ=oldZone;
+console.log("Beijing detection calendar, legacy queues, retained opt-outs, offline expiry and list click attribution passed.");
+
+assert.equal(store.statsPrivacyPath("Chrome/140 Safari/537 Edg/140.0"),"privacy/edge/");
+assert.equal(store.statsPrivacyPath("Chrome/140 Safari/537"),"privacy/");
