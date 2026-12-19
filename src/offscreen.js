@@ -1,3 +1,4 @@
+import { reportingClient } from "./reporting-client.js";
 import { record as recordLocal, SOURCES } from "./activity.js";
 import { QUEUE, SHARE, POSTS, PLATFORM_SHARE, EXTRA, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { coverStore, OLD_KEY } from "./cover_store.js";
@@ -21,7 +22,7 @@ import { excerptFromStart, postFromUrl } from "./appeal_rules.js";
 import { cardOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
 
-const outgoing = outbox(endpoint);
+const outgoing = outbox(endpoint, fetch, Date.now, endpoint ? reportingClient(navigator) : undefined);
 function record(source, chars, pct, manual = false, full = false) {
   try {
     if (source === "clear") { outgoing.clear(); forgetCovers(); }

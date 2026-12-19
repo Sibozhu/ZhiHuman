@@ -180,7 +180,8 @@ function leaveOld(pending, time) {
   else withoutPosts(pending);
   return true;
 }
-export function outbox(url, send = fetch, now = Date.now) {
+const knownClient = v => ["chrome", "edge", "other"].includes(v);
+export function outbox(url, send = fetch, now = Date.now, client) {
   const relay = pilot && url===cloud;
   const adaptive = relay || (!!gate && url===cloud);
   const canUseGate = () => adaptive && accelerated() && !posting();
@@ -290,7 +291,7 @@ export function outbox(url, send = fetch, now = Date.now) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -374,6 +375,8 @@ export function outbox(url, send = fetch, now = Date.now) {
         q.install ??= crypto.randomUUID();
         const {detections,manual,activeDays,chars,scores}=q.pending;
         q.batch={schema:4,id:crypto.randomUUID(),install:q.install,detections,manual,activeDays,chars,scores};
+        // Never relabel a retry, including a pre-upgrade batch with no client.
+        if (!pilot && knownClient(client)) q.batch.client = client;
         if (platformSharing() && validPairs(q.pending.platforms,detections)) q.batch.platforms=q.pending.platforms;
         if (validDay(q.pending.lastDay)) q.batch.lastDay = q.pending.lastDay;
         const daily = !pilot && calendarFor(q.pending,time);
@@ -386,6 +389,7 @@ export function outbox(url, send = fetch, now = Date.now) {
       q.pending = empty();
     }
     // Post records that no longer pass (a clock that was set back) are left behind; the counts still go.
+    if (!google || pilot || !knownClient(q.batch.client)) delete q.batch.client;
     if (!platformSharing() || !validPairs(q.batch.platforms,q.batch.detections)) delete q.batch.platforms;
     // Never forward unchecked storage fields. A valid frozen calendar keeps
     // the same identity on a retry, including a retry across midnight.
@@ -467,7 +471,8 @@ export function outbox(url, send = fetch, now = Date.now) {
       // Refused, and nothing of it was stored. If post records went with it ("size": they made it too large;
       // "invalid": a collector that does not take them), they are left behind and the counts go under the same id
       // at the next retry. Plain counts that are refused will never be accepted: do not keep sending them.
-      if ((reply.error==="invalid" || reply.error==="size") && q.batch.platforms) delete saved.batch.platforms;
+      if ((reply.error==="invalid" || reply.error==="size") && q.batch.client) delete saved.batch.client;
+      else if ((reply.error==="invalid" || reply.error==="size") && q.batch.platforms) delete saved.batch.platforms;
       else if ((reply.error==="invalid" || reply.error==="size") && q.batch.schema===6) withoutPosts(saved.batch);
       else if ((reply.error==="invalid" || reply.error==="size") && q.batch.daily) {
         forgetDayCredits(saved);
