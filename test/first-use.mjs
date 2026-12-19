@@ -147,7 +147,10 @@ try {
   const final = await openPanel();
   await final.waitForFunction(() => window.__zhAiDetect.modelReady);
   await click(final, "#btn-model-del");
-  await guide.waitForFunction(()=> document.getElementById("note").textContent.includes("已删除"),{timeout:5000});
+  // The guide is in a background tab. Its DOM receives storage changes
+  // even while Chrome suspends animation frames, so poll on a timer.
+  await guide.waitForFunction(() => localStorage.getItem("model-download-state") === null &&
+    document.getElementById("note").textContent.includes("已删除"), { polling:100, timeout:5000 });
   assert.deepEqual(errors, []);
   console.log("ok   background completion, reopening ready and manual deletion");
 } finally {
