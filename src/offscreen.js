@@ -248,7 +248,7 @@ const feed = initFeed({
 });
 
 // ---- Bilibili cover badges ----
-// Off until the reader turns it on in the side panel, which is also when the content script is registered.
+// Off until the reader turns it on in the welcome tab or side panel, which is also when the content script is registered.
 const biliOn = () => flag("bili-feed", false);
 // After an update the background registers the script again where the switch is on (restoreCovers in
 // src/bilibili_sites.js). The switch lives in this origin's localStorage, which the background cannot read: it asks

@@ -36,7 +36,7 @@ try {
   const errors = [];
   welcome.on("pageerror", e => errors.push(e.message));
   welcome.setDefaultTimeout(10000);
-  const hidden = () => welcome.$eval("#next", el => el.hidden);
+  const hidden = () => welcome.$eval("#note", el => !el.textContent.includes("就绪"));
   assert.ok(await hidden());
   const man = JSON.parse(readFileSync(join(dir, "models/model_manifest.json")));
   assert.ok(man.model.endsWith("-" + readingSamples.model));
@@ -84,11 +84,29 @@ try {
     assert.ok(await welcome.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (process.env.SHOTS) await welcome.screenshot({path:join(process.env.SHOTS, `welcome-${width}.png`),fullPage:true});
   }
-  assert.deepEqual(await welcome.$$eval("article button", els => els.map(e => e.textContent)), ["100% AI","0% AI"]);
-  await welcome.click("article button");
-  assert.ok(await welcome.$("article p.highlight mark"));
-  await welcome.click("article:last-child button");
-  assert.match(await welcome.$eval("article:last-child small", n => n.textContent), /没有检测到/);
+  assert.equal(await welcome.$("article, #sample"), null);
+  assert.deepEqual(await welcome.$$eval(".portal", els => els.map(e => [e.href,e.target,e.rel])),
+    ["https://www.zhihu.com/", "https://www.bilibili.com/", "https://movie.douban.com/"].map(url => [url, "_blank", "noopener noreferrer"]));
+  await welcome.waitForSelector(".landscape.has-valley canvas", { visible:true });
+  await welcome.emulateMediaFeatures([{name:"prefers-reduced-motion",value:"reduce"}]);
+  await welcome.waitForSelector(".has-valley", {hidden:true});
+  assert.ok(await welcome.$eval(".landscape", e => getComputedStyle(e, "::before").maskImage.includes("ink.svg")));
+  assert.equal(await welcome.$eval("#ask", b => b.textContent), "一键授权");
+  await welcome.evaluate(() => {
+    window.requests = [];
+    chrome.permissions.request = async p => {
+      window.requests.push([p.origins, navigator.userActivation.isActive]);
+      return false;
+    };
+  });
+  await welcome.click("#later");
+  assert.deepEqual(await welcome.evaluate(() => window.requests), []);
+  await welcome.click("#ask");
+  await welcome.waitForSelector("#ask:not(:disabled)");
+  assert.deepEqual(await welcome.evaluate(() => window.requests), [[["https://zhuanlan.zhihu.com/*",
+    "https://www.bilibili.com/*", "https://space.bilibili.com/*", "https://search.bilibili.com/*"], true]]);
+  assert.equal(await welcome.evaluate(() => localStorage.getItem("bili-feed")), null);
+  assert.equal(await welcome.evaluate(() => chrome.action.getBadgeText({})), "");
   assert.ok(await welcome.evaluate(() => !localStorage.getItem("outbox-cloud-v4")));
   const click = (page, selector) => page.$eval(selector, el => el.click());
   await welcome.close();
@@ -121,10 +139,10 @@ try {
   await guide.goto(base+"welcome.html");
   await again.close();
   await signal(guide,"ok");
-  await guide.waitForSelector("#next a",{visible:true,timeout:5000}).catch(async e=>{
+  await guide.waitForFunction(() => document.querySelector("#note").textContent.includes("就绪"),{timeout:5000}).catch(async e=>{
     console.log(await guide.evaluate(()=>[document.querySelector("#note").textContent,localStorage.getItem("model-download-state")]));throw e;
   });
-  assert.equal(await guide.$eval("#next a", a => a.href), "https://www.zhihu.com/");
+  assert.equal(await guide.$eval("#site-z", a => a.href), "https://www.zhihu.com/");
   assert.equal(browser.targets().some(t => /^https?:/.test(t.url())), false, "no external tab opened");
   const final = await openPanel();
   await final.waitForFunction(() => window.__zhAiDetect.modelReady);

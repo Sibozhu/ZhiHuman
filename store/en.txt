@@ -2,7 +2,7 @@ Pick what to read on Zhihu, Douban and Bilibili. ZhiHuman is an open-source exte
 
 Getting started
 • First use requires a model download of about 653 MB from ModelScope. Check your data allowance. Follow the welcome page or open ZhiHuman from the toolbar to download the model in the side panel. You can pause and resume.
-• Look for scores beside supported Zhihu answers and Douban reviews. For Bilibili, enable automatic badges in the side panel and grant site access. Scores are based on Chinese subtitles.
+• Look for scores beside supported Zhihu answers and Douban reviews. Use 一键授权 on the welcome page for Zhihu Columns and Bilibili, or grant access later in the side panel. Bilibili checks require sign-in and Chinese subtitles.
 • For other pages, check the current page, select text or paste a passage. The minimum is 200 characters.
 
 Reading a score

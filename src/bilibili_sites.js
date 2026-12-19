@@ -1,5 +1,12 @@
 // Only desktop sites with video covers. Keep optional grants, registration and host wakeups in sync.
-export const BILI_SITES = ["https://www.bilibili.com/*", "https://space.bilibili.com/*", "https://search.bilibili.com/*"];
+const siteNames = new Map([
+  ["https://www.bilibili.com/*", "主站"],
+  ["https://space.bilibili.com/*", "个人空间"],
+  ["https://search.bilibili.com/*", "搜索页"],
+]);
+export const BILI_SITES = [...siteNames.keys()];
+export const siteName = site => siteNames.get(site);
+export const coverSite = url => BILI_SITES.find(site => url?.startsWith(site.slice(0, -1)));
 
 export async function grantedSites(permissions) {
   const allowed = await Promise.all(BILI_SITES.map(origin => permissions.contains({ origins: [origin] })));
@@ -21,6 +28,24 @@ export async function registerCovers(scripting, matches) {
   return added;
 }
 
+// Registration covers the next navigation. A tab can have finished loading before
+// registration (especially during an update). Do not stack styles or restart a live
+// feed. The probe only asks the extension in the top frame, never the page.
+export async function startOpenCovers(api, sites) {
+  if (!sites.length) return;
+  const tabs = await api.tabs.query({ url: sites });
+  await Promise.all(tabs.map(async tab => {
+    if (tab.discarded || tab.frozen || !sites.includes(coverSite(tab.url))) return;
+    const target = { tabId: tab.id };
+    const live = await api.tabs.sendMessage(tab.id, { type: "bili-feed-live" }, { frameId: 0 }).catch(() => false);
+    if (live === true) return;
+    try {
+      await api.scripting.insertCSS({ target, files: ["bilibili_feed.css"] });
+      await api.scripting.executeScript({ target, files: ["bilibili_feed.js"] });
+    } catch { /* tab closed, navigated or lost access */ }
+  }));
+}
+
 // Chrome forgets the script registered above when the extension updates. The background registers it again then
 // (src/background.js), so cover badges do not wait for the side panel to be opened: for the sites still held, and
 // only where the switch is on. Access stays when the switch is turned off, and a script registered then would put
@@ -29,6 +54,9 @@ export async function registerCovers(scripting, matches) {
 export async function restoreCovers(api, switchedOn) {
   const sites = await grantedSites(api.permissions);
   const on = sites.length > 0 && await switchedOn() === true;
-  if (on) await registerCovers(api.scripting, sites);
+  if (on) {
+    await registerCovers(api.scripting, sites);
+    await startOpenCovers(api, sites);
+  }
   return { sites, on, registered: on };
 }

@@ -10,6 +10,8 @@ The extension bundles these runtime dependencies. Each keeps its upstream licens
 | PDF.js (`pdfjs-dist`) | Apache-2.0 | [Apache License 2.0](LICENSES/Apache-2.0.txt) |
 | Adobe CMap resources, shipped with PDF.js for CJK PDFs | BSD-3-Clause | [Adobe CMap license](LICENSES/Adobe-CMaps.txt) |
 
+The welcome page uses a subset of Noto Serif CJK SC Bold (© 2017–2023 Adobe), licensed under the [SIL Open Font License 1.1](site/fonts/notoserifsc-OFL.txt). The package includes this license in `LICENSES/notoserifsc-OFL.txt`.
+
 ## Detection model
 
 The extension includes an ONNX inference graph with external parameter references, a download manifest, and an original self-test fixture. On first use, Chrome downloads the model's published checkpoint (`model.safetensors`, half precision) and tokenizer from the publisher's [ZhiHuman 0.8 (JY-42) release on ModelScope](https://modelscope.cn/models/LuoTuo2023/zhihuman-AI-text-detect-0.8). The files the browser runs are made from that checkpoint on the device (tensors are copied, transposed, or widened to single precision; the result is verified by SHA-256) and the checkpoint is then deleted. Nothing is uploaded.

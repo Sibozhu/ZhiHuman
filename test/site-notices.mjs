@@ -243,6 +243,12 @@ await test("Chrome: installation options and first use are distinct and accessib
     assert.match(steps, /侧边栏查看进度.*关闭引导页和侧边栏后仍会下载.*退出浏览器后.*继续下载/);
     for (const term of ["省流", "蜂窝网络", "离线", "暂停", "续传", "手机热点"]) assert.ok(steps.includes(term), term);
   }
+  for (const html of [guide, read("install/edge/index.html")]) {
+    assert.match(text(html), /一键授权.*个人空间.*搜索页/);
+    assert.match(text(html), /补齐授权/);
+    assert.doesNotMatch(text(html), /点引导页里的示例分数/);
+  }
+  assert.doesNotMatch(text(read("install/firefox/index.html")), /一键授权/);
   assert.match(text(guide), /v1\.0\.0，.*打开侧边栏并下载/);
   assert.ok(guide.includes('href="#manual-install"'));
   assert.equal(guide.split('id="manual-install"').length, 2);
