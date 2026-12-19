@@ -40,85 +40,216 @@ for (const button of document.querySelectorAll("[data-copy-link]")) {
   });
 }
 
-(()=>{
-const el=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
-const hero=el('#stores');
-if(!hero) return;
-const choose=el('#choose'),opts=el('#choices');
-const url={Edge:hero.dataset.edge,Chrome:hero.dataset.chrome};
-const zip=k=>"https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-"+k.toLowerCase()+".zip";
-const svg=body=>'<svg class="logotype" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
-const logos={Chrome:svg('<circle cx="12" cy="12" r="10.2"/><circle cx="12" cy="12" r="4.3"/><path d="M12 7.7h9.1M8.3 14.1 3.6 6.3m12.1 7.8-4.8 8"/>'),Edge:svg('<path fill="currentColor" stroke="none" d="M21.6 17.3A10.75 10.75 0 0 1 2.1 16c-.1-2.9 2.5-6.5 6.3-6.5-4.3 4.8 2.1 13.6 13.2 7.8ZM1.2 12.6A10.8 10.8 0 0 1 12 1.2c6.4 0 10.7 4.8 10.7 10.1 0 3.6-2.4 5-5.7 5-3.9 0-6-1.8-6.6-3.6 1.6 1.2 5.3.8 5.3-1.6 0-2.1-2.1-4-5.6-4-4.3 0-7.2 2.4-8.9 5.5Z"/>'),pc:svg('<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>')};
-const ext='<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>';
-const down='<svg class="down" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m3 6 5 5 5-5"/></svg>';
-const match=()=>['Chrome','Edge'].includes(client());
-const phone=()=>client()==='Phone';
-const names=['Chrome','Edge'];
-const order=()=>client()==='Edge'?names.slice().reverse():names;
-const attrs=' target="_blank" rel="noopener noreferrer"';
-const storeLink=(k,cls,label)=>'<a class="'+cls+'" data-store="'+k+'" href="'+url[k]+'"'+attrs+'>'+label+'</a>';
+// The landing page has one browser decision for the hero, guide, examples and downloads.
+// A missing or unfamiliar user agent is not evidence that an extension cannot run.
+function browserForInstall({ userAgent: ua, maxTouchPoints, brave }) {
+  if (/Mobi|Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouchPoints > 1)) return "Phone";
+  if (/Edg\//.test(ua)) return "Edge";
+  if (/Firefox\//.test(ua)) return "Firefox";
+  if (/OPR\/|Vivaldi\/|YaBrowser\/|DuckDuckGo\/|SamsungBrowser|MicroMessenger|Chromium\/|Electron\//.test(ua) || brave) return "Other";
+  if (/Chrome\//.test(ua)) return "Chrome";
+  return /Macintosh.*Version\/[\d.]+.*Safari\//.test(ua) ? "Safari" : "Other";
+}
 
-const ua=navigator.userAgent;
-const uaKind=/Mobi|Android|iPhone|iPad/.test(ua)?'Phone':/Edg\//.test(ua)?'Edge':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)&&!/OPR\//.test(ua)?'Chrome':'Other';
-const client=()=>uaKind;
-function render(){
- const k=order()[0],ff=client()==='Firefox',mobile=phone();
- const main=mobile?'<button type="button" class="btn primary" data-store-copy="'+k+'">'+logos.pc+'复制 '+k+' 链接</button>':
-  ff?'<a class="btn primary" href="install/firefox/"'+attrs+'>Firefox 临时安装 '+ext+'</a>':
-  match()?storeLink(k,'btn primary',logos[k]+'安装到 '+k+ext):
-  '<button type="button" class="btn primary" aria-haspopup="dialog" data-select>选择浏览器 '+down+'</button>';
- const label=mobile?'其他链接':'其他版本';
- const more='<span class="long">'+label+'</span><span class="short">更多</span>'+down;
- const secondary=client()==='Other'?'<a class="switch-store" href="#other-installs" aria-label="'+label+'">'+more+'</a>':
-  '<button class="switch-store" type="button" aria-label="'+label+'" aria-haspopup="dialog" data-select>'+more+'</button>';
- hero.innerHTML=main+secondary;
- hero.querySelector('[data-select]')?.addEventListener('click',()=>chooser(mobile?'copy':'store'));
- all('#stores [data-store-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.storeCopy));
- const g=el('.home-actions a'), altGuide=el('#other-installs a');
- if(k==='Edge'){
-   g.href='install/edge/';
-   g.firstChild.textContent='Edge 安装指南 ';
-   el('.setup a').href='install/edge/#first-use';
-   altGuide.querySelector('strong').firstChild.textContent='Google Chrome ';
- } else if(ff){
-   g.href='install/firefox/';
-   g.firstChild.textContent='Firefox 安装指南 ';
- }
- const other=k==='Chrome'?'Edge':'Chrome';
- altGuide.lastElementChild.textContent='从商店安装';
- altGuide.href=url[other];
- altGuide.target='_blank';
- altGuide.rel='noopener noreferrer';
+function installHome(hero) {
+  const find = (selector) => document.querySelector(selector);
+  const dialog = find("#choose"), choices = find("#choices"), setup = find(".setup");
+  const current = browserForInstall(navigator);
+  const phone = current === "Phone", safari = current === "Safari";
+  const home = find('link[rel="canonical"]').href;
+  const latest = find(".home-note .channel-version").href;
+  const svg=body=>'<svg class="logotype" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+body+'</svg>';
+  const logos={Chrome:svg('<circle cx="12" cy="12" r="10.2"/><circle cx="12" cy="12" r="4.3"/><path d="M12 7.7h9.1M8.3 14.1 3.6 6.3m12.1 7.8-4.8 8"/>'),Edge:svg('<path fill="currentColor" stroke="none" d="M21.6 17.3A10.75 10.75 0 0 1 2.1 16c-.1-2.9 2.5-6.5 6.3-6.5-4.3 4.8 2.1 13.6 13.2 7.8ZM1.2 12.6A10.8 10.8 0 0 1 12 1.2c6.4 0 10.7 4.8 10.7 10.1 0 3.6-2.4 5-5.7 5-3.9 0-6-1.8-6.6-3.6 1.6 1.2 5.3.8 5.3-1.6 0-2.1-2.1-4-5.6-4-4.3 0-7.2 2.4-8.9 5.5Z"/>'),pc:svg('<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>')};
+  const ext='<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 13 13 3M3.5 3h9.5v9.5"/></svg>';
+  const down='<svg class="down" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m3 6 5 5 5-5"/></svg>';
+  const copyIcon = svg('<rect x="8" y="8" width="12" height="13" rx="2.4"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>');
+  const eye = svg('<path d="M2 12q10-15 20 0Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/>');
+  const compass = svg('<circle cx="12" cy="12" r="10"/><path d="m17 7-3 7-7 3 3-7z"/>');
+  const browsers = {
+    Chrome: { name: "Google Chrome", store: hero.dataset.chrome, via: "Chrome Web Store", setup: "#auto-mark", icon: logos.Chrome },
+    Edge: { name: "Microsoft Edge", store: hero.dataset.edge, via: "Microsoft Edge Add-ons", setup: "#first-use", icon: logos.Edge },
+    Firefox: { name: "Firefox", store: null, via: "临时载入扩展", setup: "#first-use", icon: compass },
+  };
+  const guide = (key) => "install/" + key.toLowerCase() + "/";
+  const browser = browsers[current];
+  const otherBrowsers = Object.entries(browsers).filter(([key]) => key !== current);
+  const extras = [...find("#other-installs").querySelectorAll("[data-channel]")];
+
+  // Only fixed labels, packaged icons and URLs from the site generator enter this markup.
+  const arrow = '<span class="arrow" aria-hidden="true">→</span>';
+  function link(url, text, css = "") {
+    const target = url.startsWith("#") ? "" : ' target="_blank" rel="noopener noreferrer"';
+    return '<a href="' + url + '" class="' + css + '"' + target + '>' + text + '</a>';
+  }
+  const copyButton = (addr, text, css = "btn primary") =>
+    '<button type="button" class="' + css + '" data-copy-address="' + addr + '">' + text + '</button>';
+  const action = (address, text) => link(address, text, "btn primary");
+  const copyHome = copyButton(home, copyIcon + "复制本页链接");
+  function instructions() {
+    if (browser) {
+      const firefox = current === "Firefox";
+      const heading = firefox ? "在 Firefox 里，怎么看分数？" : "安装后，怎么开启自动标记？";
+      const details = firefox
+        ? "点工具栏里的人乎图标，打开侧栏准备模型。就绪后，知乎回答旁会出现分数。看 B 站视频时，请登录后在视频页用侧栏检测中文字幕。"
+        : "打开 " + current + " 里的人乎侧边栏。模型就绪后，知乎和豆瓣上满 200 字的内容会自动标记。知乎专栏和 B 站还需授权，可在「自动标记」里开启。";
+      return {
+        primary: browser.store ? action(browser.store, browser.icon + "安装到 " + current + ext) : action(guide(current), "Firefox 临时安装 " + ext),
+        hint: firefox && !browser.store ? "重启 Firefox 后，需重新载入扩展。" : "",
+        lower: action(guide(current), current + " 安装指南" + arrow),
+        note: '<button type="button" class="bare" aria-haspopup="dialog" data-zip>' +
+          (browser.store ? "商店打不开？用 ZIP 安装" : "下载 Firefox ZIP") + "</button>　" +
+          link(latest, "GitHub 最新版 ↗", "channel-version"),
+        heading,
+        details: details + " " + link(guide(current) + browser.setup, (firefox ? "Firefox 使用指南" : "设置指南") + " →"),
+      };
+    }
+    if (safari) return {
+      primary: action("#install", eye + "先看效果 ↓"),
+      hint: "人乎暂无 Safari 扩展。你可以直接试试下方的示例。",
+      lower: copyHome,
+      note: "人乎暂无 Safari 扩展，请用 Chrome 或 Edge 打开本页。",
+      heading: "不换浏览器，也能检测吗？",
+      details: "可以。用 " + link(guide("macos"), "Mac 桌面版") +
+        " 就能检测 Safari 里选中的文字或框选的屏幕内容。要在网页上自动显示分数，请用 Chrome 或 Edge 安装扩展。",
+    };
+    if (phone) return {
+      primary: copyButton(home, logos.pc + "复制安装链接"),
+      hint: "人乎扩展需要在电脑上安装。",
+      lower: copyButton(home, copyIcon + "复制安装链接"),
+      note: "把链接发到电脑，用 Chrome 或 Edge 打开。",
+      heading: "在电脑上怎么安装？",
+      details: "在电脑上打开官网，点击对应的商店按钮。安装后打开侧边栏，等模型准备好。用 Firefox 时，可按 Firefox 安装指南临时载入。",
+    };
+    return {
+      primary: action("#other-installs", logos.pc + "查看支持的浏览器" + down),
+      hint: "暂未识别当前浏览器。可用 Chrome 或 Edge 安装。",
+      lower: action("#other-installs", "查看安装方式" + arrow),
+      note: "可用 Chrome、Edge 或 Firefox。",
+      heading: "哪些浏览器支持自动标记？",
+      details: "Chrome 和 Edge 可从商店安装。Firefox 目前可临时载入，重启后需重新载入。其他浏览器请先确认是否支持这些扩展。",
+    };
+  }
+
+  const ui = instructions();
+  hero.innerHTML = ui.primary + '<button type="button" class="switch-store" aria-label="其他版本" aria-haspopup="dialog">' +
+    '<span class="long">其他版本</span><span class="short">更多</span>' + down + '</button>';
+  find("#compat").textContent = ui.hint;
+  if (ui.hint) hero.firstElementChild.setAttribute("aria-describedby", "compat");
+  const other = current === "Other" ? "" : link("#other-installs", "其他版本 ↓", "btn");
+  find(".home-actions").innerHTML = ui.lower + other;
+  find(".home-note").innerHTML = ui.note;
+  setup.id = "setup";
+  setup.querySelector("summary").textContent = ui.heading;
+  setup.querySelector("div").innerHTML = ui.details;
+  // The examples redraw on every tab or score toggle. Share the destination, not a one-time DOM edit.
+  const examples = find("#platforms");
+  examples.dataset.guide = browser ? guide(current) + browser.setup : "#setup";
+  examples.dataset.browser = current;
+
+
+  const row = find("#other-installs");
+  row.innerHTML = otherBrowsers.map(([key, opt]) => {
+    const store = browser && opt.store;
+    const label = !opt.store ? opt.via : store ? "从商店安装" : "查看安装指南";
+    return link(store || guide(key), "<strong>" + opt.name + " " + arrow + "</strong><span>" + label + "</span>");
+  }).join("");
+  row.append(...extras);
+  row.dataset.columns = row.children.length;
+
+  let timeout, copyId = 0;
+  function hideMessage() {
+    copyId++;
+    clearTimeout(timeout);
+    find("#snack").replaceChildren();
+    dialog.querySelector(".feedback").replaceChildren();
+  }
+  async function copy(url) {
+    hideMessage();
+    const id = copyId;
+    const box = dialog.open ? dialog.querySelector(".feedback") : find("#snack");
+    try {
+      await navigator.clipboard.writeText(url);
+      if (id !== copyId) return;
+      box.textContent = url !== home ? "已复制，请在对应的浏览器中打开。" :
+        phone ? "已复制官网链接，请发到电脑上打开。" : "已复制，请粘贴到 Chrome 或 Edge 的地址栏。";
+      timeout = setTimeout(hideMessage, 3600);
+    } catch {
+      if (id !== copyId) return;
+      const input = document.createElement("input");
+      input.readOnly = true;
+      input.value = url;
+      input.setAttribute("aria-label", "手动复制链接");
+      const close = document.createElement("button");
+      close.textContent = "关闭";
+      close.onclick = hideMessage;
+      box.textContent = "请手动复制下方链接";
+      box.append(input, close);
+      input.focus();
+      input.select();
+      input.setSelectionRange(0, url.length);
+    }
+  }
+  function show(title, html) {
+    hideMessage();
+    find("#choose-label").textContent = title;
+    choices.innerHTML = html;
+    dialog.showModal();
+  }
+  function showAlternatives() {
+    const handoff = phone || safari;
+    const title = phone ? "复制链接，在电脑上打开" : safari ? "复制链接，在对应浏览器中打开" : "其他版本";
+    const entries = current === "Other" ? [] : otherBrowsers.map(([key, opt]) => {
+      const url = opt.store || guide(key);
+      const label = opt.icon + "<span>" + opt.name + "<small>" + (opt.store ? opt.via : "临时安装指南") + "</small></span>";
+      return handoff ? copyButton(new URL(url, home).href, label + copyIcon, "pick") : link(url, label + ext, "pick");
+    });
+    for (const a of extras) {
+      if (current !== "Other" && !(safari && a.dataset.channel === "macos")) continue;
+      const text = a.querySelector("strong").firstChild.textContent.trim();
+      const brief = a.lastElementChild.textContent;
+      entries.push(link(a.getAttribute("href"), logos.pc + "<span>" + text + "<small>" + brief + "</small></span>" + ext, "pick"));
+    }
+    show(title, entries.join("") + link("#other-installs", "全部安装方式 ↓", "more"));
+  }
+  function showZip() {
+    const name = "zhihuman-" + current.toLowerCase() + ".zip";
+    const instructions = current === "Firefox"
+      ? "不用解压。在 Firefox 打开 <code>about:debugging#/runtime/this-firefox</code>，点「临时载入附加组件」并选择 ZIP。重启后需重新载入。"
+      : "解压后，按 " + current + " 的安装指南加载扩展。手动安装的版本需要自行更新。";
+    show(current + " 手动安装",
+      link(latest + "/download/" + name, browser.icon + "<span>下载 " + current + " ZIP<small>" + name + "</small></span>" + ext, "pick") +
+      '<p class="explain">' + instructions + "</p>" +
+      link(guide(current) + "#manual-install", "查看 " + current + " 安装指南 →", "more"));
+  }
+
+  hero.querySelector(".switch-store").onclick = showAlternatives;
+  if (browser) find("[data-zip]").onclick = showZip;
+  const why = find(".academic-note a");
+  if (current !== "Chrome") {
+    why.setAttribute("aria-haspopup", "dialog");
+    why.onclick = (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      show("为什么不能用于学术审查？", find("#academic-info").innerHTML);
+    };
+  }
+  for (const group of [hero, find(".home-actions"), choices]) {
+    group.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-copy-address]");
+      if (button) copy(button.dataset.copyAddress);
+    });
+  }
+  choices.addEventListener("click", (event) => {
+    if (event.target.closest('a[href="#other-installs"]')) dialog.close();
+  });
+  dialog.querySelector(".x").onclick = () => dialog.close();
+  dialog.addEventListener("close", hideMessage);
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+  });
 }
-let done;
-async function copy(k){
- const feedback=choose.open?el('.feedback'):el('#snack');
- clearTimeout(done);feedback.replaceChildren();
- try{await navigator.clipboard.writeText(url[k]);feedback.textContent='已复制 '+k+' 链接，请在电脑上打开。';done=setTimeout(()=>feedback.replaceChildren(),3500)}
- catch{const input=document.createElement('input');input.readOnly=true;input.value=url[k];input.setAttribute('aria-label',k+' 安装链接');feedback.append('请选择并复制链接',input);input.select();input.focus()}
-}
-function chooser(purpose){
- const share=purpose==='copy',manual=purpose==='zip';
- el('#choose-label').textContent=share?'复制安装链接，在电脑上打开':manual?'下载 ZIP，手动安装':match()?'其他版本':'安装人乎';
- el('.feedback').replaceChildren();
- opts.innerHTML=order().filter(n=>manual||!match()||n!==client()).map(k=>{
-  const label=logos[k]+'<span>'+(k==='Edge'?'Microsoft Edge':'Google Chrome')+(client()===k?'<span class="match">当前浏览器</span>':'')+'<small>'+(manual?'zhihuman-'+k.toLowerCase()+'.zip':share?'复制商店链接':k==='Edge'?'Microsoft Edge Add-ons':'Chrome Web Store')+'</small></span>'+ext;
-  return share?'<button class="pick" data-store-copy="'+k+'">'+label+'</button>':manual?'<a class="pick" href="'+zip(k)+'"'+attrs+'>'+label+'</a>':storeLink(k,'pick',label);
- }).join('')+(share||manual?'':'<a class="pick" href="install/firefox/"'+attrs+'>'+logos.pc+'<span>Firefox<small>临时载入扩展</small></span>'+ext+'</a><button type="button" class="pick" id="pick-zip">'+down+'<span>手动安装 ZIP<small>Chrome 与 Edge</small></span>'+down+'</button>')+'<a href="#other-installs" class="more">油猴、DSH Web 与 macOS ↓</a>';
- if(el('#pick-zip'))el('#pick-zip').onclick=()=>chooser('zip');
- all('#choices [data-store-copy]').forEach(b=>b.onclick=()=>copy(b.dataset.storeCopy));
- opts.querySelector('.more').onclick=()=>choose.close();
- if(!choose.open)choose.showModal();else choose.querySelector('.pick')?.focus();
-}
-el('.home-note a').onclick=e=>{
- if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
- e.preventDefault();chooser('zip');
-};
-choose.querySelector('.x').onclick=()=>choose.close();
-choose.onclick=e=>{
- if(e.target!==choose)return;
- const r=choose.getBoundingClientRect();
- if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)choose.close();
-};
-render();
-})();
+
+const storeActions = document.getElementById("stores");
+if (storeActions) installHome(storeActions);

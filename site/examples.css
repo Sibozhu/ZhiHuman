@@ -275,3 +275,32 @@ html:has(#reader[open]) { overflow: hidden }
  .zh-list .wide-snippet { display: none }
  .zh-list .brief-snippet { display: inline }
 }
+
+/* Home installation controls and alternative channels. */
+#compat{margin:0;position:relative;top:15px;height:0;line-height:1.65;font-size:14px;color:var(--ink-2);text-wrap:balance;letter-spacing:.01em}
+#compat:empty{display:none}
+#stores .btn svg.logotype,.home-actions .btn svg.logotype{width:18px;height:18px}
+#stores button,.home-actions button{font-family:var(--sans)}
+#install-copy .home-note{line-height:1.85}
+#install-copy button.bare{padding:0;border:0;font:inherit;color:var(--blue);background:none;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#install-copy button.bare:hover{color:var(--ink)}
+#setup{scroll-margin-top:120px}#setup[open] summary{color:var(--blue)}
+#choose p.explain{padding:10px 14px;margin:0 0 8px;line-height:1.8;color:var(--ink-2);font-size:14px;overflow-wrap:anywhere}
+#choose p.explain code{white-space:normal}
+#choose .pick>span{flex:1}
+#choose .pick>svg{flex-shrink:0}
+#other-installs[data-columns="6"]{grid-template-columns:repeat(6,minmax(0,1fr))}
+#snack{width:max-content;max-width:92vw;bottom:32px;box-shadow:0 6px 42px #0e223129}
+#snack input,.feedback input{padding:7px;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:4px}
+#snack button,.feedback button{font:inherit;color:inherit;padding:3px 5px;background:none;border:0;cursor:pointer;text-decoration:underline}
+@media(max-width:1020px){#other-installs[data-columns="6"]{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){
+ #compat{font-size:12px;top:12px;max-width:340px;margin-inline:auto}
+ #other-installs[data-columns="6"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:590px) and (max-height:510px) and (min-width:500px){#stores .btn svg.logotype{display:none}#stores .switch-store{padding-inline:0}}
+@media(min-width:1021px){#other-installs[data-columns="5"]{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:1020px) and (min-width:701px){#other-installs[data-columns="5"]{grid-template-columns:repeat(6,minmax(0,1fr))}#other-installs[data-columns="5"] a{grid-column:span 2}#other-installs[data-columns="5"] a:nth-child(-n+2){grid-column:span 3}}
+@media(max-width:700px){#other-installs[data-columns="5"]{grid-template-columns:repeat(2,minmax(0,1fr))}#other-installs[data-columns="5"] a:last-child{grid-column:1/-1}}
+@media(max-width:376px){#install-copy .home-actions .btn{padding-inline:11px;gap:7px;font-size:13px}#compat{max-width:235px}}
+@media(max-height:510px) and (min-width:500px){#compat{top:8px;font-size:12px}}

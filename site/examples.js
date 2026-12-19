@@ -131,7 +131,21 @@
     d3: ["电影里的渡口，就在我家楼下", "夏末放映室", 2, "126", "18"],
     d2: ["关于离别，关于故乡", "浅滩", 0, "63", "12"],
   };
-  const guides = (p) => `<a class="p-guide" href="install/chrome/#${sites[p].link}">${sites[p].name}指南 →</a>`;
+  function guides(p) {
+    const { browser, guide } = $try.dataset;
+    if (!browser || browser === "Chrome") {
+      return `<a class="p-guide" href="install/chrome/#${sites[p].link}">${sites[p].name}指南 →</a>`;
+    }
+    const label = guide === "#setup" ? "怎么用" : browser + " 使用指南";
+    return `<a class="p-guide" href="${guide}">${label} →</a>`;
+  }
+  for (const pane of [$try, readBox]) {
+    pane.addEventListener("click", (e) => {
+      if (!e.target.closest('.p-guide[href="#setup"]')) return;
+      if (readBox.open) readBox.close();
+      $("setup").open = true;
+    });
+  }
   const dots = `<svg data-zh-dots width="20" height="8" viewBox="0 0 20 8" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="2.25" opacity=".45"/><circle cx="10" cy="4" r="2.25" opacity=".72"/><circle cx="17" cy="4" r="2.25"/></svg>`;
   function summary(id) {
     const s = scores[id];

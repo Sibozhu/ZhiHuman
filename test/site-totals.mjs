@@ -115,10 +115,53 @@ try {
   await page.goto(pathToFileURL(home).href);
   assert.match(await page.$eval("#stores .primary", n => n.href), /^https:\/\/microsoftedge\.microsoft\.com\//);
   await page.click("#stores .switch-store");
-  assert.equal(await page.$eval("#choices [data-store]", n=>n.dataset.store),"Chrome");
-  await page.click("#pick-zip");
-  assert.equal((await page.$$('#choices a[href$=".zip"]')).length,2);
+  assert.match(await page.$eval("#choices .pick", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
   await page.keyboard.press("Escape");
+  for (const [key, ua, dest] of [
+    ["Edge", "Chrome/150.0 Edg/150.0", "#first-use"],
+    ["Chrome", "Chrome/150.0", "#zhihu"],
+    ["Firefox", "Firefox/148.0", "#first-use"],
+  ]) {
+    await page.setUserAgent("Mozilla/5.0 " + ua);
+    await page.goto(pathToFileURL(home).href);
+    const base = "install/" + key.toLowerCase() + "/";
+    assert.equal(await page.$eval(".home-actions .primary", n => n.getAttribute("href")), base);
+    assert.equal(await page.$eval(".p-guide", n => n.getAttribute("href")), base + dest);
+    assert.equal(await page.$$eval("#other-installs a", ns => ns.length), 5);
+    if (key === "Firefox") assert.match(await page.$eval("#compat", n => n.textContent), /重启/);
+    await page.click("[data-zip]");
+    const zip = "https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-" + key.toLowerCase() + ".zip";
+    assert.deepEqual(await page.$$eval('#choices a[href$=".zip"]', ns => ns.map(n => n.href)), [zip]);
+    assert.equal(await page.$eval("#choices .more", n => n.getAttribute("href")), base + "#manual-install");
+    await page.keyboard.press("Escape");
+  }
+  await page.setUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15");
+  await page.goto(pathToFileURL(home).href);
+  assert.match(await page.$eval("#compat", n => n.textContent), /暂无 Safari 扩展/);
+  assert.equal(await page.$eval("#stores .primary", n => n.hash), "#install");
+  await page.click("#stores .primary");
+  assert.equal(new URL(page.url()).hash, "#install");
+  await page.click('[data-site="b"]');
+  await page.click("#scene-list [data-open]");
+  await page.click("#reader .p-guide");
+  assert.ok(await page.$eval("#setup", n => n.open && n.querySelector("a").getAttribute("href") === "install/macos/"));
+  assert.equal(await page.$eval("#reader", n => n.open), false);
+  await page.click(".academic-note a");
+  assert.match(await page.$eval("#choose[open]", n => n.textContent), /不支持用于学术审查/);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw Error("denied"); } } });
+  });
+  await page.click(".home-actions .primary");
+  assert.equal(await page.$eval("#snack input", n => n.value), "https://zhihuman.web.app/");
+  await page.click("#snack button");
+  await page.click("#stores .switch-store");
+  assert.equal(await page.$$eval("#choices [data-copy-address]", ns => ns.length), 3);
+  await page.keyboard.press("Escape");
+  await page.setUserAgent("Mozilla/5.0 ExampleBrowser/1.0");
+  await page.goto(pathToFileURL(home).href);
+  assert.equal(await page.$eval("#stores .primary", n => n.hash), "#other-installs");
+  assert.equal(await page.$$eval("#other-installs a", ns => ns.length), 6);
   await page.setUserAgent("Mozilla/5.0 Android Mobile");
   await page.goto(pathToFileURL(home).href);
   await page.setViewport({ width: 320, height: 568 });
@@ -126,7 +169,7 @@ try {
     Object.defineProperty(navigator, "clipboard", {value: { writeText: async url => { window.copied = url; } }});
   });
   await page.click("#stores .primary");
-  assert.equal(await page.evaluate(() => window.copied), await page.$eval("#stores", n => n.dataset.chrome));
+  assert.equal(await page.evaluate(() => window.copied), "https://zhihuman.web.app/");
   const read = () => page.$$eval("[data-count],[data-chars],[data-mean]", nodes => nodes.map(n => n.textContent));
   assert.deepEqual(await read(), ["235","315,762","30.0"]);
   await page.evaluate(() => {
