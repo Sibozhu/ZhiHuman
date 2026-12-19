@@ -168,8 +168,20 @@ await test("the privacy page has the appeals section in place of the allowlist's
   // page's shape).
   const section = p.slice(p.indexOf('<h2 id="appeals">'), p.indexOf("<h2", p.indexOf('<h2 id="appeals">') + 1));
   assert.match(section, /^<h2 id="appeals">申诉公示<\/h2>\n<p>[^\n]*公开显示[^\n]*Cloudflare[^\n]*Google[^\n]*<\/p>\n<details>\n<summary>细节<\/summary>/);
-  const details = section.slice(section.indexOf("<details>"));
-  for (const s of ["Cloud Firestore", "Cloudflare, Inc.（美国）", "不写原因", "只选原因，不写说明", "原因会保存，由维护者处理", "不让搜索引擎收录", "没有数据下载或导出接口", "这个编号也不会交给 Cloudflare"]) assert.ok(details.includes(s), s);
+  // Keep both the original and shortened disclosures valid. Require the limits (只、不、没有)
+  // alongside the actions they qualify, in the relevant paragraph of this disclosure.
+  const details = section.slice(section.indexOf("<details>"), section.indexOf("</details>"));
+  for (const s of ["Cloud Firestore", "Cloudflare, Inc.（美国）", "这个编号也不会交给 Cloudflare"]) assert.ok(details.includes(s), s);
+  const paragraphs = Array.from(details.matchAll(/<p>([\s\S]*?)<\/p>/g), m => m[1].replace(/<[^>]+>|\s+/g, ""));
+  const visibility = paragraphs.find(s => s.includes("撤下")) ?? "";
+  assert.match(visibility, /撤下(?:后)?只(?:写|显示)「这条申诉已由维护者删除。?」(?:，不写原因)?。/, "撤下后只公开删除提示");
+  assert.match(visibility, /不开放搜索收录|不让搜索引擎收录/, "申诉不开放搜索收录");
+  assert.match(visibility, /不开放(?:搜索收录或)?导出|没有数据下载或导出接口/, "申诉不开放导出");
+
+  const reporting = paragraphs.find(s => s.includes("举报") && s.includes("原因")) ?? "";
+  assert.match(reporting, /(?:举报|[，。；])只选原因(?:，不写说明)?[，。]/, "举报只选原因");
+  assert.match(reporting, /[，。；](?:保存原因|原因会保存)/, "保存举报原因");
+  assert.match(reporting, /[，。；](?:由维护者处理|维护者核实(?:违法或侵权)?后删除)/, "举报由维护者处理");
   // How many reports hide an appeal, and what happens after, are not told (owner's decision of 2026-12-16).
   for (const s of ["自动隐藏", "只隐藏这一段", "只交给维护者", "3 个不同的浏览器", "3 个浏览器"]) assert.ok(!p.includes(s), s);
 });
