@@ -29,7 +29,7 @@ export const FIRST = QUICK ? 60000 : 30 * 60000;
 // next check after the fifth is counted (offscreen.js sets the alarm when the count reaches five). Later batches the same.
 export const MIN_DETECTIONS = 5;
 // After a delivery the next batch is due a day and a random part of six hours later, so that batches do not leave
-// at the same hour every day. The collector takes one batch a day from an installation: never sooner than a day and
+// at the same hour every day. The regular lane takes one batch a day per installation: never sooner than a day and
 // half a minute.
 export const SPREAD = 6 * 3600000;
 const after = () => DAY + 30000 + Math.floor(Math.random() * (SPREAD - 30000));
@@ -55,7 +55,9 @@ export const choice = () => stored(SHARE);
 // that was counted (see `add`), nor with fewer than MIN_DETECTIONS detections, and switching them off deletes what
 // was waiting and the installation's random number.
 export const sharing = () => !!endpoint && (pilot ? choice() === true : choice() !== false);
-export const accelerated = () => (pilot || !!gate) && sharing() && stored(EXTRA)===true;
+// Only the pilot has a separate opt-in. Keep an explicit refusal from an
+// older release, including after the main switch is turned off and back on.
+export const accelerated = () => sharing() && (pilot ? stored(EXTRA) === true : !!gate && stored(EXTRA) !== false);
 export const statsPrivacyPath = (ua) => /\bEdg\//.test(ua) ? "privacy/edge/" : "privacy/";
 export const PLATFORM_SHARE = "share-platforms-v1";
 export const platformSharing = () => !!cloud && !pilot && sharing() && stored(PLATFORM_SHARE) !== false;
@@ -181,7 +183,7 @@ function leaveOld(pending, time) {
 export function outbox(url, send = fetch, now = Date.now) {
   const relay = pilot && url===cloud;
   const adaptive = relay || (!!gate && url===cloud);
-  const optedIn = () => adaptive && accelerated() && !posting();
+  const canUseGate = () => adaptive && accelerated() && !posting();
   const google = relay || /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url);
   let controller, viaGate=false;
   const canSend = () => url && sharing();
@@ -236,7 +238,7 @@ export function outbox(url, send = fetch, now = Date.now) {
       a.platforms[i+1]+=score;
     }
     a.detections++; a.chars += chars; a.scores[score]++;
-    if(adaptive && q.confirmed && q.earlyAvailable && optedIn() && !q.suppressed &&
+    if(adaptive && q.confirmed && q.earlyAvailable && canUseGate() && !q.suppressed &&
        !q.candidate && a.detections>=50) q.candidate=time+mergeDelay();
     if(relay && q.confirmed){
       track(q,time);
@@ -321,11 +323,11 @@ export function outbox(url, send = fetch, now = Date.now) {
       latest.confirmed = now();
       latest.next = latest.confirmed + after();
       if(adaptive){
-        latest.earlyAvailable=available && (relay || optedIn());
+        latest.earlyAvailable=available && (relay || canUseGate());
         delete latest.suppressed;
         delete latest.candidate;
         delete latest.studyWindow;
-        if(latest.pending.detections>=50 && latest.earlyAvailable && optedIn())latest.candidate=now()+mergeDelay();
+        if(latest.pending.detections>=50 && latest.earlyAvailable && canUseGate())latest.candidate=now()+mergeDelay();
       }
     }
     delete latest.regularAt;
@@ -403,7 +405,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     q.next = time + (unreachable(q) ? DAY : Math.min(6*3600000,60000*2**Math.min(q.attempt,9)));
     // Only pure totals with a recent detection date can use the new route.
     // Never expose posts or a previously frozen detailed batch to the relay.
-    const signed = relay || (optedIn() && q.batch.schema===4 && validDay(q.batch.lastDay));
+    const signed = relay || (canUseGate() && q.batch.schema===4 && validDay(q.batch.lastDay));
     const early = signed && !!q.regularAt && time<q.regularAt;
     if(early){
       // If the ACK is lost, confirm the very same id via the regular lane
@@ -479,7 +481,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     } finally { controller = null; }
   }
   function stopExtra(){
-    if(viaGate && !optedIn()) controller?.abort();
+    if(viaGate && !canUseGate()) controller?.abort();
   }
   function revokePlatforms(){
     controller?.abort();

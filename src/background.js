@@ -27,7 +27,7 @@ async function ensureHost() {
   creating ??= ext.offscreen.createDocument({
     url: "offscreen.html", reasons: __PULSE_TEST__ || __PULSE_URL__ ? ["WORKERS", "LOCAL_STORAGE"] : ["WORKERS"],
     justification: "Runs the on-device text detection model so page badges can appear while the side panel is closed." +
-      (__PULSE_TEST__ || __PULSE_URL__ ? " Unless the user has turned anonymous usage statistics off, it also reads the locally stored statistics queue to send the daily batch." : ""),
+      (__PULSE_TEST__ || __PULSE_URL__ ? " Unless the user has turned anonymous usage statistics off, it also reads the locally stored statistics queue to send scheduled batches." : ""),
   }).finally(() => { creating = null; });
   await creating;
 }

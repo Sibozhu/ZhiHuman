@@ -79,7 +79,7 @@ await test("Edge privacy notice covers the store build and both existing extensi
   const index = read("privacy/index.html");
   assert.ok(index.includes('href="edge/"') && index.includes('href="edge/#stats"'));
   assert.ok(edge.includes("Microsoft Edge 版隐私政策") && !edge.includes("Chrome 正式版"));
-  for (const text of ["使用统计默认开启", "提前回传和分享帖子信息默认关闭", "1.4.0 起包含分日和分平台数据", "随机安装编号", "提前回传", "作者昵称", "长期保存", "删除", "Cloudflare", "Google", "ModelScope", "English summary"])
+  for (const text of ["使用统计默认开启", "分享帖子信息默认关闭", "提前回传随使用统计默认开启", "1.4.0 起包含分日和分平台数据", "随机安装编号", "提前回传", "作者昵称", "长期保存", "删除", "Cloudflare", "Google", "ModelScope", "English summary"])
     assert.ok(edge.includes(text), text);
   for (const [, id] of edge.matchAll(/href="#([a-zA-Z0-9_-]+)"/g))
     assert.ok(edge.includes('id="' + id + '"'), id);
@@ -143,7 +143,8 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   assert.deepEqual(ids, ["local", "stats", "adaptive", "sync-pilot", "usage", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
   assert.equal((POLICY.match(/<details\b/g) ?? []).length, 11);
   const adaptive = POLICY.split('id="adaptive"')[1].split('id="sync-pilot"')[0];
-  for(const rule of [/默认关闭/, /Cloudflare/, /50 次新检测/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
+  for(const rule of [/提前回传随使用统计默认开启/, /Cloudflare/, /50 次新检测/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
+  assert.doesNotMatch(adaptive, /关掉提前回传|「允许提前回传一批」默认关闭/);
   const pilot = POLICY.split('id="sync-pilot"')[1].split('id="usage"')[0];
   for (const s of ["都默认关闭", "Cloudflare", "正式汇总", 'href="#adaptive"', "试算和请求计数不上传"]) assert.ok(pilot.includes(s), s);
   assert.ok(!/<details[^>]*\sopen\b/.test(POLICY), "none opened in the source");

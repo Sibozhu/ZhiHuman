@@ -36,7 +36,7 @@ function collector(replies = [], skip = () => false) {
     if (forced === "lost") { seen.set(b.id, opts.body); if (b.schema === 6) stored.set(b.id, b.posts.filter((r) => !skip(r) && inWindow(r, time)).length); throw Error("reply lost"); }
     if (forced) return Response.json(forced);
     if ("lastDay" in b) assert.ok(Number.isSafeInteger(b.lastDay) && b.lastDay >= 0 && b.lastDay <= 1000000);
-    const keys = Object.keys(b).filter(k => k !== "lastDay" && k !== "daily").sort().join();
+    const keys = Object.keys(b).filter(k => k !== "lastDay" && k !== "daily" && k !== "platforms").sort().join();
     const ok = b.schema === 4 ? keys === "activeDays,chars,detections,id,install,manual,schema,scores" :
       b.schema === 6 && keys === "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores" && acceptablePosts(b.posts, b.builds, b.detections, time);
     if (!ok || b.detections < store.MIN_DETECTIONS || b.detections > LIMITS.detections || b.chars > LIMITS.chars || b.activeDays > LIMITS.activeDays) return Response.json({ error: "invalid" });
@@ -828,6 +828,7 @@ for(const zone of ["America/Los_Angeles","Asia/Tokyo"]){
   assert.deepEqual(sink.calls[0].daily,[[day,64,1],[day+1,82,1]]);
   assert.deepEqual(sink.calls[0].platforms,[82,820,64,2880,0,0,0,0]);
   assert.equal(sink.calls[0].lastDay,day+1);
+  assert.ok(!queue().batch, "receipt accepted with both optional fields");
   box.add(100,25,false,"douban");
   assert.deepEqual(queue().pending.daily,[[day+1,1,0]]);
   time+=DAY*9;

@@ -76,7 +76,7 @@ export function mountCommunity({ privacy = "" } = {}) {
     el("note-ok").textContent="同意分享汇总";
     el("note-off").textContent="不用了";
   }
-  if(pilot || gate){
+  if(pilot){
     const row=make("label","","sw");
     extra=make("input","","tog");
     extra.type="checkbox";extra.id="pilot-extra";
@@ -84,16 +84,14 @@ export function mountCommunity({ privacy = "" } = {}) {
     help=make("p","","hint");
     help.id="pilot-help";extra.setAttribute("aria-describedby",help.id);
     progress.after(row,help);
-    if(pilot){
-      const study=make("details","","more");
-      summary=make("div","","hint");
-      study.append(make("summary","本机内测记录"),summary);
-      help.after(study);
-    }
+    const study=make("details","","more");
+    summary=make("div","","hint");
+    study.append(make("summary","本机内测记录"),summary);
+    help.after(study);
     extra.onchange=()=>{localStorage.setItem(EXTRA,extra.checked?"1":"0");refresh();};
   }
   if (gate) for (const el of [document.querySelector("#stats-note p"),document.querySelector("#share-counts-about")]) {
-    el.firstChild.textContent=el.firstChild.textContent.replace("每天最多发一次","默认每天最多发一次");
+    el.firstChild.textContent=el.firstChild.textContent.replace("每天最多发一次","每天最多发两批");
   }
   let shown = PAGE;
   // The card that says the counts are on was on screen in this panel. The question about posts is then left for
@@ -209,7 +207,7 @@ export function mountCommunity({ privacy = "" } = {}) {
     localStorage.setItem(SHARE, on ? "1" : "0");
     if (!on) {
       if (cloud && !pilot) discardPlatforms();
-      if(pilot || gate)localStorage.removeItem(EXTRA);
+      if(pilot) localStorage.removeItem(EXTRA);
       if (postsChoice()) localStorage.setItem(POSTS, "0");
       localStorage.removeItem(QUEUE);
     }
@@ -246,15 +244,9 @@ export function mountCommunity({ privacy = "" } = {}) {
     progress.hidden = !problem;
     if (!cloud) return;
     const sharingPosts = posting(), asking = on && postsChoice() === null && !noticed;
-    if(pilot || gate){
-      extra.checked=accelerated();
-      extra.disabled=!on || (sharingPosts && (pilot || !extra.checked));
-    }
-    if(gate){
-      const phase=sharingPosts?"分享帖子信息期间暂停。":extra.checked && !q?.earlyAvailable?"等待下一次常规回执确认。":"";
-      help.textContent=phase+"开启后纯汇总经 Cloudflare 转交 Google。满 50 次新检测后等 15～30 分钟，每 24 小时最多额外一批，至少间隔 2 小时。";
-    }
     if(pilot){
+      extra.checked=accelerated();
+      extra.disabled=!on || sharingPosts;
       const phase=sharingPosts?"分享帖子信息期间暂停。":!q?.earlyAvailable?"观察期只按常规回传，勾选后将在试发开放时生效。":"试发已开放。";
       help.textContent=phase+"仅限纯汇总，满 50 次后等 15～30 分钟，每 24 小时最多额外一批，两批至少相隔 2 小时。";
       const s=q?.study;

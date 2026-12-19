@@ -56,9 +56,15 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v1.4.1",
+      "zh": { "title": "统一使用统计开关", "detail": "提前回传随使用统计一起开关。分享帖子信息仍需单独同意。" },
+      "en": { "title": "One control for usage statistics", "detail": "The usage statistics switch now also controls early delivery. Sharing individual posts still requires separate consent." }
+    },
+    {
+      "kind": "release",
       "ref": "v1.4.0",
-      "zh": { "title": "按北京日期统计检测次数", "detail": "使用统计默认开启，分日次数和平台汇总随原批次发送。保留原有关闭选择，不补传旧足迹。提前回传和帖子信息仍需单独开启。" },
-      "en": { "title": "Daily counts in Beijing time", "detail": "Usage statistics now include daily counts and platform totals by default, without additional requests. Opt-outs are preserved. Early delivery and post sharing remain optional." }
+      "zh": { "title": "按北京日期统计检测次数", "detail": "使用统计默认开启，分日次数和平台汇总随原批次发送。保留原有关闭选择，不补传旧足迹。" },
+      "en": { "title": "Daily counts in Beijing time", "detail": "Usage statistics now include daily counts and platform totals by default, without additional requests. Opt-outs are preserved." }
     },
     {
       "kind": "release",
