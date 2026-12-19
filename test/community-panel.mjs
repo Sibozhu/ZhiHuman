@@ -46,7 +46,7 @@ async function open(dir, run) {
 const visible = (panel, sel) => panel.$eval(sel, e => !!(e.offsetWidth || e.offsetHeight) && getComputedStyle(e).visibility !== "hidden").catch(() => false);
 const text = (panel, sel) => panel.$eval(sel, e => e.textContent);
 const store = (panel, key) => panel.evaluate(k => localStorage.getItem(k), key);
-const stored = (panel) => Promise.all(["share-cloud-v4", "share-posts-v1", "stats-notice-v1", "outbox-cloud-v4"].map(k => store(panel, k)));
+const stored = (panel) => Promise.all(["share-cloud-v4", "share-posts-v1", "stats-notice-v2", "outbox-cloud-v4"].map(k => store(panel, k)));
 const queue = async (panel) => JSON.parse(await store(panel, "outbox-cloud-v4"));
 const put = (panel, q) => panel.evaluate((q) => { localStorage.setItem("outbox-cloud-v4", JSON.stringify(q)); dispatchEvent(new StorageEvent("storage", { key: "outbox-cloud-v4" })); }, q);
 const fits = (panel) => panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
@@ -300,7 +300,7 @@ try {
   // there. The question about posts is a separate matter and is not on screen with it: it comes the next time the
   // panel opens. "知道了", then "不用".
   await open(release, async (panel, note) => {
-    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发一次检测次数、字数、分数分布和最近检测日期等汇总，不含账号、正文和网址。不想分享，可以在侧边栏关闭。详情");
+    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发一次汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。不想分享，可以在侧边栏关闭。详情");
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [true, false], "one card at a time");
     const tops = () => panel.evaluate(() => ["header", "#stats-note", "#btn-page", "#note-off"].map(s => document.querySelector(s).getBoundingClientRect()).map((r, i) => i === 3 ? r.bottom : r.top));
     const [head, card, main, end] = await tops();
@@ -313,7 +313,7 @@ try {
     assert.equal(await panel.$eval("#stats-note h2", e => e.textContent), "使用统计已开启");
     // What is sent and what for, in one sentence (the store asks for both on the card itself); the rest is on the
     // privacy page behind 「详情」.
-    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发一次检测次数、字数、分数分布和最近检测日期等汇总，不含账号、正文和网址。不想分享，点「关闭」就好。详情");
+    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发一次汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。不想分享，点「关闭」就好。详情");
     assert.equal(/匿名/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "a batch with an installation number is not called anonymous");
     assert.deepEqual(await panel.$$eval("#stats-note button", els => els.map(e => e.textContent)), ["知道了", "关闭"]);
     assert.deepEqual(await panel.$$eval("a.stats-what", els => els.map(e => [e.parentElement.closest("[id]").id, e.textContent, /privacy\/#stats$/.test(e.href)])),
@@ -336,14 +336,11 @@ try {
     assert.match(await panel.$eval("#foot-net a", e => e.href), /^https:\/\/zhihuman\.web\.app\/privacy\/$/);
     assert.equal(await text(panel, "#foot-train"), "当前模型：zhihuman-AI-text-detect-0.8，训练数据来自知乎、论文等，其他文体未经独立验证；英文检测暂时关闭。");
     assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[true, false], [false, false]]);
-    assert.deepEqual(await panel.$eval("#share-platforms", e => [e.checked, e.disabled]), [false, false]);
-    await panel.click("#share-platforms");
-    assert.equal(await store(panel, "share-platforms-v1"), "1");
+    assert.equal(await panel.$("#share-platforms"),null,"one switch for aggregate usage");
     assert.equal(await store(panel, "share-posts-v1"), null);
-    await panel.click("#share-platforms");
     assert.match(await text(panel, "#community"), /分享使用统计\s*帮我们了解人乎用得怎么样：.*分享检测过的帖子信息\s*愿意的话，.*默认关闭。详情/s);
     assert.equal(/基础统计/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "one name for the counts");
-    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发一次检测次数、字数、分数分布和最近检测日期等汇总，不含账号、正文和网址。详情");
+    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发一次汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。详情");
     // The second place where post records are agreed to says what the question says: the reader's own acts, the
     // fingerprint, and what it is for.
     assert.equal(await text(panel, "#share-posts-about"), "愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过；不含正文，只留一个无法还原的指纹。默认关闭。详情");
@@ -430,7 +427,7 @@ try {
   // second click of a double click.
   await open(release, async (panel) => {
     const fresh = async (keys = {}) => {
-      await panel.evaluate((keys) => { for (const k of ["share-cloud-v4", "share-posts-v1", "stats-notice-v1"]) localStorage.removeItem(k); for (const [k, v] of Object.entries(keys)) localStorage.setItem(k, v); }, keys);
+      await panel.evaluate((keys) => { for (const k of ["share-cloud-v4", "share-posts-v1", "stats-notice-v2"]) localStorage.removeItem(k); for (const [k, v] of Object.entries(keys)) localStorage.setItem(k, v); }, keys);
       await reopen(panel);
     };
     for (const width of [320, 360, 424, 480, 600, 792]) {
@@ -445,7 +442,7 @@ try {
     }
     await panel.setViewport({ width: 424, height: 1500 }); // tall enough to show the question without scrolling
     // Appearing: the counts are switched on elsewhere, the question comes up, and a click lands on it at once.
-    await fresh({ "stats-notice-v1": "1", "share-cloud-v4": "0" });
+    await fresh({ "stats-notice-v2": "1", "share-cloud-v4": "0" });
     assert.equal(await visible(panel, "#posts-ask"), false);
     await panel.evaluate(() => { localStorage.setItem("share-cloud-v4", "1"); dispatchEvent(new StorageEvent("storage", { key: "share-cloud-v4" })); });
     let [x, y] = await middle(panel, "#posts-yes");
@@ -459,7 +456,7 @@ try {
     await press(panel, x, y);
     assert.deepEqual([await visible(panel, "#posts-ask"), await store(panel, "share-posts-v1")], [false, "1"], "the same click later is a yes");
     // Moving: something above the question grows, and the button is now where something else was.
-    await fresh({ "stats-notice-v1": "1" });
+    await fresh({ "stats-notice-v2": "1" });
     await pause(800);
     await panel.$eval("#status", e => { e.style.height = "90px"; });
     await panel.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -482,7 +479,7 @@ try {
     assert.equal(await store(panel, "share-posts-v1"), "1");
     // Focusing the button scrolls it into view. That scroll is the reader's own doing, not the button moving under
     // the pointer: Enter right after it is a yes.
-    await fresh({ "stats-notice-v1": "1" });
+    await fresh({ "stats-notice-v2": "1" });
     await panel.evaluate(() => { document.body.style.minHeight = "4000px"; scrollTo(0, scrollY + document.querySelector("#posts-yes").getBoundingClientRect().bottom + 300); });
     await pause(800);
     const top = await panel.evaluate(() => [scrollY, document.querySelector("#posts-yes").getBoundingClientRect().bottom < 0, document.querySelector("#posts-yes").getAttribute("aria-disabled")]);
@@ -501,7 +498,7 @@ try {
   // pointer leaves it or a second has passed, and second clicks in the panel are swallowed meanwhile.
   await open(withStandIn(release, "ready"), async (panel) => {
     const fresh = async () => {
-      await panel.evaluate(() => { for (const k of ["share-cloud-v4", "share-posts-v1", "stats-notice-v1", "outbox-cloud-v4", "follow"]) localStorage.removeItem(k); });
+      await panel.evaluate(() => { for (const k of ["share-cloud-v4", "share-posts-v1", "stats-notice-v2", "outbox-cloud-v4", "follow"]) localStorage.removeItem(k); });
       await reopen(panel);
       // The model is on this computer: the panel offers no download (it loads the model when it first needs it).
       await pause(300);
@@ -751,7 +748,7 @@ try {
     const good = (id) => ({ p: "zhihu", t: "article", id: String(id), title: "一篇专栏 " + id, s: 10, c: 300, scope: "full", where: "page", fp: "01".repeat(12), day });
     const bad = [{ p: "constructor", t: "x", id: "1", s: 1, day }, { p: "bili", t: "constructor", id: "BV1", s: 5, day }, { p: "zhihu", t: "toString", id: "7", day }, { p: "valueOf", t: "answer", id: "3", day }];
     const all = [good(1), bad[0], bad[1], good(2), bad[2], bad[3]];
-    await panel.evaluate((q) => { localStorage.setItem("share-cloud-v4", "1"); localStorage.setItem("share-posts-v1", "1"); localStorage.setItem("stats-notice-v1", "1"); localStorage.setItem("outbox-cloud-v4", JSON.stringify(q)); },
+    await panel.evaluate((q) => { localStorage.setItem("share-cloud-v4", "1"); localStorage.setItem("share-posts-v1", "1"); localStorage.setItem("stats-notice-v2", "1"); localStorage.setItem("outbox-cloud-v4", JSON.stringify(q)); },
       { next: Date.now() + 3600000, pending: { detections: 9, manual: 0, chars: 2700, activeDays: 1, scores: Array(101).fill(0), builds: [made], posts: all } });
     const worker = await (await browser.waitForTarget(t => t.type() === "service_worker" && t.url().endsWith("/background.js"))).worker();
     await worker.evaluate(() => chrome.runtime.sendMessage({ type: "pulse-due" }).catch(() => {}));

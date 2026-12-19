@@ -2,8 +2,8 @@
 <h2 id="glance">安装后，哪些数据会离开设备？</h2>
 <ul class="glance">
 <li><strong>中文检测在本机完成。</strong>普通检测不会把正文发给人乎。下载模型、读取原站内容和获取公开申诉名单需要联网。<a href="#local">本机数据和网络请求</a></li>
-<li><strong>使用统计默认开启。</strong>检测约半小时且累计至少 5 次后，扩展会发送使用汇总、随机安装编号和批次号。可以在侧边栏关闭。<a href="#stats">统计内容和保存期限</a></li>
-<li><strong>提前回传、分平台汇总和分享帖子信息默认都关闭。</strong>每项都需单独同意。开启帖子分享后，人乎可以知道你浏览过哪些帖子，记录里可能有作者昵称、主页编号和你的阅读动作。<a href="#posts">查看字段和删除方式</a></li>
+<li><strong>使用统计默认开启。</strong>检测约半小时且累计至少 5 次后，扩展会发送使用汇总（1.4.0 起包含分日和分平台数据）、随机安装编号和批次号。可以在侧边栏关闭。<a href="#stats">统计内容和保存期限</a></li>
+<li><strong>提前回传和分享帖子信息默认关闭。</strong>每项都需单独同意。开启帖子分享后，人乎可以知道你浏览过哪些帖子，记录里可能有作者昵称、主页编号和你的阅读动作。<a href="#posts">查看字段和删除方式</a></li>
 <li><strong>申诉由你发起。</strong>在网站确认提交后，帖子链接、摘录和分数等会公开。<a href="#appeals">申诉和投票</a></li>
 </ul>
 <h2 id="local">本机处理与联网请求</h2>
@@ -11,11 +11,12 @@
 <p>首次打开引导页通常会从魔搭 ModelScope 及其分发服务自动下载约 653 MB 的模型文件。扩展通过 HTTPS 下载、在本机校验和保存文件。打开 PDF 时可能重新请求文件。读取豆瓣公开长文时不带登录状态。读取 B 站字幕时会使用该站的登录状态。相关网站和下载服务可以收到 IP 地址等连接信息。</p>
 <p>扩展在本机保留设置、模型、检测足迹、速度记录、待发数据和 B 站封面结果。足迹中的按天、平台和档位汇总的分布留在本机。速度记录包括站点、时刻、字数和耗时。封面结果含用于申诉的一小段字幕开头，每周清理。无痕检测不记入足迹、速度记录或使用报告。</p>
 <h2 id="stats">使用统计与提前回传</h2>
-<p>我们用汇总了解使用规模和检测结果分布。即使关掉侧边栏，开启统计时也会计数。首批发送后，每 24 小时最多发送一批常规汇总，每批至少 5 次检测。汇总包括检测次数、主动检测次数、字数、活跃天数、各分数的次数和最近一次检测的北京日期。基础汇总不含正文、网址、账号、作者、站点、帖子编号或阅读动作。</p>
+<p>我们用汇总了解使用规模和检测结果分布。即使关掉侧边栏，开启统计时也会计数。首批发送后，每 24 小时最多发送一批常规汇总，每批至少 5 次检测。汇总包括检测次数、主动检测次数、字数、活跃天数、各分数的次数和最近一次检测的北京日期。基础汇总不含正文、网址、账号、作者、帖子编号或阅读动作。</p>
 <p>批次号用于防止重复入账。安装编号的摘要用于限流和当日活跃设备去重，最后一次成功上报约一天后清理。Google Apps Script 和 Firestore 处理统计数据。直连时 Google 可收到 IP 地址等连接信息。人乎的统计数据库不保存原始安装编号或原始 IP。汇总长期保存，部分合计和平均值对外公开。</p>
 <p id="adaptive">单独开启「允许提前回传一批」后，纯汇总经 Cloudflare 转交 Google。Cloudflare 使用源 IP 限流，不向统计接收端转发原始 IP。常规回执确认后，每累计 50 次新检测再等 15 至 30 分钟，每 24 小时最多额外一批，两批至少相隔 2 小时。提前批次标记可能反映近期活跃。分享帖子信息时暂停提前回传。</p>
-<h3 id="platforms">分享分平台汇总（从 1.3.0 起）</h3>
-<p>仅在单独开启后，随原有使用统计批次发送知乎、B 站、豆瓣和其他来源的检测次数及 AI 信号分数总和，用于比较使用量和均分。仅一次检测时可推知该次分数。分平台汇总不公开，不包含帖子明细，不回填本机历史。保存期限与使用统计相同。关闭此项或使用统计会清除待发的平台汇总。</p>
+<h3 id="platforms">分日和分平台汇总</h3>
+<p>从 1.4.0 起，使用统计默认包含两组独立汇总。按北京时间发送当天和此前 7 天内各检测日的次数、该安装当天是否首次计入，以及按知乎、B 站、豆瓣和其他来源汇总的次数和 AI 信号分数总和。两组数据随原批次发送，不提供逐次时刻，不补传旧足迹。关闭使用统计会删除待发数据。原已关闭的统计和明确关闭的分平台分享保持关闭。1.3.0 的分平台汇总需单独开启。1.2.2 不包含这两组汇总。</p>
+<p>分日数据会反映使用强度。某平台仅一次检测时可推知该次分数，批次只有一天或一个平台时可关联两组数据。分日与分平台汇总不公开，保存期限同使用统计。</p>
 <h2 id="posts">可选的帖子信息分享</h2>
 <p>只有同意「分享检测过的帖子信息」后，自动检测的知乎回答与专栏、B 站视频和豆瓣长评才会附在常规统计批次中发给人乎。可能包括登录后可见的内容。手动检测、无痕检测、复用和预览不产生这类记录。</p>
 <details>
@@ -41,7 +42,7 @@
 <h2>Microsoft Edge privacy summary</h2>
 <p>ZhiHuman checks Chinese text locally. It contacts ModelScope for the model, source sites for supported documents and subtitles, and the project website for a public appeals index. Network providers may receive your IP address. Site permissions can be revoked in Microsoft Edge.</p>
 <p>Usage statistics are on by default. After about 30 minutes and at least five checks, reports to Google services include counts, characters, active days, the latest check date in Beijing time, score distribution, a random installation ID and a batch ID. A digest of the installation ID helps limit and deduplicate reports. Totals are kept long term. Early reporting via Cloudflare is optional and off by default.</p>
-<p>Starting with 1.3.0, a separate opt-in adds counts and sums of AI signal scores by platform to usage reports. It covers new checks only. A single check can reveal its score. These totals are private and kept as long as usage statistics. Turning the option off clears pending platform totals.</p>
+<p>In 1.4.0, usage statistics are on by default and include two separate breakdowns. One contains daily check counts and a first-contribution flag per installation for the current and previous seven Beijing dates. The other contains counts and sums of AI signal scores for Zhihu, Bilibili, Douban and other sources across the batch. No individual timestamps or past local history are added. Existing opt-outs are respected. Turning usage statistics off clears pending data. Daily totals show activity patterns. With only one check on a platform its score can be inferred. With only one day or platform the breakdowns can be linked. These breakdowns are private and retained as long as aggregate usage statistics. Version 1.3.0 requires a separate opt-in for platform totals. Version 1.2.2 sends neither breakdown.</p>
 <p>Sharing post details is a separate opt-in. These records can identify posts you viewed and their authors. They can include titles, IDs, author names, engagement, scores, fingerprints and whether you opened or expanded a post. Maintainers can group records by author to evaluate and improve detection. Records are retained indefinitely. Turn off sharing or delete pending records in sidebar settings. Previously submitted records cannot be withdrawn by installation. Authors can contact <a href="mailto:siboz1995@gmail.com">siboz1995@gmail.com</a> for removal.</p>
 <p>Appeals are voluntary. Confirmation publishes the link, excerpt and score. Google and Cloudflare process website requests and verification. Opening the optional Feishu feedback form shares version, browser and runtime information.</p>
 </section>

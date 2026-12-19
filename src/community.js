@@ -18,7 +18,7 @@ export const QUEUE = pilot?"pilot-outbox-v1":cloud ? "outbox-cloud-v4" : "outbox
 // exist wherever the cloud collector does, and not in the loopback trial, which sends counts only.
 export const POSTS = pilot?"pilot-posts-v1":"share-posts-v1";
 // Set once the reader has seen the card that says the counts are on.
-export const NOTICE = pilot?"pilot-notice-v1":"stats-notice-v1";
+export const NOTICE = pilot?"pilot-notice-v1":"stats-notice-v2";
 // The choice made for the comparison experiment of earlier builds is not a choice about post records: its keys
 // are removed, and nothing is read from them.
 const RETIRED = ["post-comparison-v1", "automatic-detail-v1"];
@@ -56,8 +56,33 @@ export const choice = () => stored(SHARE);
 // was waiting and the installation's random number.
 export const sharing = () => !!endpoint && (pilot ? choice() === true : choice() !== false);
 export const accelerated = () => (pilot || !!gate) && sharing() && stored(EXTRA)===true;
+export const statsPrivacyPath = (ua) => /\bEdg\//.test(ua) ? "privacy/edge/" : "privacy/";
 export const PLATFORM_SHARE = "share-platforms-v1";
-export const platformSharing = () => !!cloud && !pilot && sharing() && stored(PLATFORM_SHARE) === true;
+export const platformSharing = () => !!cloud && !pilot && sharing() && stored(PLATFORM_SHARE) !== false;
+// One calendar per reporting installation. Personal history uses the reader's local zone.
+// Only share totals for today and the preceding seven Beijing dates. Older counts remain
+// in the batch total. Never reconstruct an old queue from the personal activity store.
+const bjDay = time => Math.floor((time + 8 * HOUR) / DAY);
+function combineDays(at, ...parts) {
+  const rows = new Map();
+  for (const part of parts) {
+    if (!Array.isArray(part)) continue;
+    for (const row of part) {
+      if (!Array.isArray(row)) continue;
+      const [d,n,first] = row;
+      if (!validDay(d) || d < at-7 || d > at || !Number.isSafeInteger(n) || n < 1 || n > LIMITS.detections ||
+          (first !== 0 && first !== 1)) continue;
+      const prev = rows.get(d);
+      rows.set(d,[d,n+(prev?.[1]||0),Math.max(first,prev?.[2]||0)]);
+    }
+  }
+  return [...rows.values()].sort((a,b)=>a[0]-b[0]);
+}
+function calendarFor(p, time) {
+  const rows = combineDays(bjDay(time),p.daily);
+  if (rows.length && validDay(p.lastDay) && rows.reduce((sum,r)=>sum+r[1],0)<=p.detections &&
+      rows.reduce((sum,r)=>sum+r[2],0)<=p.activeDays) return rows;
+}
 // Alternating counts and score sums. No per-post attributes or event times.
 function validPairs(p, n) {
   return Array.isArray(p) && p.length === 8 &&
@@ -178,17 +203,31 @@ export function outbox(url, send = fetch, now = Date.now) {
   }
   function add(chars, score, manual = false, source) {
     if (!canSend() || !Number.isSafeInteger(chars) || chars < 1 || !Number.isInteger(score) || score < 0 || score > 100) return;
-    const time = now(), today = day(new Date(time));
+    const time = now(), today = day(new Date(time)), bj = bjDay(time);
     const q = read() ?? { next: time + FIRST, pending: empty() };
-    // Any other day than the last one counted, so a date left behind by a wrong clock does not stop the count.
-    const a = q.pending, fresh = q.last !== today;
-    if (a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars || chars > LIMITS.each ||
-        (fresh && a.activeDays >= LIMITS.activeDays)) return;
+    const a = q.pending, calendar = google && !pilot;
+    // Recent dates survive normal and early deliveries. Old queues can only
+    // establish their last dated observation, never its number of checks.
+    const seen = calendar ? (Array.isArray(q.seenBJ) ? q.seenBJ : [q.batch?.lastDay,a.lastDay]).filter(d => validDay(d) && Math.abs(bj-d)<=7) : [];
+    const fresh = calendar ? !seen.includes(bj) : q.last !== today;
+    if (chars > LIMITS.each) return;
+    if (a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars ||
+        (fresh && a.activeDays >= LIMITS.activeDays)) {
+      if (!q.capped) { q.capped=true; save(q); }
+      return;
+    }
     if (manual) a.manual++;
     if (fresh) { q.last = today; a.activeDays++; }
     // Only a counted detection can date this batch. Do not infer a date for old queues
     // from the upload time (a retry can reach the server on another day).
-    if (google) a.lastDay = Math.floor((time + 8 * 3600000) / DAY);
+    if (google) a.lastDay = bj;
+    if (calendar) {
+      q.seenBJ = [...new Set([...seen,bj])];
+      // A day started by a legacy queue or an abandoned batch cannot supply a
+      // denominator. Leave those checks unattributed rather than dividing by zero.
+      q.partialBJ = (Array.isArray(q.partialBJ) ? q.partialBJ : seen).filter(d=>d!==bj || !fresh).filter(d=>Math.abs(bj-d)<=7);
+      if (!q.partialBJ.includes(bj)) a.daily = combineDays(bj,a.daily,[[bj,1,Number(fresh)]]);
+    }
     // Only the new observation is tagged. Do not backfill a pending batch from local history.
     if (google && platformSharing() && source) {
       if (!validPairs(a.platforms,a.detections)) a.platforms=Array(8).fill(0);
@@ -225,6 +264,12 @@ export function outbox(url, send = fetch, now = Date.now) {
     const next = b ? { ...record, b } : { ...record };
     // What the reader did with the post stays when a later result saw nothing of the kind.
     if (!DID.includes(next.act) && DID.includes(list[at]?.act)) next.act = list[at].act;
+    // Preserve the exposure paired with a list click when a detail-page result
+    // replaces the score. A detail-only record cannot count as a list click.
+    if (next.act === "clicked" && next.where !== "list") {
+      if (list[at]?.where === "list") next.where = "list";
+      else delete next.act;
+    }
     if (at < 0) list.push(next); else list[at] = next;
     save(q);
   }
@@ -232,7 +277,7 @@ export function outbox(url, send = fetch, now = Date.now) {
   function act(key, did) {
     if (!canSend() || !posting() || !DID.includes(did)) return;
     const q = read(), record = q?.pending?.posts?.find((r) => postKey(r) === key);
-    if (!record || record.act === did) return;
+    if (!record || record.act === did || (did === "clicked" && record.where !== "list")) return;
     record.act = did;
     save(q);
   }
@@ -243,7 +288,7 @@ export function outbox(url, send = fetch, now = Date.now) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -286,6 +331,12 @@ export function outbox(url, send = fetch, now = Date.now) {
     delete latest.regularAt;
     save(latest);
   }
+  function forgetDayCredits(q) {
+    const lost=(q.batch?.daily||[]).filter(r=>r[2]).map(r=>r[0]);
+    if (!lost.length) return;
+    q.partialBJ=[...new Set([...(q.partialBJ||[]),...lost])];
+    if (q.pending.daily) q.pending.daily=q.pending.daily.filter(r=>!lost.includes(r[0]));
+  }
   async function flush() {
     forgetOld();
     if (!canSend()) { clear(); return; }
@@ -303,6 +354,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (q.batch && time - q.frozen > 7 * DAY) {
       if(relay)closeTimings(q,time,true);
       if (q.heard) delete q.unreached; else if (q.attempt >= 5) q.unreached = (q.unreached || 0) + 1;
+      forgetDayCredits(q);
       delete q.batch; delete q.attempt; delete q.heard; delete q.regularAt; changed = true;
     }
     if (changed) save(q);
@@ -322,6 +374,9 @@ export function outbox(url, send = fetch, now = Date.now) {
         q.batch={schema:4,id:crypto.randomUUID(),install:q.install,detections,manual,activeDays,chars,scores};
         if (platformSharing() && validPairs(q.pending.platforms,detections)) q.batch.platforms=q.pending.platforms;
         if (validDay(q.pending.lastDay)) q.batch.lastDay = q.pending.lastDay;
+        const daily = !pilot && calendarFor(q.pending,time);
+        if (daily) q.batch.daily = daily;
+        delete q.capped;
         const posts = posting() ? carried(q.pending, time) : null;
         if (posts) Object.assign(q.batch, { schema: 6 }, posts);
       } else q.batch = { schema: 3, id: crypto.randomUUID(), ...q.pending };
@@ -330,6 +385,13 @@ export function outbox(url, send = fetch, now = Date.now) {
     }
     // Post records that no longer pass (a clock that was set back) are left behind; the counts still go.
     if (!platformSharing() || !validPairs(q.batch.platforms,q.batch.detections)) delete q.batch.platforms;
+    // Never forward unchecked storage fields. A valid frozen calendar keeps
+    // the same identity on a retry, including a retry across midnight.
+    if (q.batch.daily) {
+      const rows=calendarFor(q.batch,q.frozen);
+      if (rows) q.batch.daily=rows;
+      else delete q.batch.daily;
+    }
     if (google && q.batch.schema === 6 && !wellFormed(q.batch, time)) withoutPosts(q.batch);
     if (google && !wellFormed(q.batch, time)) {
       clear();
@@ -379,6 +441,7 @@ export function outbox(url, send = fetch, now = Date.now) {
           p.platforms ??= Array(8).fill(0);
           b.platforms.forEach((v,i)=>p.platforms[i]+=v);
         }
+        if(b.daily) p.daily = combineDays(bjDay(now()),b.daily,p.daily);
         b.scores.forEach((n,i)=>p.scores[i]+=n);
         if(relay)deferTimings(saved);
         saved.next=saved.regularAt;
@@ -404,6 +467,10 @@ export function outbox(url, send = fetch, now = Date.now) {
       // at the next retry. Plain counts that are refused will never be accepted: do not keep sending them.
       if ((reply.error==="invalid" || reply.error==="size") && q.batch.platforms) delete saved.batch.platforms;
       else if ((reply.error==="invalid" || reply.error==="size") && q.batch.schema===6) withoutPosts(saved.batch);
+      else if ((reply.error==="invalid" || reply.error==="size") && q.batch.daily) {
+        forgetDayCredits(saved);
+        delete saved.batch.daily;
+      }
       else if (reply.error==="invalid") {
         if(relay)closeTimings(saved,now(),true);
         delete saved.batch; delete saved.attempt; delete saved.heard; saved.next=now()+DAY;

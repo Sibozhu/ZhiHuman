@@ -1,6 +1,6 @@
 import { PLATFORMS, postKey, links } from "./post_record.js";
 import { p95 } from "./pulse_study.js";
-import { SHARE, PLATFORM_SHARE, platformSharing, discardPlatforms, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
+import { SHARE, PLATFORM_SHARE, discardPlatforms, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
 // Test builds with PULSE_SYNC=1 only: build.mjs drops every statement labelled PULSE_SYNC from any other build, and
 // this module with it.
 import { mountSyncNow } from "./sync_now.js";
@@ -62,22 +62,10 @@ export function mountCommunity({ privacy = "" } = {}) {
   // Post records exist only with the cloud collector; the loopback trial sends counts.
   if (!cloud) { el("posts-row").remove(); el("posts-ask").remove(); }
   const ask = el("posts-ask");
-  let extra, summary, help, platforms;
-  if (cloud && !pilot) {
-    const row=make("div","","sw"), label=make("label","分享分平台汇总");
-    platforms=make("input","","tog");
-    platforms.type="checkbox";
-    platforms.id=label.htmlFor="share-platforms";
-    const about=make("p","默认关闭。开启后随使用统计发送知乎、B 站、豆瓣和其他来源的检测次数与分数总和。只统计开启后的检测，不含标题、作者或网址。某平台只有一次检测时，可推知这次的分数。","hint");
-    about.id="share-platforms-about";
-    platforms.setAttribute("aria-describedby",about.id);
-    row.append(label,platforms);
-    progress.after(row,about);
-    platforms.onchange=()=>{
-      localStorage.setItem(PLATFORM_SHARE,platforms.checked && sharing() ? "1":"0");
-      if (!platformSharing()) discardPlatforms();
-      refresh();
-    };
+  let extra, summary, help;
+  // Existing explicit refusals survive the migration to one aggregate control.
+  if (cloud && !pilot && localStorage.getItem(PLATFORM_SHARE)==="0") {
+    el("share-counts-about").append(" 已保留旧版选择，分平台数据不发送。");
   }
   if(pilot){
     const notice=el("stats-note");
@@ -220,7 +208,7 @@ export function mountCommunity({ privacy = "" } = {}) {
   function decide(on) {
     localStorage.setItem(SHARE, on ? "1" : "0");
     if (!on) {
-      if (platforms) localStorage.removeItem(PLATFORM_SHARE);
+      if (cloud && !pilot) discardPlatforms();
       if(pilot || gate)localStorage.removeItem(EXTRA);
       if (postsChoice()) localStorage.setItem(POSTS, "0");
       localStorage.removeItem(QUEUE);
@@ -241,19 +229,19 @@ export function mountCommunity({ privacy = "" } = {}) {
   function refresh() { try { paint(); } catch (e) { console.warn("statistics panel", e); } }
   function paint() {
     const on = sharing();
-    // The card that says the counts are on is for a reader who has not chosen: shown until it is answered.
-    const telling = choice() === null && localStorage.getItem(NOTICE) !== "1";
+    // Once per notice revision, including upgrades. Never present it as enabled after opting out.
+    const telling = (pilot ? choice() === null : on) && localStorage.getItem(NOTICE) !== "1";
     if (telling) noticed = true;
     el("stats-note").hidden = !telling && !leaving;
     share.checked = on;
-    if (platforms) { platforms.checked=platformSharing(); platforms.disabled=!on; }
     let q = null;
     try { q = JSON.parse(localStorage.getItem(QUEUE)); } catch { /* damaged queue */ }
     if (!q || typeof q !== "object") q = null;
     // Nothing about when batches leave or how much is waiting (the owner, 2026-12-16): the line under the switch is
     // there only for a problem the reader should know of. The privacy page promises that the settings say so while
     // the collector cannot be reached.
-    const problem = on && unreachable(q) ? "暂时连不上统计服务。" : "";
+    const problem = !on ? "" : unreachable(q) ? "暂时连不上统计服务。" :
+      q?.capped ? "本批统计达到上限，后续检测只记在本机。" : "";
     progress.textContent = problem;
     progress.hidden = !problem;
     if (!cloud) return;

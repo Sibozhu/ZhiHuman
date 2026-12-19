@@ -56,6 +56,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v1.4.0",
+      "zh": { "title": "按北京日期统计检测次数", "detail": "使用统计默认开启，分日次数和平台汇总随原批次发送。保留原有关闭选择，不补传旧足迹。提前回传和帖子信息仍需单独开启。" },
+      "en": { "title": "Daily counts in Beijing time", "detail": "Usage statistics now include daily counts and platform totals by default, without additional requests. Opt-outs are preserved. Early delivery and post sharing remain optional." }
+    },
+    {
+      "kind": "release",
       "ref": "v1.3.0",
       "zh": { "title": "可单独选择分享分平台汇总", "detail": "Chrome 和 Edge 的「分享分平台汇总」默认关闭。开启后，仅将此后各平台的检测次数和 AI 信号分数总和随使用统计发送，无需分享帖子信息。" },
       "en": { "title": "Optional usage totals by platform", "detail": "On Chrome and Edge, you can opt in to sharing counts and sums of AI signal scores by platform. Only new checks count. These totals travel with existing usage reports. Sharing individual posts is a separate choice." }

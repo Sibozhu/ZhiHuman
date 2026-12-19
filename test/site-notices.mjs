@@ -79,7 +79,7 @@ await test("Edge privacy notice covers the store build and both existing extensi
   const index = read("privacy/index.html");
   assert.ok(index.includes('href="edge/"') && index.includes('href="edge/#stats"'));
   assert.ok(edge.includes("Microsoft Edge 版隐私政策") && !edge.includes("Chrome 正式版"));
-  for (const text of ["使用统计默认开启", "默认都关闭", "随机安装编号", "提前回传", "作者昵称", "长期保存", "删除", "Cloudflare", "Google", "ModelScope", "English summary"])
+  for (const text of ["使用统计默认开启", "提前回传和分享帖子信息默认关闭", "1.4.0 起包含分日和分平台数据", "随机安装编号", "提前回传", "作者昵称", "长期保存", "删除", "Cloudflare", "Google", "ModelScope", "English summary"])
     assert.ok(edge.includes(text), text);
   for (const [, id] of edge.matchAll(/href="#([a-zA-Z0-9_-]+)"/g))
     assert.ok(edge.includes('id="' + id + '"'), id);
@@ -164,7 +164,8 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
 await test("privacy: no version history, no timing beyond the rhythm, the side panel's names", () => {
   assert.doesNotMatch(POLICY, /\bv?\d+\.\d+\.\d+\b/, "no version numbers");
   assert.doesNotMatch(POLICY, /自 v|版本起|以前的扩展|更早的版本|更名前/, "no version history");
-  for (const s of ["24 到 30", "随机时刻", "7 天", "七天", "连续两批", "每天只试一次", "十几秒", "两小时内有效", "定时器"]) assert.ok(!POLICY.includes(s), s);
+  assert.ok(POLICY.includes("当天和此前 7 天内各检测日的次数"), "the aggregation window is disclosed");
+  for (const s of ["24 到 30", "随机时刻", "连续两批", "每天只试一次", "十几秒", "两小时内有效", "定时器"]) assert.ok(!POLICY.includes(s), s);
   for (const s of ["使用统计", "帖子信息", "申诉公示"]) assert.ok(POLICY.includes(s), s);
   for (const s of ["分享统计", "统计分享", "白名单"]) assert.ok(!POLICY.includes(s), s);
 });
