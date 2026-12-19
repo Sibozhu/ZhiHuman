@@ -21,13 +21,13 @@ const send=async (url,opts)=>{
   if(url===gate) {
     assert.equal(batch.schema,4);
     assert.equal(typeof batch.lastDay,"number");
-    assert.deepEqual(Object.keys(batch).sort(),["id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
+    assert.deepEqual(Object.keys(batch).sort(),["client","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
   }
   sent.push({url,batch});
   if (handler) return handler(batch,opts);
   return Response.json({id:batch.id,early:batch.early,earlyAvailable:true});
 };
-const box=next.outbox(direct,send,()=>time);
+const box=next.outbox(direct,send,()=>time,"edge");
 const add=(n,target=box)=>{for(let i=0;i<n;i++)target.add(201,45);};
 const wake=()=>dueAt(state(),time);
 const flush=async when=>{time=when;await box.flush();};
@@ -64,6 +64,7 @@ values.set(POSTS,"0");values.set(EXTRA,"0");assert.equal(wake(),regular);
 values.delete(EXTRA);
 await flush(due);
 assert(sent.at(-1).batch.early);
+assert.equal(sent.at(-1).batch.client,"edge");
 assert.equal(sent.at(-1).batch.detections,50);
 assert.equal(state().next,regular);
 for (const key of ["study","waitingHours","flightHours","measured","requests","acks","boosts"]) assert(!(key in state()));

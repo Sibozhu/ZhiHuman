@@ -89,7 +89,7 @@ const supportsCovers = !__FIREFOX__ && !!ext.scripting?.registerContentScripts;
 const registeredFeed = async () => (await ext.scripting.getRegisteredContentScripts({ ids: ["bili-feed"] }))[0];
 async function markNews() {
   const feed = supportsCovers && await registeredFeed();
-  const gap = feed?.matches.length ? missingSites(feed.matches) : [];
+  const gap = feed?.matches?.length ? missingSites(feed.matches) : [];
   const text = gap.length ? "缺" : badgeFor(news(await getSeen(), VERSION).entries);
   try {
     await ext.action.setBadgeText({ text });

@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.7.0", date: "2026-12-19", kind: "feature", items: [
+    { text: "开启使用统计后，新批次会附上浏览器类别，方便按客户端比较检测情况。" },
+    { text: "Firefox 商店版遵循浏览器的数据授权。分享帖子信息仍需单独开启，可在侧边栏随时关闭。" },
+  ] },
   { version: "1.6.1", date: "2026-12-19", kind: "fix", items: [
     { text: "B 站播放页的申诉按钮优先在字幕分数右侧展开，右侧放不下时才向左展开。", chromium: true },
   ] },

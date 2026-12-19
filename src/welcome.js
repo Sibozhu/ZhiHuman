@@ -1,3 +1,4 @@
+import { firefoxConsent } from "./firefox-consent.js";
 import { DOWNLOAD_STATE, downloadState, manualReason } from "./first-download.js";
 import { ext } from "./ext.js";
 import { statsPrivacyPath, endpoint, pilot, gate, sharing, SHARE } from "./community.js";
@@ -141,6 +142,10 @@ function privacy() {
   $("privacy").hidden = $("privacy").previousElementSibling.hidden = false;
   $("privacy").querySelector("span").textContent = active ? "使用统计已开启" : "使用统计已关闭";
   $("stats-note").hidden = false;
+  if (firefoxConsent.active) {
+    $("stats-note").firstChild.textContent = active ? "经 Firefox 允许，使用统计包含浏览器类别、检测次数、日期、字数、分数分布和随机编号。可在侧边栏关闭。帖子分享需单独开启。" : "未分享使用统计。可以在侧边栏设置中开启，需 Firefox 允许。";
+    return;
+  }
   $("stats-note").firstChild.textContent = pilot ? "回传内测默认关闭。可在侧边栏同意通过 Cloudflare 向 Google 分享每日汇总，再到设置单独开启提前回传。" :
     !active ? "使用统计已关闭。你可以在侧边栏设置中更改。" :
     defaultNote.replace("每天最多发一次", gate ? "每天最多发两批" : "每天最多发一次");
@@ -148,6 +153,7 @@ function privacy() {
 const defaultNote = $("stats-note").firstChild.textContent;
 $("stats-what").href = new URL(statsPrivacyPath(navigator.userAgent) + "#stats", __SITE__).href;
 $("privacy").addEventListener("click", () => $("details").showModal());
+if (firefoxConsent.active) firefoxConsent.watch(privacy);
 privacy();
 window.addEventListener("storage", e => {
   if (e.key === DOWNLOAD_STATE) explain(e.newValue || "removed");

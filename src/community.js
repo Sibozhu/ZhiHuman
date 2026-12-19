@@ -1,3 +1,4 @@
+import { firefoxConsent } from "./firefox-consent.js";
 import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
 // The cloud queue owns a random rate-limit key. Clearing the queue removes it.
 import { day } from "./activity.js";
@@ -54,13 +55,13 @@ export const choice = () => stored(SHARE);
 // The counts are shared unless the reader said no. Nothing leaves sooner than half an hour after the first detection
 // that was counted (see `add`), nor with fewer than MIN_DETECTIONS detections, and switching them off deletes what
 // was waiting and the installation's random number.
-export const sharing = () => !!endpoint && (pilot ? choice() === true : choice() !== false);
+export const sharing = () => !!endpoint && firefoxConsent.counts() && (pilot ? choice() === true : choice() !== false);
 // Only the pilot has a separate opt-in. Keep an explicit refusal from an
 // older release, including after the main switch is turned off and back on.
 export const accelerated = () => sharing() && (pilot ? stored(EXTRA) === true : !!gate && stored(EXTRA) !== false);
 export const statsPrivacyPath = (ua) => /\bEdg\//.test(ua) ? "privacy/edge/" : "privacy/";
 export const PLATFORM_SHARE = "share-platforms-v1";
-export const platformSharing = () => !!cloud && !pilot && sharing() && stored(PLATFORM_SHARE) !== false;
+export const platformSharing = () => !!cloud && !pilot && sharing() && firefoxConsent.sites() && stored(PLATFORM_SHARE) !== false;
 // One calendar per reporting installation. Personal history uses the reader's local zone.
 // Only share totals for today and the preceding seven Beijing dates. Older counts remain
 // in the batch total. Never reconstruct an old queue from the personal activity store.
@@ -101,7 +102,7 @@ export function discardPlatforms() {
   } catch { localStorage.removeItem(QUEUE); }
 }
 export const postsChoice = () => stored(POSTS);
-export const posting = () => !!cloud && sharing() && postsChoice() === true;
+export const posting = () => !!cloud && sharing() && firefoxConsent.posts() && postsChoice() === true;
 // Two batches in a row were given up without one answer from the collector, each after five tries or more: its host
 // cannot be reached from this network. Retries then come once a day, and the settings say so.
 export const unreachable = (q) => q?.unreached >= 2;
@@ -180,7 +181,8 @@ function leaveOld(pending, time) {
   else withoutPosts(pending);
   return true;
 }
-export function outbox(url, send = fetch, now = Date.now) {
+const knownClient = v => ["chrome", "edge", "other", "firefox"].includes(v);
+export function outbox(url, send = fetch, now = Date.now, client) {
   const relay = pilot && url===cloud;
   const adaptive = relay || (!!gate && url===cloud);
   const canUseGate = () => adaptive && accelerated() && !posting();
@@ -290,7 +292,7 @@ export function outbox(url, send = fetch, now = Date.now) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -340,6 +342,7 @@ export function outbox(url, send = fetch, now = Date.now) {
     if (q.pending.daily) q.pending.daily=q.pending.daily.filter(r=>!lost.includes(r[0]));
   }
   async function flush() {
+    if (firefoxConsent.active && !(await firefoxConsent.read())) return;
     forgetOld();
     if (!canSend()) { clear(); return; }
     if (controller) return;
@@ -374,6 +377,8 @@ export function outbox(url, send = fetch, now = Date.now) {
         q.install ??= crypto.randomUUID();
         const {detections,manual,activeDays,chars,scores}=q.pending;
         q.batch={schema:4,id:crypto.randomUUID(),install:q.install,detections,manual,activeDays,chars,scores};
+        // Never relabel a retry, including a pre-upgrade batch with no client.
+        if (!pilot && knownClient(client)) q.batch.client = client;
         if (platformSharing() && validPairs(q.pending.platforms,detections)) q.batch.platforms=q.pending.platforms;
         if (validDay(q.pending.lastDay)) q.batch.lastDay = q.pending.lastDay;
         const daily = !pilot && calendarFor(q.pending,time);
@@ -386,6 +391,7 @@ export function outbox(url, send = fetch, now = Date.now) {
       q.pending = empty();
     }
     // Post records that no longer pass (a clock that was set back) are left behind; the counts still go.
+    if (!google || pilot || !knownClient(q.batch.client)) delete q.batch.client;
     if (!platformSharing() || !validPairs(q.batch.platforms,q.batch.detections)) delete q.batch.platforms;
     // Never forward unchecked storage fields. A valid frozen calendar keeps
     // the same identity on a retry, including a retry across midnight.
@@ -467,7 +473,8 @@ export function outbox(url, send = fetch, now = Date.now) {
       // Refused, and nothing of it was stored. If post records went with it ("size": they made it too large;
       // "invalid": a collector that does not take them), they are left behind and the counts go under the same id
       // at the next retry. Plain counts that are refused will never be accepted: do not keep sending them.
-      if ((reply.error==="invalid" || reply.error==="size") && q.batch.platforms) delete saved.batch.platforms;
+      if ((reply.error==="invalid" || reply.error==="size") && q.batch.client) delete saved.batch.client;
+      else if ((reply.error==="invalid" || reply.error==="size") && q.batch.platforms) delete saved.batch.platforms;
       else if ((reply.error==="invalid" || reply.error==="size") && q.batch.schema===6) withoutPosts(saved.batch);
       else if ((reply.error==="invalid" || reply.error==="size") && q.batch.daily) {
         forgetDayCredits(saved);

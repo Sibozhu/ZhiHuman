@@ -11,7 +11,10 @@ const BROWSER = process.env.BROWSER === "firefox" || process.argv.includes("--fi
 const PILOT=!!process.env.PULSE_PILOT;
 if(PILOT && (BROWSER!=="chrome" || process.env.PULSE_DEPLOYMENT || process.env.PULSE_SYNC==="1" ||
    process.env.PULSE_QUICK==="1"))throw Error("Use a dedicated Chrome pilot build");
-const collector = PILOT?pilotEndpoint(process.env.PULSE_PILOT):BROWSER==="chrome"?googleEndpoint(process.env.PULSE_DEPLOYMENT):"";
+// Only the AMO build opts into the production collector. The plain ZIP remains local.
+const AMO = BROWSER === "firefox" && process.env.PULSE_FIREFOX === "1";
+if (AMO && (!process.env.PULSE_DEPLOYMENT || !process.env.PULSE_GATE || process.env.PULSE_QUICK || process.env.PULSE_SYNC)) throw Error("Firefox store builds require the regular and signed production routes");
+const collector = PILOT?pilotEndpoint(process.env.PULSE_PILOT):(BROWSER==="chrome"||AMO)?googleEndpoint(process.env.PULSE_DEPLOYMENT):"";
 if (collector && process.env.PULSE_TEST==="1") throw Error("Use only one collector");
 // Statistics in a build, none unless asked for:
 //   PULSE_DEPLOYMENT=<id>  the daily counts go to this collector unless the reader switches them off, and the
@@ -56,7 +59,7 @@ const common = { define: { __PULSE_URL__: JSON.stringify(collector), __PULSE_TES
 common.define.__PULSE_PILOT__=JSON.stringify(PILOT);
 // The release keeps its original Google queue. Only eligible pure
 // aggregates can use the signed gateway. Add no mandatory host permission.
-const gate = process.env.PULSE_GATE && BROWSER==="chrome" ? pilotEndpoint(process.env.PULSE_GATE) : "";
+const gate = process.env.PULSE_GATE && (BROWSER==="chrome"||AMO) ? pilotEndpoint(process.env.PULSE_GATE) : "";
 if (gate && (!collector || CHANNEL!=="release")) throw Error("PULSE_GATE needs a regular Chrome statistics build");
 common.define.__PULSE_GATE__=JSON.stringify(gate);
 // Cache by the scoring contract instead of the extension version. The manifest
@@ -100,7 +103,7 @@ for (const site of ["zhihu", "bilibili", "douban"]) {
   writeFileSync(OUT + "/" + file, readFileSync("static/" + file, "utf8") + "\n" + motion);
 }
 if (BROWSER === "firefox") {
-  writeFileSync(`${OUT}/manifest.json`, JSON.stringify(toFirefoxManifest(JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"))), null, 2));
+  writeFileSync(`${OUT}/manifest.json`, JSON.stringify(toFirefoxManifest(JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8")), AMO), null, 2));
   rmSync(`${OUT}/offscreen.html`, { force: true });
 }
 for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES"]) {
@@ -160,5 +163,5 @@ if (QUICK || SYNC) {
 // until switched off). Earlier code of the same version number asked first and wrote no such field: a build or a
 // ZIP left over from it is refused by scripts/package.py and scripts/publish-store.mjs. Change the value whenever
 // that default changes. `syncNow`: the 立即同步 button (PULSE_SYNC), refused by both as well.
-writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, ...(gate ? {adaptive:true} : {}), countsDefault: PILOT?"off":"on", quickFirstBatch: QUICK, syncNow: SYNC }));
+writeFileSync(`${OUT}/build-info.json`, JSON.stringify({ channel: CHANNEL, statistics: !!collector, ...(gate ? {adaptive:true} : {}), countsDefault: PILOT?"off":AMO?"browser":"on", quickFirstBatch: QUICK, syncNow: SYNC }));
 console.log("built", OUT, "browser", BROWSER, "model", MODEL, "| channel", CHANNEL, "| statistics", collector ? "collector configured" : "none", SYNC ? "| 立即同步 (test)" : "");

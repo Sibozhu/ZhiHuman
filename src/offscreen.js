@@ -1,3 +1,5 @@
+import { firefoxConsent } from "./firefox-consent.js";
+import { reportingClient } from "./reporting-client.js";
 import { record as recordLocal, SOURCES } from "./activity.js";
 import { QUEUE, SHARE, POSTS, PLATFORM_SHARE, EXTRA, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { coverStore, OLD_KEY } from "./cover_store.js";
@@ -21,7 +23,7 @@ import { excerptFromStart, postFromUrl } from "./appeal_rules.js";
 import { cardOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
 
-const outgoing = outbox(endpoint);
+const outgoing = outbox(endpoint, fetch, Date.now, endpoint ? (__FIREFOX__ ? "firefox" : reportingClient(navigator)) : undefined);
 function record(source, chars, pct, manual = false, full = false) {
   try {
     if (source === "clear") { outgoing.clear(); forgetCovers(); }
@@ -35,6 +37,14 @@ function schedulePulse() {
   const when = dueAt(JSON.parse(localStorage.getItem(QUEUE)));
   if (when === scheduled) return;
   scheduled = when;
+  if (__FIREFOX__) {
+    // The event page is its own host. It will not receive its own runtime messages.
+    const task = Number.isFinite(when)
+      ? ext.alarms.create("pulse-due", {when: Math.max(Date.now()+30000,when)})
+      : ext.alarms.clear("pulse-due");
+    Promise.resolve(task).catch(()=>{scheduled=undefined;});
+    return;
+  }
   ext.runtime.sendMessage({type:"pulse-schedule",when}).then(ok=>{
     if (!ok && scheduled===when) scheduled=undefined;
   }).catch(()=>{scheduled=undefined;});
@@ -54,6 +64,21 @@ if (endpoint) {
       flush();
     }
   });
+  if (__FIREFOX__) {
+    ext.alarms.onAlarm.addListener(alarm => {
+      if (alarm.name === "pulse-due") { scheduled=undefined; flush(); }
+    });
+    ext.runtime.onStartup.addListener(()=>flush());
+    firefoxConsent.watch(() => {
+      if (!sharing()) outgoing.clear();
+      else {
+        if (!posting()) outgoing.revoke();
+        if (!firefoxConsent.sites()) outgoing.revokePlatforms();
+      }
+      syncFeeds();
+      schedulePulse();
+    });
+  }
   // Let an initial clear command arrive before checking for overdue batches.
   setTimeout(flush, 1500);
   setInterval(flush, 15 * 60000);

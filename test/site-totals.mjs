@@ -58,9 +58,9 @@ try {
         const node = document.querySelector(selector);
         return node.scrollWidth <= node.clientWidth && node.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight));
       };
-      const button = box(document.querySelector(".take").offsetWidth ? ".take button" : ".get-extension");
+      const button = box("#stores .primary"), more=box("#stores .switch-store"), title=box("#hero-title");
       const metrics = box(".figures"), toggle = box("#land-switch");
-      return fits("#hero-title") && box("#hero-title").bottom < button.top &&
+      return Math.abs(title.left+title.right-button.left-button.right)<0.5 && more.left>button.right && more.right<=innerWidth && fits("#hero-title") && box("#hero-title").bottom < button.top &&
         box("#hero-title").top < innerHeight / 2 && metrics.bottom < innerHeight &&
         (button.bottom < metrics.top || button.right < metrics.left) &&
         metrics.left >= 0 && metrics.right <= innerWidth &&
@@ -78,7 +78,7 @@ try {
   assert.equal(await page.$eval(".usage .dateline span", n => n.textContent), "用户实测");
   assert.deepEqual(await page.$$eval(".figures .tally-item > span", items => items.map(n => n.textContent)),
     ["累计检测次数", "累计检测字数", "平均 AI 信号占比"]);
-  assert.match(await page.$eval(".get-extension", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
+  assert.match(await page.$eval("#stores .primary", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await page.click('nav a[href="#install"]');
   assert.ok(await page.evaluate(() => {
@@ -111,13 +111,22 @@ try {
     }
   }
   assert.equal(await page.evaluate(() => requests.length), 1, "the examples don't fetch anything");
+  await page.setUserAgent("Mozilla/5.0 Chrome/150.0 Edg/150.0");
+  await page.goto(pathToFileURL(home).href);
+  assert.match(await page.$eval("#stores .primary", n => n.href), /^https:\/\/microsoftedge\.microsoft\.com\//);
+  await page.click("#stores .switch-store");
+  assert.equal(await page.$eval("#choices [data-store]", n=>n.dataset.store),"Chrome");
+  await page.click("#pick-zip");
+  assert.equal((await page.$$('#choices a[href$=".zip"]')).length,2);
+  await page.keyboard.press("Escape");
+  await page.setUserAgent("Mozilla/5.0 Android Mobile");
   await page.goto(pathToFileURL(home).href);
   await page.setViewport({ width: 320, height: 568 });
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", {value: { writeText: async url => { window.copied = url; } }});
   });
-  await page.click(".take button");
-  assert.equal(await page.evaluate(() => window.copied), await page.$eval(".get-extension", n => n.href));
+  await page.click("#stores .primary");
+  assert.equal(await page.evaluate(() => window.copied), await page.$eval("#stores", n => n.dataset.chrome));
   const read = () => page.$$eval("[data-count],[data-chars],[data-mean]", nodes => nodes.map(n => n.textContent));
   assert.deepEqual(await read(), ["235","315,762","30.0"]);
   await page.evaluate(() => {

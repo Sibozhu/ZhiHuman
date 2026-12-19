@@ -14,7 +14,7 @@ export const GECKO_MIN_VERSION = "128.0";
 const CHROME_ONLY_KEYS = ["minimum_chrome_version", "cross_origin_embedder_policy", "cross_origin_opener_policy", "side_panel"];
 const CHROME_ONLY_PERMISSIONS = new Set(["sidePanel", "offscreen"]);
 
-export function toFirefoxManifest(chromeManifest) {
+export function toFirefoxManifest(chromeManifest, reporting = false) {
   const source = structuredClone(chromeManifest);
   const panel = source.side_panel?.default_path;
   if (!panel) throw new Error("manifest has no side_panel.default_path to use as the sidebar");
@@ -36,5 +36,13 @@ export function toFirefoxManifest(chromeManifest) {
     open_at_install: false,
   };
   mf.browser_specific_settings = { gecko: { id: GECKO_ID, strict_min_version: GECKO_MIN_VERSION } };
+  if (reporting) {
+    mf.permissions.push("alarms");
+    mf.browser_specific_settings.gecko.strict_min_version = "140.0";
+    mf.browser_specific_settings.gecko.data_collection_permissions = {
+      required: ["none"],
+      optional: ["technicalAndInteraction", "browsingActivity", "websiteActivity", "websiteContent", "personallyIdentifyingInfo", "personalCommunications"],
+    };
+  }
   return mf;
 }
