@@ -1,6 +1,6 @@
 # Build from source
 
-For opt-in early statistics in a Chrome release set `PULSE_DEPLOYMENT` and `PULSE_GATE` (the deployed workers.dev HTTPS origin). Verify `adaptive: true` in `build-info.json`. Signing happens only on the server. Without a gateway the existing schedule continues. The separate pilot still uses `PULSE_PILOT`.
+Chrome and Edge releases use the main usage statistics switch for early delivery. Set `PULSE_DEPLOYMENT` and `PULSE_GATE` (the deployed workers.dev HTTPS origin). Verify `adaptive: true` in `build-info.json`. Signing happens only on the server. Without a gateway the existing schedule continues. The separate pilot still uses `PULSE_PILOT`.
 
 Use Node.js 22.12 or newer.
 

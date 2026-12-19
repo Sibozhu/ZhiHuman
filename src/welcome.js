@@ -82,6 +82,6 @@ window.addEventListener("storage", e => {
 prepare();
 
 $("stats-note").hidden = !endpoint;
-if (gate) $("stats-note").firstChild.textContent=$("stats-note").firstChild.textContent.replace("每天最多发一次","默认每天最多发一次");
+if (gate) $("stats-note").firstChild.textContent=$("stats-note").firstChild.textContent.replace("每天最多发一次","每天最多发两批");
 if (pilot) $("stats-note").firstChild.textContent = "回传内测默认关闭。可在侧边栏同意通过 Cloudflare 向 Google 分享每日汇总，再到设置单独开启提前回传。";
 $("stats-what").href = new URL(statsPrivacyPath(navigator.userAgent)+"#stats", __SITE__).href;

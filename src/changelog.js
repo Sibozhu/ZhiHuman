@@ -9,9 +9,12 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.4.1", date: "2026-12-19", kind: "fix", items: [
+    { text: "提前回传随「分享使用统计」一起开关。分享帖子信息仍需单独同意。" },
+  ] },
   { version: "1.4.0", date: "2026-12-19", kind: "feature", items: [
     { text: "「分享使用统计」默认开启。新检测会按北京日期汇总次数，另外按平台汇总次数和分数总和，随原批次发送。不会补传本机足迹。" },
-    { text: "在设置中关闭使用统计可清空待发数据。保留以前的关闭选择。提前回传和帖子信息仍需单独开启。" },
+    { text: "在设置中关闭使用统计可清空待发数据。保留以前的关闭选择。此版本的提前回传和帖子信息需单独开启。" },
   ] },
   { version: "1.3.0", date: "2026-12-19", kind: "feature", items: [
     { text: "1.3.0 首次提供分平台汇总，当时需单独开启。1.4.0 起并入使用统计。" },

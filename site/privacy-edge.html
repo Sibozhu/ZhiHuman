@@ -3,7 +3,7 @@
 <ul class="glance">
 <li><strong>中文检测在本机完成。</strong>普通检测不会把正文发给人乎。下载模型、读取原站内容和获取公开申诉名单需要联网。<a href="#local">本机数据和网络请求</a></li>
 <li><strong>使用统计默认开启。</strong>检测约半小时且累计至少 5 次后，扩展会发送使用汇总（1.4.0 起包含分日和分平台数据）、随机安装编号和批次号。可以在侧边栏关闭。<a href="#stats">统计内容和保存期限</a></li>
-<li><strong>提前回传和分享帖子信息默认关闭。</strong>每项都需单独同意。开启帖子分享后，人乎可以知道你浏览过哪些帖子，记录里可能有作者昵称、主页编号和你的阅读动作。<a href="#posts">查看字段和删除方式</a></li>
+<li><strong>分享帖子信息默认关闭。</strong>需单独同意。开启帖子分享后，人乎可以知道你浏览过哪些帖子，记录里可能有作者昵称、主页编号和你的阅读动作。<a href="#posts">查看字段和删除方式</a></li>
 <li><strong>申诉由你发起。</strong>在网站确认提交后，帖子链接、摘录和分数等会公开。<a href="#appeals">申诉和投票</a></li>
 </ul>
 <h2 id="local">本机处理与联网请求</h2>
@@ -13,7 +13,7 @@
 <h2 id="stats">使用统计与提前回传</h2>
 <p>我们用汇总了解使用规模和检测结果分布。即使关掉侧边栏，开启统计时也会计数。首批发送后，每 24 小时最多发送一批常规汇总，每批至少 5 次检测。汇总包括检测次数、主动检测次数、字数、活跃天数、各分数的次数和最近一次检测的北京日期。基础汇总不含正文、网址、账号、作者、帖子编号或阅读动作。</p>
 <p>批次号用于防止重复入账。安装编号的摘要用于限流和当日活跃设备去重，最后一次成功上报约一天后清理。Google Apps Script 和 Firestore 处理统计数据。直连时 Google 可收到 IP 地址等连接信息。人乎的统计数据库不保存原始安装编号或原始 IP。汇总长期保存，部分合计和平均值对外公开。</p>
-<p id="adaptive">单独开启「允许提前回传一批」后，纯汇总经 Cloudflare 转交 Google。Cloudflare 使用源 IP 限流，不向统计接收端转发原始 IP。常规回执确认后，每累计 50 次新检测再等 15 至 30 分钟，每 24 小时最多额外一批，两批至少相隔 2 小时。提前批次标记可能反映近期活跃。分享帖子信息时暂停提前回传。</p>
+<p id="adaptive">从 1.4.1 起，提前回传随使用统计默认开启，纯汇总经 Cloudflare 转交 Google。此前有独立开关，已明确关闭的选择继续有效。Cloudflare 使用源 IP 限流，不向统计接收端转发原始 IP。常规回执确认后，每累计 50 次新检测再等 15 至 30 分钟，每 24 小时最多额外一批，两批至少相隔 2 小时。提前批次标记可能反映近期活跃。分享帖子信息时暂停提前回传。</p>
 <h3 id="platforms">分日和分平台汇总</h3>
 <p>从 1.4.0 起，使用统计默认包含两组独立汇总。按北京时间发送当天和此前 7 天内各检测日的次数、该安装当天是否首次计入，以及按知乎、B 站、豆瓣和其他来源汇总的次数和 AI 信号分数总和。两组数据随原批次发送，不提供逐次时刻，不补传旧足迹。关闭使用统计会删除待发数据。原已关闭的统计和明确关闭的分平台分享保持关闭。1.3.0 的分平台汇总需单独开启。1.2.2 不包含这两组汇总。</p>
 <p>分日数据会反映使用强度。某平台仅一次检测时可推知该次分数，批次只有一天或一个平台时可关联两组数据。分日与分平台汇总不公开，保存期限同使用统计。</p>
@@ -41,8 +41,8 @@
 <section id="english" lang="en">
 <h2>Microsoft Edge privacy summary</h2>
 <p>ZhiHuman checks Chinese text locally. It contacts ModelScope for the model, source sites for supported documents and subtitles, and the project website for a public appeals index. Network providers may receive your IP address. Site permissions can be revoked in Microsoft Edge.</p>
-<p>Usage statistics are on by default. After about 30 minutes and at least five checks, reports to Google services include counts, characters, active days, the latest check date in Beijing time, score distribution, a random installation ID and a batch ID. A digest of the installation ID helps limit and deduplicate reports. Totals are kept long term. Early reporting via Cloudflare is optional and off by default.</p>
-<p>In 1.4.0, usage statistics are on by default and include two separate breakdowns. One contains daily check counts and a first-contribution flag per installation for the current and previous seven Beijing dates. The other contains counts and sums of AI signal scores for Zhihu, Bilibili, Douban and other sources across the batch. No individual timestamps or past local history are added. Existing opt-outs are respected. Turning usage statistics off clears pending data. Daily totals show activity patterns. With only one check on a platform its score can be inferred. With only one day or platform the breakdowns can be linked. These breakdowns are private and retained as long as aggregate usage statistics. Version 1.3.0 requires a separate opt-in for platform totals. Version 1.2.2 sends neither breakdown.</p>
+<p>Usage statistics are on by default. After about 30 minutes and at least five checks, reports to Google services include counts, characters, active days, the latest check date in Beijing time, score distribution, a random installation ID and a batch ID. A digest of the installation ID helps limit and deduplicate reports. Totals are kept long term. From 1.4.1, usage statistics include early reporting by default. Cloudflare forwards aggregate-only reports to Google. After 50 new checks, at most one extra batch may be sent per 24 hours. Early reporting pauses during post sharing.</p>
+<p>From 1.4.0, usage statistics are on by default and include two separate breakdowns. One contains daily check counts and a first-contribution flag per installation for the current and previous seven Beijing dates. The other contains counts and sums of AI signal scores for Zhihu, Bilibili, Douban and other sources across the batch. No individual timestamps or past local history are added. Existing opt-outs are respected. Turning usage statistics off clears pending data. Daily totals show activity patterns. With only one check on a platform its score can be inferred. With only one day or platform the breakdowns can be linked. These breakdowns are private and retained as long as aggregate usage statistics. Version 1.3.0 requires a separate opt-in for platform totals. Version 1.2.2 sends neither breakdown.</p>
 <p>Sharing post details is a separate opt-in. These records can identify posts you viewed and their authors. They can include titles, IDs, author names, engagement, scores, fingerprints and whether you opened or expanded a post. Maintainers can group records by author to evaluate and improve detection. Records are retained indefinitely. Turn off sharing or delete pending records in sidebar settings. Previously submitted records cannot be withdrawn by installation. Authors can contact <a href="mailto:siboz1995@gmail.com">siboz1995@gmail.com</a> for removal.</p>
 <p>Appeals are voluntary. Confirmation publishes the link, excerpt and score. Google and Cloudflare process website requests and verification. Opening the optional Feishu feedback form shares version, browser and runtime information.</p>
 </section>

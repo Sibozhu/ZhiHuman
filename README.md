@@ -71,6 +71,7 @@
 
 | 状态 | 条目 | 进展 |
 | --- | --- | --- |
+| 已发布 | 统一使用统计开关 | [v1.4.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.1) |
 | 已发布 | 按北京日期统计检测次数 | [v1.4.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.0) |
 | 已发布 | 可单独选择分享分平台汇总 | [v1.3.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.3.0) |
 | 已发布 | 优先检测正在看的内容，模型可在后台下载 | [v1.2.2](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.2.2) |
@@ -111,7 +112,7 @@
 
 从 1.4.0 起，使用统计默认包含两组独立汇总。按北京时间发送当天和此前 7 天内各检测日的次数、该安装当天是否首次计入，以及按知乎、B 站、豆瓣和其他来源汇总的次数和 AI 信号分数总和。两组数据随原批次发送，不提供逐次时刻，不补传旧足迹。关闭使用统计会删除待发数据。原已关闭的统计和明确关闭的分平台分享保持关闭。[汇总说明](https://zhihuman.web.app/privacy/#platforms)
 
-从 Chrome v1.2.0 起，你可以另行开启「允许提前回传一批」，默认关闭。开启后纯汇总通过 Cloudflare 转交 Google。常规回执确认后，满 50 次新检测再等 15～30 分钟，每 24 小时最多额外一批，两批至少间隔 2 小时。分享帖子信息期间暂停。[提前回传说明](https://zhihuman.web.app/privacy/#adaptive)
+从 Chrome 和 Edge v1.4.1 起，提前回传随使用统计默认开启，保留原有关闭选择。纯汇总通过 Cloudflare 转交 Google。常规回执确认后，满 50 次新检测再等 15～30 分钟，每 24 小时最多额外一批，两批至少间隔 2 小时。分享帖子信息期间暂停。[提前回传说明](https://zhihuman.web.app/privacy/#adaptive)
 
 单独安装的「人乎 · 回传内测」默认不分享统计。经同意后，汇总通过 Cloudflare 转交给 Google。观察期只按常规频率回传。试发开放且你另行同意后，每 24 小时最多额外发送一批纯汇总，分享帖子信息期间暂停。不同门槛的试算仅留在本机。[内测与隐私说明](https://zhihuman.web.app/privacy/#sync-pilot)
 

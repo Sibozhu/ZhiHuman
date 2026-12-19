@@ -246,11 +246,11 @@ try {
     await reopen(panel);
     assert.equal(await visible(panel,"#stats-note"),false);
   });
-  const release = build("store", {});
-  assert.deepEqual(info(release), { channel: "release", statistics: true, countsDefault: "on", quickFirstBatch: false, syncNow: false });
+  const release = build("store", { PULSE_GATE: "https://gate.example.workers.dev" });
+  assert.deepEqual(info(release), { channel: "release", statistics: true, adaptive: true, countsDefault: "on", quickFirstBatch: false, syncNow: false });
   // What the build tells Chrome the hidden page is for is true of counts that are on until switched off.
   const background = readFileSync(join(release, "background.js"), "utf8");
-  assert.ok(background.includes("Unless the user has turned anonymous usage statistics off, it also reads the locally stored statistics queue to send the daily batch.") && !/opted in/i.test(background));
+  assert.ok(background.includes("Unless the user has turned anonymous usage statistics off, it also reads the locally stored statistics queue to send scheduled batches.") && !/opted in/i.test(background));
   const manifest = JSON.parse(readFileSync(join(release, "manifest.json"), "utf8"));
   assert.ok(!manifest.host_permissions.some(h => h.includes("google")), "the collector needs no host permission");
   assert.ok(manifest.permissions.includes("alarms") && !manifest.version_name && manifest.name === "__MSG_extensionName__");
@@ -300,7 +300,7 @@ try {
   // there. The question about posts is a separate matter and is not on screen with it: it comes the next time the
   // panel opens. "知道了", then "不用".
   await open(release, async (panel, note) => {
-    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发一次汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。不想分享，可以在侧边栏关闭。详情");
+    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。不想分享，可以在侧边栏关闭。详情");
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [true, false], "one card at a time");
     const tops = () => panel.evaluate(() => ["header", "#stats-note", "#btn-page", "#note-off"].map(s => document.querySelector(s).getBoundingClientRect()).map((r, i) => i === 3 ? r.bottom : r.top));
     const [head, card, main, end] = await tops();
@@ -313,7 +313,7 @@ try {
     assert.equal(await panel.$eval("#stats-note h2", e => e.textContent), "使用统计已开启");
     // What is sent and what for, in one sentence (the store asks for both on the card itself); the rest is on the
     // privacy page behind 「详情」.
-    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发一次汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。不想分享，点「关闭」就好。详情");
+    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。不想分享，点「关闭」就好。详情");
     assert.equal(/匿名/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "a batch with an installation number is not called anonymous");
     assert.deepEqual(await panel.$$eval("#stats-note button", els => els.map(e => e.textContent)), ["知道了", "关闭"]);
     assert.deepEqual(await panel.$$eval("a.stats-what", els => els.map(e => [e.parentElement.closest("[id]").id, e.textContent, /privacy\/#stats$/.test(e.href)])),
@@ -336,11 +336,13 @@ try {
     assert.match(await panel.$eval("#foot-net a", e => e.href), /^https:\/\/zhihuman\.web\.app\/privacy\/$/);
     assert.equal(await text(panel, "#foot-train"), "当前模型：zhihuman-AI-text-detect-0.8，训练数据来自知乎、论文等，其他文体未经独立验证；英文检测暂时关闭。");
     assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[true, false], [false, false]]);
+    assert.equal(await panel.$("#pilot-extra"),null,"no standalone early switch");
+    assert.equal(await panel.$("#pilot-help"),null,"no extra settings paragraph");
     assert.equal(await panel.$("#share-platforms"),null,"one switch for aggregate usage");
     assert.equal(await store(panel, "share-posts-v1"), null);
     assert.match(await text(panel, "#community"), /分享使用统计\s*帮我们了解人乎用得怎么样：.*分享检测过的帖子信息\s*愿意的话，.*默认关闭。详情/s);
     assert.equal(/基础统计/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "one name for the counts");
-    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发一次汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。详情");
+    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、随机编号。不含正文和网址。详情");
     // The second place where post records are agreed to says what the question says: the reader's own acts, the
     // fingerprint, and what it is for.
     assert.equal(await text(panel, "#share-posts-about"), "愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过；不含正文，只留一个无法还原的指纹。默认关闭。详情");
