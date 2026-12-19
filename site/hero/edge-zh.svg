@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="174" height="40" viewBox="0 0 174 40" role="img" aria-label="Edge 商店安装">
+  <rect x=".5" y=".5" width="173" height="39" rx="9" fill="#087775" stroke="#087775"/>
+  <path fill="#fff" fill-rule="evenodd" d="M30.7 22.9A10 10 0 1 1 31 20q0 1.5-1.4 1.5h-13c.8 4.1 7.4 5.7 14.1 1.4Zm-14-4.3h8.6a4.5 4.5 0 0 0-8.6 0Z"/>
+  <text x="97" y="25" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="13" fill="#fff">Edge 商店安装</text>
+</svg>

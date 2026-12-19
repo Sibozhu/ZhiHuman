@@ -52,8 +52,14 @@
       }
     }
   ],
-  "edgeStore": { "id": "bihdgkdhgfdmdonaigiopfidkcfbhgpo", "published": false },
+  "edgeStore": { "id": "bihdgkdhgfdmdonaigiopfidkcfbhgpo", "published": true },
   "updates": [
+    {
+      "kind": "release",
+      "ref": "v1.6.1",
+      "zh": { "title": "Microsoft Edge 商店上架", "detail": "可在 Microsoft Edge 加载项商店安装人乎并自动更新。B 站播放页的申诉按钮从字幕标记向右展开。" },
+      "en": { "title": "Available on Microsoft Edge Add-ons", "detail": "Install ZhiHuman from Microsoft Edge Add-ons to get automatic updates. On Bilibili video pages the appeal button now opens to the right of the subtitle badge." }
+    },
     {
       "kind": "release",
       "ref": "v1.6.0",
