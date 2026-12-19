@@ -247,8 +247,8 @@ try {
       '很长的标题'.repeat(40) + '</h1><button id="fold" style="position:absolute;right:0">⌄</button></div>' +
       '<div class="video-info-detail-list" style="display:flex;overflow:hidden;height:22px">' +
       '<span>3.6万播放　30弹幕　2026-12-18 18:11</span></div></div>';
-    const { p } = await open("https://www.bilibili.com/video/" + bvid(1) + "/", header,
-      { name: "bili-feed", platform: "bili", build: {m:"zhihuman-AI-text-detect-0.9",x:"1.6.0"} });
+    const { p, requests } = await open("https://www.bilibili.com/video/" + bvid(1) + "/", header,
+      { name: "bili-feed", platform: "bili", build: {m:"zhihuman-AI-text-detect-0.9",x:"1.6.1"} });
     await p.addStyleTag({ content: css("bilibili_feed.css") });
     await p.addScriptTag({ content: BILI });
     await startBili(p);
@@ -261,13 +261,44 @@ try {
     await p.click("#fold");
     assert.equal(await p.evaluate(() => window.folded), 1);
     await out(p, sel);
-    assert.ok(await p.$eval(sel, chip => {
+    const checkSide = async (side) => {
+      const { direction, hit, below } = await p.$eval(sel, chip => {
+        const box = chip.getBoundingClientRect(), badge = chip.parentElement.getBoundingClientRect();
+        const row = chip.parentElement.parentElement.getBoundingClientRect();
+        return {
+          direction: box.left >= badge.right ? "end" : box.right <= badge.left ? "start" : "overlap",
+          hit: box.right <= row.right && box.left >= row.left &&
+            document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === chip,
+          below: document.getElementById("fold").getBoundingClientRect().bottom <= badge.top,
+        };
+      });
+      assert.equal(direction, side, "use the right when it fits, otherwise the left");
+      assert.ok(hit && below, "the chip is clickable within the row, clear of the fold control");
+    };
+    await checkSide("end");
+    // Keep the pointer still. Changing the player width can clip the chip
+    // even if the window does not resize (e.g. toggling the playlist).
+    const resize = (narrow) => p.$eval(sel, async (chip, narrow) => {
+      const header = document.getElementById("viewbox_report");
+      const edge = chip.parentElement.getBoundingClientRect().right - header.getBoundingClientRect().left;
+      header.style.width = narrow ? Math.ceil(edge + 8) + "px" : "460px";
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, narrow);
+    await resize(true);
+    await checkSide("start");
+    await resize(false);
+    await checkSide("end");
+    const target = await p.$eval(sel, chip => {
       const box = chip.getBoundingClientRect();
-      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === chip &&
-        document.getElementById("fold").getBoundingClientRect().bottom <= chip.parentElement.getBoundingClientRect().top;
-    }), "The appeal is visible and clickable outside the clipped title");
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    });
+    await p.mouse.move(...target, { steps: 12 });
+    await pause(480);
+    await checkSide("end");
     await p.click(sel);
     assert.deepEqual(await p.evaluate(() => window.opened), [{type:"open-submit",url:(await offers(p))[0].url}]);
+    assert.deepEqual(requests(), []);
+    assert.equal(await p.evaluate(() => window.toHost.filter(m => m.type === "score").length), 1);
     await p.close();
     console.log("Bilibili video header keeps the title fold control and the appeal independently clickable.");
   }

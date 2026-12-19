@@ -4,7 +4,7 @@ import { clipParagraphs, MAX_SUBTITLE_CHARS } from "./bilibili_clip.js";
 export { clipParagraphs };
 import { attachOffer, badgeOwner, paintLabel, previewLabel, PROCESSING } from "./badges.js";
 // Badges on Bilibili video covers: the share of a video's subtitles that carries AI signals, shown on lists (the
-// home page, rankings, the recommendations next to a video) and beside the title of a video page.
+// home page, rankings, the recommendations next to a video) and in the metadata row on a video page.
 //
 // A badge needs the video's subtitles, and each video costs three requests to Bilibili made as the reader (video
 // details, the subtitle list, the subtitle file). A home page shows dozens of videos, so this reads slowly and
@@ -78,6 +78,20 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   let pageCap = false, needLogin = false;
 
   // ---- badge ----
+  // Only the player has a clipped metadata row. Keep the timestamp on
+  // the left readable whenever the actual chip fits to the right.
+  const detailObservers = new WeakMap();
+  function placeDetailOffer(b) {
+    const chip = b.querySelector(":scope > .zh-chip");
+    if (!chip || !b.isConnected) return;
+    const row = b.parentElement;
+    const header = row.closest("#viewbox_report, .video-info-container");
+    const limit = Math.min(doc.documentElement.clientWidth, row.getBoundingClientRect().right,
+      header?.getBoundingClientRect().right ?? Infinity);
+    // offsetWidth includes the border even before the hover animation (scale: 0).
+    const side = limit - b.getBoundingClientRect().right >= chip.offsetWidth + 6 ? "end" : "start";
+    if (b.dataset.zhSide !== side) b.dataset.zhSide = side;
+  }
   const declaration = bvid => videos.get(bvid)?.declaredAi ? { declaredAi: true } : {};
   function paint(v) {
     for (const b of v.badges) {
@@ -91,9 +105,10 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       // The appeal entry, one chip on hover or focus: 「有人申诉」 for a post on the list (the host says so after the
       // score), else the one-click appeal beside a finished score (decision 21; the host's, kept here, not in the
       // page). Opened by the extension, not by the cover's link, and drawn as on every platform (src/badges.js
-      // attachOffer). Open toward the inside of the row, away from clipping.
+      // attachOffer).
       attachOffer(b, { prefix: "zhb", appeal: v.appeal && openAppeal && SCORED.has(v.state) ? v.appeal : null,
-        offer: !!(v.offer && openSubmit && v.state === "done"), side: b.dataset.placement === "detail" ? "start" : "end" });
+        offer: !!(v.offer && openSubmit && v.state === "done") });
+      if (b.dataset.placement === "detail" && b.dataset.zhSide) placeDetailOffer(b);
       b.title = v.declaredAi ? "B 站标注视频含 AI 生成内容，未指明字幕来源。\n" +
         b.dataset.subtitle + "\n" + (v.tip ?? "") : v.tip ?? "";
       b.setAttribute("aria-label", v.declaredAi ? label + "，" + b.dataset.subtitle :
@@ -466,12 +481,22 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       // sibling there also loses the appeal chip to overflow: hidden.
       b.dataset.placement = "detail";
       detail.append(b);
+      // The player can resize independently of the window. Recheck on
+      // entry too, as the view count may move the score without resizing it.
+      const align = () => placeDetailOffer(b);
+      const resize = new ResizeObserver(align);
+      resize.observe(detail);
+      resize.observe(b);
+      detailObservers.set(b, resize);
+      b.addEventListener("pointerenter", align);
+      b.addEventListener("focusin", align);
     } else host.before(b); // watch-later / title-only layouts
     observer.unobserve(watched); observer.observe(watched); // observed again, so that where it is now is reported
     if (v.state === "idle") idle(bvid); else paint(v);
     if (paused() && v.state === "idle") showPause();
   }
   function detach(b) {
+    detailObservers.get(b)?.disconnect();
     videos.get(b.dataset.bvid)?.badges.delete(b);
     clearTimeout(seenTimers.get(b));
     const host = b.dataset.kind === "cover" ? b.parentElement : null;
