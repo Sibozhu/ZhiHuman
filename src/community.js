@@ -1,3 +1,4 @@
+import { attemptInfo } from "./report_attempt.js";
 import { firefoxConsent } from "./firefox-consent.js";
 import { POST_QUEUE, readPost, savePost, newPostQueue, migratePosts, postSender, postDeadline, withoutPosts, carried, leaveOld, addPost } from "./post_outbox.js";
 export { POST_QUEUE };
@@ -326,7 +327,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // answered "conflict": it holds this batch as it was sent earlier, with post records that were no longer on this
   // computer when the answer came, so no number is known and `receivedMore` says that it may hold more than this
   // computer does.
-  function delivered(id, posts, early=false, available=false) {
+  function delivered(id, posts, early=false, available=false, attempt) {
     const latest = read();
     if (latest?.batch?.id !== id) return;
     latest.received = latest.batch.detections;
@@ -337,8 +338,12 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     }
     delete latest.receivedPosts; delete latest.receivedMore;
     if (independent) {
-      latest.lastSuccess=now();
-      latest.lastKind=early?"early":"regular";
+      latest.transport=attempt;
+      if (posts!=null) {
+        latest.lastSuccess=now();
+        latest.lastKind=early?"early":"regular";
+        latest.lastConfirmedCount=latest.batch.detections;
+      }
       latest.lastReply=posts==null?"conflict":"ok";
     }
     if (google && posting() && (!independent || latest.batch.schema===6)) { if (posts == null) latest.receivedMore = true; else latest.receivedPosts = posts; }
@@ -469,13 +474,18 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       countRequest(q);
       q.requests=(q.requests||0)+1;
     }
-    if (independent) { q.lastReply="pending"; delete q.deferReason; }
+    const via=early?"early":signed?"relay":"direct";
+    if (independent) {
+      q.lastReply="pending"; delete q.deferReason;
+      q.transport=attemptInfo(time, via, q.attempt);
+    }
     mixed=q.batch.schema===6;
     save(q);
+    let response;
     viaGate=signed && !relay;
     controller = new AbortController();
     try {
-      const r = await send(signed && !relay ? gate : url, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
+      const r = response = await send(signed && !relay ? gate : url, { method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
         cache: "no-store", redirect: google && !signed ? "follow" : "error", headers: { "Content-Type": google ? "text/plain;charset=UTF-8" : "application/json" },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(signed?15000:google?90000:10000)]), body: JSON.stringify(early?{...q.batch,early:true}:q.batch) });
       // A reply that is not a success (a proxy's 403, a server error) did not come from the collector: as if
@@ -485,6 +495,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       if (independent && reply?.id!==q.batch.id) {
         const saved=read();
         if (saved?.batch?.id===q.batch.id) {
+          saved.transport=attemptInfo(time,via,q.attempt,now(),r.status);
           if (reply?.error==="defer" && DEFERRALS.includes(reply.reason)) saved.deferReason=reply.reason;
           else delete saved.deferReason;
           saved.lastReply=reply?.error==="defer"?"defer":ANSWERS.includes(reply?.error)?reply.error:
@@ -509,7 +520,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       // The id back: the collector holds exactly the body that was just sent, whatever was removed here meanwhile.
       // It says how many of its post records it stored.
       const sent = q.batch.posts?.length || 0;
-      if (reply.id === q.batch.id) return delivered(q.batch.id, Number.isInteger(reply.received) && reply.received >= 0 && reply.received <= sent ? reply.received : sent, reply.early===true, signed && reply.earlyAvailable===true);
+      if (reply.id === q.batch.id) return delivered(q.batch.id, Number.isInteger(reply.received) && reply.received >= 0 && reply.received <= sent ? reply.received : sent, reply.early===true, signed && reply.earlyAvailable===true,independent?attemptInfo(time,via,q.attempt,now(),r.status):undefined);
       if(early){
         const saved=read();
         if(saved?.batch?.id!==q.batch.id || reply.error!=="defer" || saved.attempt!==1)return;
@@ -534,7 +545,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       }
       // "conflict": the collector holds this id with other contents. That happens only when post records of a batch
       // it had already received were no longer on this computer when the batch was sent again. It is in.
-      if (reply.error === "conflict") return delivered(q.batch.id, null);
+      if (reply.error === "conflict") return delivered(q.batch.id, null, false, false, attemptInfo(time,via,q.attempt,now(),r.status));
       const saved=read();
       if (saved?.batch?.id!==q.batch.id || !ANSWERS.includes(reply.error)) return;
       // The collector answered, so it can be reached from here.
@@ -562,7 +573,10 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     } catch (error) {
       if (independent && !controller.signal.aborted && canSend()) {
         const saved=read();
-        if (saved?.batch?.id===q.batch.id) { saved.lastReply="network"; save(saved); }
+        if (saved?.batch?.id===q.batch.id) {
+          saved.transport=attemptInfo(time,via,q.attempt,now(),response?.status,error);
+          saved.lastReply="network"; save(saved);
+        }
       }
       throw error;
     } finally { controller = null; mixed=false; }

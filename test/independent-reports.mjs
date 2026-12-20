@@ -57,6 +57,18 @@ const candidate=q().candidate;
 assert(candidate>=time+5*minute && candidate<=time+10*minute);
 assert.equal(next(),time+2*hour);
 assert.match(diag(),/间隔未满/);
+const runtime={feedBg:true,modelReady:true,bili:true,biliGaps:2,threads:8,backend:"wasm",loadMs:108,raw:"PRIVATE"};
+const details=reportText(build.v,"0.9",time,runtime,next()+10*minute);
+assert.match(details,/比预计晚10 分钟/);
+assert.match(details,/可分日 50 次 · 可分版本 50 次/);
+assert.match(details,/签名汇总 · 第 1 次尝试 · HTTP 200/);
+assert.match(details,/WASM × 8 · 加载 108 ms/);
+assert.match(details,/待补 2 项/);
+assert(!details.includes("PRIVATE"));
+assert.match(reportText(build.v,"0.9",time,runtime,null),/暂未查到浏览器唤醒任务/);
+assert.match(reportText(build.v,"0.9",time,runtime),/浏览器唤醒时间不可读/);
+assert.equal(sent.length,1);
+assert(!("transport" in sent[0]));
 add(99);assert.equal(q().candidate,candidate);
 add(1);
 assert(q().candidate>=time+minute && q().candidate<=time+3*minute);
@@ -66,7 +78,9 @@ assert.deepEqual([sent.length,sent[1].schema,sent[1].early,sent[1].detections],[
 assert.equal(q().next,regular);
 assert.equal(p().pending.posts.length,1);
 assert.equal(q().pending.posts,undefined);
-assert.match(diag(),/上次成功 .*（提前）/);
+assert.match(diag(),/上次成功 .*（提前） · 150 次/);
+assert.match(diag(),/签名提前 · 第 1 次尝试/);
+assert(!JSON.stringify(sent).includes("transport"));
 add(150);
 assert.equal(api.dueAt(q(),time),regular);
 const earlier=next();
@@ -80,6 +94,8 @@ assert.equal(p().attempt,1);
 assert.notEqual(p().install,q().install);
 assert.notEqual(p().batch.id,sent.at(-2).id);
 assert.match(diag(),/未收到有效回执/);
+assert.match(diag(),/直连 · 第 1 次尝试 · 0 ms · 请求未完成/);
+assert(!JSON.stringify(sent).includes("transport"));
 const last=sent.at(-1);
 for(const secret of [last.install,last.id,q().install,"secret transport",post(2).fp,post(2).title,post(2).author.name,gate,direct])assert(!diag().includes(secret));
 assert.equal(sent.length,4,"preview sends nothing");
@@ -185,5 +201,21 @@ for(const reason of ["deferHour","deferGap","SECRET_SERVER_STRING",null]){
   assert.doesNotMatch(diag()+JSON.stringify(q()),/SECRET_SERVER_STRING/);
   if(reason==="deferHour")assert.match(diag(),/入口小时额度已用完/);
   if(reason==="deferGap")assert.match(diag(),/两批间隔不足/);
+}
+// Only a bounded status is kept per lane, even on malformed replies.
+for (const [respond,match] of [
+  [()=>new Response("SECRET_SERVER_STRING",{status:503}),/HTTP 503/],
+  [()=>new Response("SECRET_SERVER_STRING"),/回执解析失败/],
+  [()=>{throw new DOMException("SECRET_SERVER_STRING","TimeoutError");},/请求超时/],
+  [()=>Response.json({error:"conflict"}),/上次成功 暂无记录/]
+]){
+  values.clear();handle=respond;add(5);
+  await advance(next()).catch(()=>{});
+  assert.match(diag(),match);
+  assert.doesNotMatch(diag()+JSON.stringify(q()),/SECRET_SERVER_STRING/);
+  const snap=q();
+  snap.transport={via:"PRIVATE",at:"PRIVATE",http:"PRIVATE",tries:"PRIVATE",failure:"PRIVATE",ms:"PRIVATE"};
+  values.set(QUEUE,JSON.stringify(snap));
+  assert.doesNotMatch(reportText("PRIVATE","PRIVATE",time,{backend:"PRIVATE",progress:"PRIVATE",biliGaps:"PRIVATE"},"PRIVATE"),/PRIVATE/);
 }
 console.log("PASS independent schedules, 10/50/150 triggers, capacity, consent, migration, lost ACK, restart, deletion, abort, concurrency and diagnostic allowlist");

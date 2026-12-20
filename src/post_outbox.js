@@ -1,3 +1,4 @@
+import { attemptInfo } from "./report_attempt.js";
 import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
 const HOUR=3600000, DAY=24*HOUR, HORIZON=30*HOUR;
 const LIMITS=MAX;
@@ -141,16 +142,19 @@ export function postSender(url, send, now, posting, ANSWERS) {
     q.attempt=(q.attempt||0)+1;
     q.next=time+Math.min(6*HOUR,60000*2**Math.min(q.attempt,9));
     q.lastReply="pending";
+    q.transport=attemptInfo(time,"direct",q.attempt);
     savePost(q);
+    let response;
     controller=new AbortController();
     try {
-      const r=await send(url,{method:"POST",credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",
+      const r=response=await send(url,{method:"POST",credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",
         redirect:"follow",headers:{"Content-Type":"text/plain;charset=UTF-8"},
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(90000)]),body:JSON.stringify(q.batch)});
       const reply=r.ok?await r.json():null;
       if (!posting()) return;
       const latest=readPost();
       if (latest?.batch?.id!==q.batch.id) return;
+      latest.transport=attemptInfo(time,"direct",q.attempt,now(),r.status);
       const ok=reply?.id===q.batch.id && Number.isInteger(reply.received) &&
         reply.received>=0 && reply.received<=q.batch.posts.length;
       if (ok || reply?.error==="conflict") {
@@ -172,7 +176,10 @@ export function postSender(url, send, now, posting, ANSWERS) {
     } catch (error) {
       if (!controller.signal.aborted && posting()) {
         const latest=readPost();
-        if (latest?.batch?.id===q.batch.id) {latest.lastReply="network"; savePost(latest);}
+        if (latest?.batch?.id===q.batch.id) {
+          latest.transport=attemptInfo(time,"direct",q.attempt,now(),response?.status,error);
+          latest.lastReply="network"; savePost(latest);
+        }
       }
       throw error;
     } finally { controller=null; }

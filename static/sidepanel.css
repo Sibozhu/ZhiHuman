@@ -275,4 +275,8 @@ body.dropping .compose { border-style: dashed; border-color: var(--accent); back
 #waiting-clear { margin-top: 10px; }
 #waiting-list:not(:has(.post)), #sources:not(:has(div)) { color: var(--muted); font-size: 13px; }
 
-#report-preview { box-sizing: border-box; width: 100%; resize: vertical; font: 12px/1.65 system-ui,sans-serif; font-variant-numeric: tabular-nums; color: inherit; background: transparent; padding: 9px; border: 1px solid color-mix(in srgb, currentColor 26%, transparent); border-radius: 8px; }
+#report-diagnostics { margin-top: 14px; }
+#report-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: 13px; }
+#report-status:not(:empty) { display: inline-block; margin: 0 0 0 8px; color: var(--ok); }
+#report-status[data-failed]:not(:empty) { color: var(--strong); }
+#report-scope { margin-top: 6px; }

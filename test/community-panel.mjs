@@ -347,21 +347,30 @@ try {
     await panel.evaluate(()=>{
       Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.copied=s;}}});
     });
-    await panel.click("#report-diagnostics summary");
-    await panel.waitForFunction(()=>document.getElementById("report-preview").value.includes("回传诊断"));
     assert.equal(await fits(panel),true);
-    const preview=await panel.$eval("#report-preview",e=>e.value);
-    assert.match(preview,/等待首批常规回执/);
-    assert.match(preview,/帖子分享 · 关闭/);
+    assert.equal(await panel.$("#report-diagnostics textarea,#report-preview,#report-refresh"),null);
     assert.equal(await panel.evaluate(()=>window.copied),undefined);
+    const beforeCopy=await stored(panel);
     await panel.click("#report-copy");
-    assert.equal(await panel.evaluate(()=>window.copied),preview);
-    await shot(panel,"report-preview.png");
-    await panel.evaluate(()=>Object.defineProperty(navigator.clipboard,"writeText",{value:async()=>{throw Error("denied");}}));
+    await panel.waitForFunction(()=>document.getElementById("report-status").textContent==="已复制");
+    const copy=await panel.evaluate(()=>window.copied);
+    assert.match(copy,/等待首批常规回执/);
+    assert.match(copy,/帖子分享 · 关闭/);
+    assert.match(copy,/后台调度/);
+    assert.match(copy,/自动标记/);
+    assert.doesNotMatch(copy,/https?:|chrome-extension|Mozilla|script.google|outbox-/);
+    assert.deepEqual(await stored(panel),beforeCopy);
+    assert.equal(await fits(panel),true);
+    assert(!(await text(panel,"#settings")).includes("等待首批常规回执"));
+    await shot(panel,"report-copy.png");
+    await panel.evaluate(()=>Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async()=>{throw Error("denied");}}));
     await panel.click("#report-copy");
-    await panel.waitForFunction(()=>document.getElementById("report-status").textContent.includes("手动复制"));
-    assert.equal(await panel.$eval("#report-preview",e=>e.selectionEnd-e.selectionStart),preview.length);
-    await panel.click("#report-diagnostics summary");
+    await panel.waitForFunction(()=>document.getElementById("report-status").textContent.includes("未能复制"));
+    assert.equal(await panel.$("#report-diagnostics textarea"),null);
+    assert.equal(await fits(panel),true);
+    await panel.evaluate(()=>Object.defineProperty(navigator.clipboard,"writeText",{value:async s=>{window.copied=s;}}));
+    await panel.click("#report-copy");
+    await panel.waitForFunction(()=>document.getElementById("report-status").textContent==="已复制");
     await panel.setViewport({width:360,height:760});
     // The second place where post records are agreed to says what the question says: the reader's own acts, the
     // fingerprint, and what it is for.

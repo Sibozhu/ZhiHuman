@@ -1002,7 +1002,15 @@ function reportUsage(source, chars, pct, manual, full = false) {
 }
 normalWindow.then(ok => { if (ok) {
   mountActivity(() => reportUsage("clear"), !!endpoint);
-  mountCommunity({ extension:__VERSION__, model:MODEL.name.split("-").at(-1), privacy: new URL(statsPrivacyPath(navigator.userAgent)+"#stats", SITE).href });
+  mountCommunity({
+    diagnostics: () => ({
+      modelReady, modelBusy, pausing, progress: mEls.bar?.hasAttribute("value") ? mEls.bar.value : null,
+      backend: engine?.backend, half: engine?.half, threads: engine?.threads, loadMs: engine?.loadMs,
+      forceCpu: fallbackBackend === "wasm", noHalf, scoring, feedBg,
+      zhihu: els.feed?.checked, douban: doubanFeedEl?.checked, bili: biliEl?.checked,
+      biliGaps: biliEl?.checked ? coverGap().length : null
+    }),
+    extension:__VERSION__, model:MODEL.name.split("-").at(-1), privacy: new URL(statsPrivacyPath(navigator.userAgent)+"#stats", SITE).href });
 } });
 
 // The settings replace the main view; the switches in them keep working while hidden.

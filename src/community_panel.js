@@ -57,7 +57,7 @@ export function fields(r, build) {
   return rows;
 }
 
-export function mountCommunity({ privacy = "", extension, model } = {}) {
+export function mountCommunity({ privacy = "", extension, model, diagnostics } = {}) {
   if (!endpoint) return;
   for (const a of document.querySelectorAll("a.stats-what")) a.href = privacy;
   const share = el("share-counts"), progress = el("share-progress"), posts = el("share-posts");
@@ -95,7 +95,7 @@ export function mountCommunity({ privacy = "", extension, model } = {}) {
   if (gate) for (const el of [document.querySelector("#stats-note p"),document.querySelector("#share-counts-about")]) {
     el.firstChild.textContent=el.firstChild.textContent.replace("每天最多发一次","每天最多发两批");
   }
-  const preview = independent ? mountReport(extension,model) : null;
+  if (independent) mountReport(extension, model, diagnostics);
   const about = el("share-posts-about");
   if (independent) {
     ask.querySelector("p").firstChild.textContent += "每 24 小时最多单独发一批，关闭使用统计后仍会分享。";
@@ -222,13 +222,13 @@ export function mountCommunity({ privacy = "", extension, model } = {}) {
       }
       localStorage.removeItem(QUEUE);
     }
-    refresh(); preview?.();
+    refresh();
   }
   async function decidePosts(on) {
     if (on && firefoxConsent.active && (!await firefoxConsent.request(true) || (!independent && !sharing()))) { refresh(); return; }
     localStorage.setItem(POSTS, on ? independent ? "independent" : "1" : "0");
     if (!on) discardPosts();
-    refresh(); preview?.();
+    refresh();
   }
   // Everything waiting, as it stands in the queue: first what a batch already took along, then the rest.
   function waiting(q) {
@@ -319,19 +319,18 @@ export function mountCommunity({ privacy = "", extension, model } = {}) {
     el("waiting-clear").onclick = () => {
       if (!confirm("删除本机全部待发送的帖子信息？")) return;
       discardPosts(null, null, true);
-      refresh(); preview?.();
+      refresh();
       posts.focus();
     };
   }
   window.addEventListener("storage", e => {
     if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, POST_QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
-    if (!e.key || [SHARE, POSTS].includes(e.key)) preview?.();
   });
   if (firefoxConsent.active) {
     const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、插件和模型版本、检测次数、日期、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";
     el("share-counts-about").firstChild.textContent=text;
     el("stats-note").querySelector("p").firstChild.textContent=text;
-    firefoxConsent.watch(() => { refresh(); preview?.(); });
+    firefoxConsent.watch(() => { refresh(); });
   }
   el("community").hidden = false;
   PULSE_SYNC: mountSyncNow({ url: cloud, section: el("community") });
