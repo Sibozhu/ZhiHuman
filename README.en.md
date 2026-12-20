@@ -133,11 +133,18 @@ If a score looks wrong, hover over the badge and choose **申诉** or [submit a 
 ## Local inference and privacy
 
 - The model runs locally. Chrome and Edge prefer WebGPU. The extension downloads and verifies the model from ModelScope and requests subtitles and PDFs from their original sites. Installed models normally update in the background.
-- Reading history under **今日检测** stays on your device. [Usage reporting](https://zhihuman.web.app/privacy/#stats) is on by default in the official Chrome and Edge builds. Reports include counts, character totals, score distributions, daily and platform summaries, random installation and batch IDs, and a browser category in supported versions. Reports exclude text and URLs. Heavy use can trigger one extra batch per 24 hours. Disable reporting in the side panel to clear queued data.
+- Reading history under **今日检测** stays on your device. [Usage reporting](https://zhihuman.web.app/privacy/#stats) is on by default in the official Chrome and Edge builds. Reports include counts, character totals, score distributions, daily and platform summaries, random installation and batch IDs, and a browser category in supported versions. Builds with version reporting also include check counts by extension and model version. Reports exclude text and URLs. Heavy use can trigger one extra batch per 24 hours. Disable reporting in the side panel to clear queued data.
 - **Post sharing is off by default.** If enabled separately, it may send post identifiers, titles, authors, engagement metrics, content fingerprints, scores and records of clicks or expansions.
 - The temporary Firefox ZIP, userscript, DSH Web and Mac app send neither report. The Firefox store build also requires [browser permission](https://zhihuman.web.app/privacy/#firefox).
 
 [Privacy policy](https://zhihuman.web.app/privacy/) · [Edge privacy summary](https://zhihuman.web.app/privacy/edge/#english) · [Early reporting conditions](https://zhihuman.web.app/privacy/#adaptive)
+
+<details>
+<summary>Records retained from early test builds</summary>
+
+Test builds once collected a small set of records in an older format, without title or author. New versions no longer send them and the statistics service no longer accepts them; the ones already received remain stored there and are not shown.
+
+</details>
 
 ## Build from source
 

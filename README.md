@@ -135,11 +135,18 @@ Chrome 和 Edge 授权并登录 B 站后，视频封面会显示字幕分数。*
 ## 本地推理与隐私
 
 - 模型在本机运行，Chrome 和 Edge 优先使用 WebGPU。模型从魔搭下载并校验，检测字幕和 PDF 时会向原站请求相应文件。已安装的旧模型通常会在后台更新。
-- **今日检测**里的足迹保存在本机。Chrome 和 Edge 正式版默认开启[使用统计](https://zhihuman.web.app/privacy/#stats)，包含次数、字数、分数分布、分日和分平台汇总、随机安装编号和批次号。支持客户端分类的版本还包含浏览器类别。统计不含正文和网址。活跃时每 24 小时最多多发一批。可在侧边栏关闭并清除待发数据。
+- **今日检测**里的足迹保存在本机。Chrome 和 Edge 正式版默认开启[使用统计](https://zhihuman.web.app/privacy/#stats)，包含次数、字数、分数分布、分日和分平台汇总、随机安装编号和批次号。支持客户端分类的版本还包含浏览器类别。支持版本统计的构建还会按插件和模型版本汇总检测次数。统计不含正文和网址。活跃时每 24 小时最多多发一批。可在侧边栏关闭并清除待发数据。
 - **分享检测过的帖子信息**默认关闭。另行同意后可分享帖子标识、标题、作者、互动数据、内容指纹、分数和点开或展开记录。
 - 上面的 Firefox 临时安装包、油猴、DSH Web 和 macOS 版不发送这两类数据。Firefox 商店版还需[浏览器授权](https://zhihuman.web.app/privacy/#firefox)。
 
 [隐私政策](https://zhihuman.web.app/privacy/) · [Edge 隐私说明](https://zhihuman.web.app/privacy/edge/) · [提前回传条件](https://zhihuman.web.app/privacy/#adaptive)
+
+<details>
+<summary>早期测试记录的保留情况</summary>
+
+测试版曾收集过一小批不带标题和作者的旧格式记录。新版不再发送这种记录，统计服务也不再接受；已经收到的仍保存在统计服务里，不显示出来。
+
+</details>
 
 ## 从源码构建
 

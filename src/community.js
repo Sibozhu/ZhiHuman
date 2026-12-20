@@ -182,7 +182,38 @@ function leaveOld(pending, time) {
   return true;
 }
 const knownClient = v => ["chrome", "edge", "other", "firefox"].includes(v);
-export function outbox(url, send = fetch, now = Date.now, client) {
+// Only numbered releases of the packaged detector. Never include a path,
+// a checkpoint name, a browser version or a custom build identifier.
+const extensionNumber = /^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}$/;
+const modelNumber = /^(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){1,2}$/;
+function validVersions(rows, detections) {
+  const seen = new Set();
+  return Array.isArray(rows) && rows.length > 0 && rows.length <= 4 && rows.every(row => {
+    if (!row || Object.keys(row).sort().join() !== "count,extensionVersion,modelVersion") return false;
+    const {extensionVersion, modelVersion, count} = row;
+    if (typeof extensionVersion !== "string" || !extensionNumber.test(extensionVersion) ||
+        typeof modelVersion !== "string" || !modelNumber.test(modelVersion) ||
+        !Number.isSafeInteger(count) || count < 1) return false;
+    const key = extensionVersion + "/" + modelVersion;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return (detections -= count) >= 0;
+  });
+}
+function mergeVersions(pending, rows) {
+  if (!validVersions(pending.versions, pending.detections)) pending.versions = [];
+  for (const row of rows) {
+    const match = pending.versions.find(r => r.extensionVersion === row.extensionVersion && r.modelVersion === row.modelVersion);
+    if (match) match.count += row.count;
+    else if (pending.versions.length < 4) pending.versions.push({...row});
+    // Counts outside this bound stay in the total as unclassified.
+  }
+}
+
+export function outbox(url, send = fetch, now = Date.now, client, build) {
+  const version = {extensionVersion: build?.extensionVersion,
+    modelVersion: typeof build?.model === "string" ? /^zhihuman-AI-text-detect-([\d.]+)$/.exec(build.model)?.[1] : undefined, count: 1};
+  const trackVersion = !pilot && validVersions([version], 1);
   const relay = pilot && url===cloud;
   const adaptive = relay || (!!gate && url===cloud);
   const canUseGate = () => adaptive && accelerated() && !posting();
@@ -239,6 +270,7 @@ export function outbox(url, send = fetch, now = Date.now, client) {
       a.platforms[i]++;
       a.platforms[i+1]+=score;
     }
+    if (calendar && trackVersion) mergeVersions(a, [version]);
     a.detections++; a.chars += chars; a.scores[score]++;
     if(adaptive && q.confirmed && q.earlyAvailable && canUseGate() && !q.suppressed &&
        !q.candidate && a.detections>=50) q.candidate=time+mergeDelay();
@@ -292,7 +324,7 @@ export function outbox(url, send = fetch, now = Date.now, client) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "versions").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -378,6 +410,7 @@ export function outbox(url, send = fetch, now = Date.now, client) {
         const {detections,manual,activeDays,chars,scores}=q.pending;
         q.batch={schema:4,id:crypto.randomUUID(),install:q.install,detections,manual,activeDays,chars,scores};
         // Never relabel a retry, including a pre-upgrade batch with no client.
+        if (!pilot && validVersions(q.pending.versions, detections)) q.batch.versions = q.pending.versions;
         if (!pilot && knownClient(client)) q.batch.client = client;
         if (platformSharing() && validPairs(q.pending.platforms,detections)) q.batch.platforms=q.pending.platforms;
         if (validDay(q.pending.lastDay)) q.batch.lastDay = q.pending.lastDay;
@@ -391,6 +424,7 @@ export function outbox(url, send = fetch, now = Date.now, client) {
       q.pending = empty();
     }
     // Post records that no longer pass (a clock that was set back) are left behind; the counts still go.
+    if (!google || pilot || !validVersions(q.batch.versions, q.batch.detections)) delete q.batch.versions;
     if (!google || pilot || !knownClient(q.batch.client)) delete q.batch.client;
     if (!platformSharing() || !validPairs(q.batch.platforms,q.batch.detections)) delete q.batch.platforms;
     // Never forward unchecked storage fields. A valid frozen calendar keeps
@@ -432,7 +466,21 @@ export function outbox(url, send = fetch, now = Date.now, client) {
       // A reply that is not a success (a proxy's 403, a server error) did not come from the collector: as if
       // nothing had answered.
       const reply = r.ok ? await r.json() : null;
-      if (!canSend() || !reply || typeof reply !== "object") return;
+      if (!canSend()) return;
+      // An older gateway rejects unknown fields before forwarding (400), or
+      // the optional counters put a full batch over the body limit (413).
+      // Keep the original id and schedule. A timeout never changes a retry.
+      if (q.batch.versions && ((signed && (r.status === 400 || r.status === 413)) ||
+          reply?.error === "invalid" || reply?.error === "size")) {
+        const saved = read();
+        if (saved?.batch?.id === q.batch.id) {
+          delete saved.batch.versions;
+          if (r.ok) { saved.heard = true; delete saved.unreached; }
+          save(saved);
+        }
+        return;
+      }
+      if (!reply || typeof reply !== "object") return;
       // The id back: the collector holds exactly the body that was just sent, whatever was removed here meanwhile.
       // It says how many of its post records it stored.
       const sent = q.batch.posts?.length || 0;
@@ -444,6 +492,7 @@ export function outbox(url, send = fetch, now = Date.now, client) {
         const p=saved.pending,b=saved.batch;
         if(p.detections+b.detections>LIMITS.detections || p.chars+b.chars>LIMITS.chars || p.activeDays+b.activeDays>LIMITS.activeDays)return;
         if(!p.detections)p.lastDay=b.lastDay;
+        if (validVersions(b.versions, b.detections)) mergeVersions(p, b.versions);
         for(const k of ["detections","chars","manual","activeDays"])p[k]+=b[k];
         if (platformSharing() && b.platforms) {
           p.platforms ??= Array(8).fill(0);

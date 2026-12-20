@@ -70,3 +70,55 @@ const {client,...retry}=sent[0];
 assert.deepEqual(sent[1],retry);
 assert.equal(state().receivedPosts,1);
 console.log("Schema 6 compatibility passed.");
+
+// An update can occur both before freezing and after a lost acknowledgement.
+const release=(extensionVersion,m)=>({extensionVersion,model:"zhihuman-AI-text-detect-"+m});
+for (const reply of ["lost","invalid","size","corrupt","legacy","overflow","posts"]) {
+  mem.clear();
+  const calls=[];
+  const send=async (_,opts)=>{
+    const body=JSON.parse(opts.body);
+    calls.push(body);
+    if (calls.length===1) {
+      if (["lost","corrupt","legacy","overflow"].includes(reply)) throw Error("lost ACK");
+      return Response.json({error:reply==="posts"?"invalid":reply});
+    }
+    return Response.json({id:body.id});
+  };
+  const create=build=>store.outbox(url,send,()=>time,"firefox",build);
+  const add=(build,n)=>{const box=create(build);for(let i=0;i<n;i++)box.add(300,40,false,"zhihu");return box;};
+  add(undefined,1);
+  add(release("1.8.0","secret/path"),1);
+  add(release("private","0.9"),1);
+  add(reply==="legacy"?undefined:release("1.8.0","0.9"),2);
+  const box=add(reply==="legacy"?undefined:release("1.9.0","0.10"),3);
+  if (reply==="overflow") for(let i=2;i<7;i++) add(release(i+".0.0","1.0"),1);
+  if (reply==="posts") {
+    mem.set(store.POSTS,"1");
+    box.post({...post,day:Math.floor(time/store.DAY)},{v:"1.9.0",model:"test-model",th:[0.5,0.4,0.8]});
+  }
+  time=state().next+1;
+  if (["lost","corrupt","legacy","overflow"].includes(reply)) await assert.rejects(box.flush(),/lost ACK/);
+  else await box.flush();
+  const b=calls[0];
+  if(reply==="legacy") assert(!("versions" in b));
+  else if(reply==="overflow") assert.equal(b.versions.length,4);
+  else assert.deepEqual(b.versions,[
+    {extensionVersion:"1.8.0",modelVersion:"0.9",count:2},
+    {extensionVersion:"1.9.0",modelVersion:"0.10",count:3}
+  ]);
+  assert(!/secret|private/.test(JSON.stringify(b)));
+  if(reply==="corrupt"){
+    const q=state();
+    q.batch.versions[0].file="secret";
+    mem.set(store.QUEUE,JSON.stringify(q));
+  }
+  time=state().next+1;
+  await create(release("2.0.0","1.0")).flush();
+  const expected={...b};
+  if (["invalid","size","corrupt","posts"].includes(reply)) delete expected.versions;
+  assert.deepEqual(calls[1],expected);
+  if(reply==="posts")assert.equal(b.schema,6);
+  assert.equal(state().received,b.detections);
+}
+console.log("Version counts survive upgrades, mixed queues, retries and collector downgrades.");

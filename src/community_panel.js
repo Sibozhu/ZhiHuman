@@ -310,7 +310,7 @@ export function mountCommunity({ privacy = "" } = {}) {
     if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
   });
   if (firefoxConsent.active) {
-    const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、检测次数、日期、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";
+    const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、插件和模型版本、检测次数、日期、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";
     el("share-counts-about").firstChild.textContent=text;
     el("stats-note").querySelector("p").firstChild.textContent=text;
     firefoxConsent.watch(refresh);

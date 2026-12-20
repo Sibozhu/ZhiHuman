@@ -21,13 +21,14 @@ const send=async (url,opts)=>{
   if(url===gate) {
     assert.equal(batch.schema,4);
     assert.equal(typeof batch.lastDay,"number");
-    assert.deepEqual(Object.keys(batch).sort(),["client","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
+    assert.deepEqual(Object.keys(batch).sort(),["client","versions","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
   }
   sent.push({url,batch});
   if (handler) return handler(batch,opts);
   return Response.json({id:batch.id,early:batch.early,earlyAvailable:true});
 };
-const box=next.outbox(direct,send,()=>time,"edge");
+const build={extensionVersion:"1.8.0",model:"zhihuman-AI-text-detect-0.9"};
+const box=next.outbox(direct,send,()=>time,"edge",build);
 const add=(n,target=box)=>{for(let i=0;i<n;i++)target.add(201,45);};
 const wake=()=>dueAt(state(),time);
 const flush=async when=>{time=when;await box.flush();};
@@ -43,6 +44,7 @@ add(4,prev);add(1);await flush(time+30*minute);
 assert.equal(sent.length,1);
 assert.equal(sent[0].url,direct);
 assert.equal(sent[0].batch.detections,5);
+assert.deepEqual(sent[0].batch.versions,[{extensionVersion:"1.8.0",modelVersion:"0.9",count:1}]);
 assert(!state().earlyAvailable);
 const install=state().install;
 add(50);
@@ -76,10 +78,17 @@ values.set(POSTS,"0");add(50);await flush(wake());
 assert(state().earlyAvailable);
 time+=3*hour;values.set(next.PLATFORM_SHARE,"1");for(let i=0;i<51;i++)box.add(201,45,false,"douban");
 const deadline=state().next;
-handler=()=>Response.json({error:"defer"});
-await flush(wake());assert.equal(wake(),deadline);assert.equal(state().pending.detections,51);
+handler=()=>{
+  add(2,next.outbox(direct,send,()=>time,"edge",{...build,extensionVersion:"1.8.1"}));
+  return Response.json({error:"defer"});
+};
+await flush(wake());assert.equal(wake(),deadline);assert.equal(state().pending.detections,53);
 handler=null;await flush(wake());
-assert.equal(sent.at(-1).batch.detections,51);
+assert.equal(sent.at(-1).batch.detections,53);
+assert.deepEqual(sent.at(-1).batch.versions,[
+  {extensionVersion:"1.8.1",modelVersion:"0.9",count:2},
+  {extensionVersion:"1.8.0",modelVersion:"0.9",count:51}
+]);
 assert.deepEqual(sent.at(-1).batch.platforms,[0,0,0,0,51,2295,0,0]);values.delete(next.PLATFORM_SHARE);
 time+=3*hour;add(55);
 const normal=state().next;
@@ -119,3 +128,36 @@ values.set(SHARE,"0");box.stopExtra();await flush(pending);
 assert.equal(state(),null);assert.equal(sent.length,2);
 assert(!next.accelerated());
 console.log("PASS single switch, legacy refusals, signed totals, frequency, deferral, lost ACK and revocation");
+
+// A rolled-back signed gateway can respond with status 400 before forwarding.
+// Retain the regular deadline and never send the stripped retry immediately.
+for (const status of [400,413,503]) {
+  values.clear();
+  let attempt=0, first;
+  const fallback=next.outbox(direct,async (url,opts)=>{
+    assert.equal(url,gate);
+    const b=JSON.parse(opts.body);
+    if (++attempt===1) return Response.json({id:b.id,earlyAvailable:true});
+    if (attempt===2) {
+      assert.equal(b.early,true);
+      first=b;
+      return Response.json({},{status});
+    }
+    const expected={...first};
+    delete expected.early;
+    if(status!==503)delete expected.versions;
+    assert.deepEqual(b,expected);
+    return Response.json({id:b.id});
+  },()=>time,"chrome",build);
+  add(5,fallback);
+  time=wake();await fallback.flush();
+  time+=3*hour;add(50,fallback);
+  const due=state().next;
+  time=wake();await fallback.flush();
+  assert.equal(attempt,2);
+  assert.equal(wake(),due);
+  time=due;await fallback.flush();
+  assert.equal(attempt,3);
+  assert.equal(state().received,50);
+}
+console.log("PASS gateway rollback without an extra request or a changed batch ID");

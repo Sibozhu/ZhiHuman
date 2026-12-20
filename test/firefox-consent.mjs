@@ -24,7 +24,7 @@ let now=Date.now();
 const calls=[];
 const box=outbox(cloud,async (url,{body})=>{
   const b=JSON.parse(body); calls.push(b); return Response.json({id:b.id});
-},()=>now,"firefox");
+},()=>now,"firefox",{extensionVersion:"1.8.0",model:"zhihuman-AI-text-detect-0.9"});
 c.watch(()=>{if(!sharing())box.clear();});
 await c.read();
 box.add(345,50);
@@ -36,6 +36,7 @@ now+=31*60000;
 await Promise.all([box.flush(),box.flush()]);
 assert.equal(calls.length,1);
 assert.equal(calls[0].client,"firefox");
+assert.deepEqual(calls[0].versions,[{extensionVersion:"1.8.0",modelVersion:"0.9",count:5}]);
 assert.equal(calls[0].detections,5);
 assert.ok(!calls[0].posts&&!calls[0].platforms);
 assert.equal(await c.request(true),true);

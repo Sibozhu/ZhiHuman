@@ -23,7 +23,9 @@ import { excerptFromStart, postFromUrl } from "./appeal_rules.js";
 import { cardOffer } from "./appeal_offer.js";
 import { ext } from "./ext.js";
 
-const outgoing = outbox(endpoint, fetch, Date.now, endpoint ? (__FIREFOX__ ? "firefox" : reportingClient(navigator)) : undefined);
+const MODEL = __MODEL__, VERSION = __VERSION__;
+const outgoing = outbox(endpoint, fetch, Date.now, endpoint ? (__FIREFOX__ ? "firefox" : reportingClient(navigator)) : undefined,
+  {extensionVersion: VERSION, model: MODEL.name});
 function record(source, chars, pct, manual = false, full = false) {
   try {
     if (source === "clear") { outgoing.clear(); forgetCovers(); }
@@ -95,7 +97,7 @@ if (endpoint) {
   // Nothing of the retired comparison experiment outlives the update: not its consent, not its reports.
   forgetOld();
 }
-const MODEL = __MODEL__, REMOTE = MODEL.remote === true;
+const REMOTE = MODEL.remote === true;
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
 const flag = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : v !== "0"; } catch { return fallback; } };
 const testMs = (key, ms) => { try { return (__TEST__ && Number(localStorage.getItem(key))) || ms; } catch { return ms; } };
@@ -136,7 +138,7 @@ function stepDown() {
   if (info.half) noHalf = true; else fallback = "wasm";
 }
 // An offscreen page has no ext.runtime.getManifest: the version is compiled in.
-const HALF_REFUSED = "half-refused", VERSION = __VERSION__;
+const HALF_REFUSED = "half-refused";
 const halfRefused = () => { try { return localStorage.getItem(HALF_REFUSED) === VERSION; } catch { return false; } };
 
 function start(params) {
