@@ -1,5 +1,7 @@
 import { firefoxConsent } from "./firefox-consent.js";
-import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
+import { POST_QUEUE, readPost, savePost, newPostQueue, migratePosts, postSender, postDeadline, withoutPosts, carried, leaveOld, addPost } from "./post_outbox.js";
+export { POST_QUEUE };
+import { MAX, postKey, validBuilds, validRecord } from "./post_record.js";
 // The cloud queue owns a random rate-limit key. Clearing the queue removes it.
 import { day } from "./activity.js";
 import { HOUR, earlyDeadline, mergeDelay, observe, finishWindow, track, freezeTimings, countRequest, closeTimings, deferTimings } from "./pulse_study.js";
@@ -10,7 +12,9 @@ export const EXTRA = pilot ? "pilot-early-v1" : "share-early-v1";
 export const cloud = typeof __PULSE_URL__ !== "undefined" && __PULSE_URL__ || "";
 const LOOPBACK = "http://127.0.0.1:8787/v1/counts";
 export const endpoint = typeof __PULSE_TEST__ !== "undefined" && __PULSE_TEST__ ? LOOPBACK : cloud;
-// The first batch is due half an hour after the first counted detection (test builds: a minute), later ones a day apart.
+// Production store builds have a signed aggregate relay. Keep the older
+// protocol for direct-only collectors, the isolated pilot and local tests.
+export const independent = !!cloud && !!gate && !pilot;
 const QUICK = typeof __PULSE_QUICK__ !== "undefined" && __PULSE_QUICK__ === true;
 export const SHARE = pilot?"pilot-share-v1":cloud ? "share-cloud-v4" : "share-counts-v3";
 export const QUEUE = pilot?"pilot-outbox-v1":cloud ? "outbox-cloud-v4" : "outbox-v3";
@@ -24,18 +28,18 @@ export const NOTICE = pilot?"pilot-notice-v1":"stats-notice-v2";
 // are removed, and nothing is read from them.
 const RETIRED = ["post-comparison-v1", "automatic-detail-v1"];
 export const DAY = 86400000;
-export const FIRST = QUICK ? 60000 : 30 * 60000;
+export const FIRST = QUICK ? 60000 : (independent ? 10 : 30) * 60000;
 // The fewest detections a batch holds: five, the collector's own minimum (it answers "invalid" to fewer). The first
-// batch is due half an hour after the first counted detection; with fewer than five by then it waits, and goes at the
+// batch is due FIRST after the first counted detection; with fewer than five by then it waits, and goes at the
 // next check after the fifth is counted (offscreen.js sets the alarm when the count reaches five). Later batches the same.
 export const MIN_DETECTIONS = 5;
-// After a delivery the next batch is due a day and a random part of six hours later, so that batches do not leave
+// After a delivery the next batch is due a day plus bounded jitter, so that batches do not leave
 // at the same hour every day. The regular lane takes one batch a day per installation: never sooner than a day and
 // half a minute.
-export const SPREAD = 6 * 3600000;
+export const SPREAD = (independent ? 3 : 6) * HOUR;
 const after = () => DAY + 30000 + Math.floor(Math.random() * (SPREAD - 30000));
 // The longest the queue is ever asked to wait: a day and the random hours after a delivery.
-const HORIZON = DAY + SPREAD;
+const HORIZON = DAY + 6 * HOUR; // preserve legacy deadlines
 // The collector refuses a batch above these, so counting stops here until the batch has left.
 export const LIMITS = { detections: 2000, chars: 20000000, each: 200000, activeDays: 31, posts: MAX.posts };
 const KEYS = "activeDays,chars,detections,id,install,manual,schema,scores";
@@ -43,6 +47,7 @@ const KEYS_POSTS = "activeDays,builds,chars,detections,id,install,manual,posts,s
 // What the reader did with a post, as opposed to how it was shown when it was scored ("folded").
 const DID = ["expanded", "clicked"];
 // The refusals the collector gives. Anything else did not come from it.
+const DEFERRALS=["deferOff","deferBusy","deferHour","deferDay","deferBudget","deferWindow","deferUsed","deferGap"];
 const ANSWERS = ["limited", "quota", "invalid", "size", "busy", "unavailable"];
 const stored = (key) => {
   try {
@@ -52,7 +57,7 @@ const stored = (key) => {
 };
 // true or false once the reader has switched it, null before that.
 export const choice = () => stored(SHARE);
-// The counts are shared unless the reader said no. Nothing leaves sooner than half an hour after the first detection
+// The counts are shared unless the reader said no. Nothing leaves sooner than FIRST after the first detection
 // that was counted (see `add`), nor with fewer than MIN_DETECTIONS detections, and switching them off deletes what
 // was waiting and the installation's random number.
 export const sharing = () => !!endpoint && firefoxConsent.counts() && (pilot ? choice() === true : choice() !== false);
@@ -101,8 +106,34 @@ export function discardPlatforms() {
     localStorage.setItem(QUEUE,JSON.stringify(q));
   } catch { localStorage.removeItem(QUEUE); }
 }
-export const postsChoice = () => stored(POSTS);
-export const posting = () => !!cloud && sharing() && firefoxConsent.posts() && postsChoice() === true;
+// A legacy "yes" was contingent on usage. Only a new, explicit choice
+// permits standalone transmission. Older releases fail closed on this value.
+export function standalone() {
+  try { return independent && localStorage.getItem(POSTS)==="independent"; }
+  catch { return false; }
+}
+export const postsChoice = () => standalone() || stored(POSTS);
+export const posting = () => !!cloud && firefoxConsent.posts() && (standalone() || (sharing() && stored(POSTS)===true));
+export function nextWake(at=Date.now()) {
+  let counts=null, posts=null;
+  try { counts=dueAt(JSON.parse(localStorage.getItem(QUEUE)),at); } catch {}
+  if (independent && posting()) try { posts=postDeadline(readPost()); } catch {}
+  return counts==null ? posts : posts==null ? counts : Math.min(counts,posts);
+}
+function arm(q,time) {
+  if (!q.confirmed || !q.earlyAvailable || !accelerated() || q.suppressed || q.batch || q.pending.detections<50) return false;
+  if (!independent) {
+    if (posting() || q.candidate) return false;
+    q.candidate=time+mergeDelay();
+  } else {
+    const fast=q.pending.detections>=150;
+    if (q.candidate && q.delayBand && (!fast || q.delayBand===150)) return false;
+    q.delayBand=fast?150:50;
+    const minutes=fast?1+Math.floor(Math.random()*3):5+Math.floor(Math.random()*6);
+    q.candidate=Math.min(q.candidate||Infinity,time+minutes*60000);
+  }
+  return true;
+}
 // Two batches in a row were given up without one answer from the collector, each after five tries or more: its host
 // cannot be reached from this network. Retries then come once a day, and the settings say so.
 export const unreachable = (q) => q?.unreached >= 2;
@@ -111,36 +142,29 @@ export const unreachable = (q) => q?.unreached >= 2;
 // first batch that was due with fewer is due at once when the count reaches MIN_DETECTIONS.
 export function dueAt(q, at=Date.now()){
   if(!sharing() || !q?.batch && !(q?.pending?.detections>=MIN_DETECTIONS))return null;
-  if(q.earlyAvailable===true && accelerated() && !posting() && !q.pending?.posts?.length && q.pending?.detections>=50)
+  if(q.earlyAvailable===true && accelerated() && (independent || !posting()) && !q.pending?.posts?.length && q.pending?.detections>=50)
     return earlyDeadline(q,at)??q.next;
   return q.next;
 }
 
-// Post records without their builds are nothing: a part that loses its last record loses both, and a batch is
-// then the plain counts again.
-function withoutPosts(part, drop = null) {
-  if (!part?.posts && !part?.builds) return;
-  part.posts = drop && Array.isArray(part.posts) ? part.posts.filter((r) => !drop(r)) : [];
-  if (part.posts.length) return;
-  delete part.posts; delete part.builds;
-  if (part.schema === 6) part.schema = 4;
-}
 // Turning post records off removes them from this computer, including from a batch that is waiting to be
 // confirmed. That batch keeps its id: if the collector already has it, the stripped copy is answered with
 // "conflict" and counts as delivered; if not, only its counts go in. Dropping the batch would lose the counts, and
 // sending them under a new id could count them twice. `keys` (post keys) removes just those records, the same way;
 // `texts` names records that have no usable key (a damaged queue) by their JSON.
-export function discardPosts(keys = null, texts = null) {
-  try {
-    const q = JSON.parse(localStorage.getItem(QUEUE));
-    if (!q) return;
+export function discardPosts(keys = null, texts = null, keepSchedule = false) {
+  for (const key of independent ? [POST_QUEUE,QUEUE] : [QUEUE]) try {
+    const q = JSON.parse(localStorage.getItem(key));
+    if (!q) continue;
+    if (key===POST_QUEUE && !keepSchedule && !keys && !texts) { localStorage.removeItem(key); continue; }
     const before = JSON.stringify(q);
     const keyOf = (r) => { try { return postKey(r); } catch { return null; } };
     const drop = keys || texts ? (r) => !!keys?.includes(keyOf(r)) || !!texts?.includes(JSON.stringify(r)) : null;
     withoutPosts(q.pending, drop); withoutPosts(q.batch, drop);
     if (!drop) { delete q.receivedPosts; delete q.receivedMore; }
-    if (JSON.stringify(q) !== before) localStorage.setItem(QUEUE, JSON.stringify(q));
-  } catch { localStorage.removeItem(QUEUE); }
+    if (key===POST_QUEUE && q.batch && !q.batch.posts) {delete q.batch;delete q.attempt;}
+    if (JSON.stringify(q) !== before) localStorage.setItem(key, JSON.stringify(q));
+  } catch { localStorage.removeItem(key); }
 }
 // What the comparison experiment left behind: its consent, its reports in the queue and the collector's replies.
 // A batch that carried reports keeps its id and goes as plain counts, for the reason given above.
@@ -156,31 +180,6 @@ export function forgetOld() {
 }
 const empty = () => ({ detections: 0, manual: 0, chars: 0, activeDays: 0, scores: Array(101).fill(0) });
 const validDay = n => Number.isSafeInteger(n) && n >= 0 && n <= 1000000;
-const sameBuild = (a, b) => a.v === b.v && a.model === b.model && a.th.length === b.th.length && a.th.every((x, i) => x === b.th[i]);
-// The builds that `posts` point at, in their order, and the records pointing at them anew.
-function compact(builds, posts) {
-  const used = builds.filter((_, i) => posts.some((r) => (r.b ?? 0) === i));
-  return { builds: used, posts: posts.map(({ b = 0, ...r }) => { const at = used.indexOf(builds[b]); return at ? { ...r, b: at } : r; }) };
-}
-// The post records a batch takes along: those that still pass the check and are about a day the collector still
-// keeps (a computer closed for weeks has older ones), one per post, never more than the detections it counts, with
-// the builds they point at and no others.
-function carried(pending, time) {
-  const builds = pending.builds ?? [], seen = new Set();
-  if (!validBuilds(builds)) return null;
-  const posts = (pending.posts ?? []).filter((r) => validRecord(r, time, builds.length) && inWindow(r, time) && !seen.has(postKey(r)) && !!seen.add(postKey(r)))
-    .slice(0, Math.min(LIMITS.posts, pending.detections));
-  return posts.length ? compact(builds, posts) : null;
-}
-// Waiting records about a day the collector no longer keeps are left behind one by one, so that they neither take
-// the places of new ones (a batch holds at most LIMITS.posts) nor stand in the panel as if they were to be sent.
-function leaveOld(pending, time) {
-  if (!Array.isArray(pending?.posts) || pending.posts.every((r) => inWindow(r, time))) return false;
-  const kept = pending.posts.filter((r) => inWindow(r, time));
-  if (kept.length && Array.isArray(pending.builds)) Object.assign(pending, compact(pending.builds, kept));
-  else withoutPosts(pending);
-  return true;
-}
 const knownClient = v => ["chrome", "edge", "other", "firefox"].includes(v);
 // Only numbered releases of the packaged detector. Never include a path,
 // a checkpoint name, a browser version or a custom build identifier.
@@ -216,9 +215,10 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   const trackVersion = !pilot && validVersions([version], 1);
   const relay = pilot && url===cloud;
   const adaptive = relay || (!!gate && url===cloud);
-  const canUseGate = () => adaptive && accelerated() && !posting();
+  const canUseGate = () => adaptive && accelerated() && (independent || !posting());
   const google = relay || /^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/.test(url);
-  let controller, viaGate=false;
+  const details=postSender(url, send, now, posting, ANSWERS);
+  let controller, viaGate=false, mixed=false;
   const canSend = () => url && sharing();
   const read = () => JSON.parse(localStorage.getItem(QUEUE) || "null");
   const save = q => localStorage.setItem(QUEUE, JSON.stringify(q));
@@ -227,12 +227,20 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // collector's memory of it and be counted twice. Bring them back to what a correct clock could have written.
   function settle(q, time) {
     let moved = false;
+    if (independent && !q.confirmed && !q.install && !q.batch && q.next > time + FIRST) {
+      q.next = time + FIRST;
+      moved = true;
+    }
     if (q.next > time + HORIZON) { q.next = time + HORIZON; moved = true; }
     if (adaptive && q.regularAt > time + HORIZON) { q.regularAt=time+HORIZON; moved=true; }
     if (q.batch && !(q.frozen <= time)) { q.frozen = time; moved = true; }
     return moved;
   }
   function clear() {
+    if (independent) { details.cancel(); localStorage.removeItem(POST_QUEUE); }
+    clearCounts();
+  }
+  function clearCounts() {
     controller?.abort();
     localStorage.removeItem(QUEUE);
   }
@@ -272,8 +280,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     }
     if (calendar && trackVersion) mergeVersions(a, [version]);
     a.detections++; a.chars += chars; a.scores[score]++;
-    if(adaptive && q.confirmed && q.earlyAvailable && canUseGate() && !q.suppressed &&
-       !q.candidate && a.detections>=50) q.candidate=time+mergeDelay();
+    if(adaptive) arm(q,time);
     if(relay && q.confirmed){
       track(q,time);
       if(!q.batch && time>=q.next && q.studyWindow)finishWindow(q,time);
@@ -285,40 +292,23 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // One record per post in a batch: a later result for the same post takes the place of the earlier one. `build`
   // says which version, model and thresholds made the score; the batch lists each build once.
   function post(record, build) {
-    if (!canSend() || !posting() || !validBuilds([build]) || !validRecord(record, now()) || Object.hasOwn(record, "b")) return;
-    const q = read();
+    if (!url || !posting() || !validBuilds([build]) || !validRecord(record, now()) || Object.hasOwn(record, "b")) return;
+    const q = independent ? readPost() || newPostQueue(now()) : read();
     if (!q) return;
-    leaveOld(q.pending, now());
-    const p = q.pending, list = p.posts ??= [], builds = p.builds ??= [];
-    const key = postKey(record), at = list.findIndex((r) => postKey(r) === key);
-    if (at < 0 && list.length >= Math.min(LIMITS.posts, p.detections)) return;
-    let b = builds.findIndex((x) => sameBuild(x, build));
-    if (b < 0) {
-      if (builds.length >= MAX.builds) return;
-      b = builds.push({ v: build.v, model: build.model, th: [...build.th] }) - 1;
-    }
-    const next = b ? { ...record, b } : { ...record };
-    // What the reader did with the post stays when a later result saw nothing of the kind.
-    if (!DID.includes(next.act) && DID.includes(list[at]?.act)) next.act = list[at].act;
-    // Preserve the exposure paired with a list click when a detail-page result
-    // replaces the score. A detail-only record cannot count as a list click.
-    if (next.act === "clicked" && next.where !== "list") {
-      if (list[at]?.where === "list") next.where = "list";
-      else delete next.act;
-    }
-    if (at < 0) list.push(next); else list[at] = next;
-    save(q);
+    addPost(q, record, build, now());
+    if (independent) savePost(q); else save(q);
   }
   // The reader expanded or clicked a post whose record is waiting here.
   function act(key, did) {
-    if (!canSend() || !posting() || !DID.includes(did)) return;
-    const q = read(), record = q?.pending?.posts?.find((r) => postKey(r) === key);
+    if (!url || !posting() || !DID.includes(did)) return;
+    const q = independent ? readPost() : read(), record = q?.pending?.posts?.find((r) => postKey(r) === key);
     if (!record || record.act === did || (did === "clicked" && record.where !== "list")) return;
     record.act = did;
-    save(q);
+    if (independent) savePost(q); else save(q);
   }
   function revoke() {
-    controller?.abort();
+    details.cancel();
+    if(!independent || mixed) controller?.abort();
     discardPosts();
   }
   // What the collector accepts. Anything else in the queue was written by another version: start over.
@@ -346,7 +336,12 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       if(early)latest.boosts=(latest.boosts||0)+1;
     }
     delete latest.receivedPosts; delete latest.receivedMore;
-    if (google && posting()) { if (posts == null) latest.receivedMore = true; else latest.receivedPosts = posts; }
+    if (independent) {
+      latest.lastSuccess=now();
+      latest.lastKind=early?"early":"regular";
+      latest.lastReply=posts==null?"conflict":"ok";
+    }
+    if (google && posting() && (!independent || latest.batch.schema===6)) { if (posts == null) latest.receivedMore = true; else latest.receivedPosts = posts; }
     delete latest.attempt; delete latest.heard; delete latest.unreached;
     delete latest.batch;
     if(adaptive && early && latest.regularAt){
@@ -361,7 +356,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         delete latest.suppressed;
         delete latest.candidate;
         delete latest.studyWindow;
-        if(latest.pending.detections>=50 && latest.earlyAvailable && canUseGate())latest.candidate=now()+mergeDelay();
+        arm(latest,now());
       }
     }
     delete latest.regularAt;
@@ -376,13 +371,28 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   async function flush() {
     if (firefoxConsent.active && !(await firefoxConsent.read())) return;
     forgetOld();
-    if (!canSend()) { clear(); return; }
+    if (!posting()) revokeIfNeeded();
+    if (!independent) return flushCounts();
+    // On low storage an older queue may not fit twice. Retain any unmoved
+    // records locally until the next pass without delaying counts.
+    if (posting()) try { migratePosts(now(), QUEUE); } catch { /* retry on wake */ }
+    // Both retries are persisted before either network response. A failure
+    // on one path cannot prevent the other from starting or acknowledging.
+    const results=await Promise.allSettled([flushCounts(), details.flush()]);
+    for (const r of results) if (r.status==="rejected") throw r.reason;
+  }
+  function revokeIfNeeded(){
+    if (independent) details.cancel();
+    discardPosts();
+  }
+  async function flushCounts() {
+    if (!canSend()) { clearCounts(); return; }
     if (controller) return;
-    if (!posting()) discardPosts();
     if (!platformSharing()) discardPlatforms();
     const q = read(), time = now();
     if (!q) return;
     let changed = settle(q, time);
+    if (independent && arm(q,time)) changed=true;
     if (leaveOld(q.pending, time)) changed = true;
     // The collector remembers a batch for 14 days. Stop retrying well before it could be counted again.
     // A batch that the collector never answered was given up to the network, not to the collector. Two such batches
@@ -404,7 +414,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       if (q.pending.detections < MIN_DETECTIONS) return;
       if(relay)freezeTimings(q,q.earlyAvailable && accelerated() && !posting());
       if(adaptive && time<q.next)q.regularAt=q.next;
-      delete q.candidate;
+      delete q.candidate; delete q.delayBand;
       if (google) {
         q.install ??= crypto.randomUUID();
         const {detections,manual,activeDays,chars,scores}=q.pending;
@@ -417,11 +427,14 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         const daily = !pilot && calendarFor(q.pending,time);
         if (daily) q.batch.daily = daily;
         delete q.capped;
-        const posts = posting() ? carried(q.pending, time) : null;
+        const posts = !independent && posting() ? carried(q.pending, time) : null;
         if (posts) Object.assign(q.batch, { schema: 6 }, posts);
       } else q.batch = { schema: 3, id: crypto.randomUUID(), ...q.pending };
       q.frozen = time;
+      const {posts,builds} = q.pending;
       q.pending = empty();
+      if (independent && posting() && Array.isArray(posts) && posts.length)
+        Object.assign(q.pending, {posts,builds});
     }
     // Post records that no longer pass (a clock that was set back) are left behind; the counts still go.
     if (!google || pilot || !validVersions(q.batch.versions, q.batch.detections)) delete q.batch.versions;
@@ -436,7 +449,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     }
     if (google && q.batch.schema === 6 && !wellFormed(q.batch, time)) withoutPosts(q.batch);
     if (google && !wellFormed(q.batch, time)) {
-      clear();
+      clearCounts();
       return;
     }
     // Until a reply says otherwise: try again after 2, 4, 8 … minutes, at most every six hours. Where the collector
@@ -456,6 +469,8 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       countRequest(q);
       q.requests=(q.requests||0)+1;
     }
+    if (independent) { q.lastReply="pending"; delete q.deferReason; }
+    mixed=q.batch.schema===6;
     save(q);
     viaGate=signed && !relay;
     controller = new AbortController();
@@ -467,6 +482,16 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       // nothing had answered.
       const reply = r.ok ? await r.json() : null;
       if (!canSend()) return;
+      if (independent && reply?.id!==q.batch.id) {
+        const saved=read();
+        if (saved?.batch?.id===q.batch.id) {
+          if (reply?.error==="defer" && DEFERRALS.includes(reply.reason)) saved.deferReason=reply.reason;
+          else delete saved.deferReason;
+          saved.lastReply=reply?.error==="defer"?"defer":ANSWERS.includes(reply?.error)?reply.error:
+            r.status===429?"quota":r.status===503?"busy":r.status===400?"invalid":r.status===413?"size":"network";
+          save(saved);
+        }
+      }
       // An older gateway rejects unknown fields before forwarding (400), or
       // the optional counters put a full batch over the body limit (413).
       // Keep the original id and schedule. A timeout never changes a retry.
@@ -534,7 +559,13 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         delete saved.batch; delete saved.attempt; delete saved.heard; saved.next=now()+DAY;
       }
       save(saved);
-    } finally { controller = null; }
+    } catch (error) {
+      if (independent && !controller.signal.aborted && canSend()) {
+        const saved=read();
+        if (saved?.batch?.id===q.batch.id) { saved.lastReply="network"; save(saved); }
+      }
+      throw error;
+    } finally { controller = null; mixed=false; }
   }
   function stopExtra(){
     if(viaGate && !canUseGate()) controller?.abort();
@@ -543,5 +574,5 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     controller?.abort();
     discardPlatforms();
   }
-  return { add, flush, clear, post, act, revoke, stopExtra, revokePlatforms };
+  return { add, flush, clear, clearCounts, post, act, revoke, stopExtra, revokePlatforms };
 }

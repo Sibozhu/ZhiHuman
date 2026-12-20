@@ -53,4 +53,32 @@ await late;
 assert.ok(!sharing()&&!db.has(QUEUE));
 await box.flush();
 assert.equal(calls.length,1);
+// A store build supports post-only consent. A revoked technical grant
+// removes totals without silently revoking the independent grant.
+globalThis.__PULSE_GATE__="https://example.workers.dev/batch";
+const prod=await import("../src/community.js?store");
+const reports=[];
+const separate=prod.outbox(cloud,async(url,{body})=>{
+  const b=JSON.parse(body);reports.push(b);
+  return Response.json({id:b.id,received:1});
+},()=>now,"firefox");
+db.set(POSTS,"independent");
+assert(await c.request(true));
+assert(await c.request(false));
+grants.delete("technicalAndInteraction");
+permissions.onRemoved.fire({data_collection:["technicalAndInteraction"]});
+await c.read();
+assert(!prod.sharing() && prod.posting());
+separate.add(345,50);
+separate.post({p:"zhihu",t:"answer",id:"123",s:35,c:800,where:"list",scope:"full",fp:"ab".repeat(12),day:Math.floor(now/prod.DAY)},
+  {v:"1.8.0",model:"zhihuman-AI-text-detect-0.9",th:[0.5,0.4,0.8]});
+assert(!db.has(QUEUE) && db.has(prod.POST_QUEUE));
+now+=31*3600000;
+await separate.flush();
+assert.deepEqual(reports.map(b=>b.schema),[7]);
+grants.delete("websiteContent");
+permissions.onRemoved.fire({data_collection:["websiteContent"]});
+await c.read();
+await separate.flush();
+assert(!prod.posting() && !db.has(prod.POST_QUEUE));
 console.log("Firefox: grants, concurrent alarm wake, classified totals, opt-in posts and revocation passed.");

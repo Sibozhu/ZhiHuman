@@ -2,6 +2,8 @@
 
 Chrome 和 Edge 正式版的提前回传由使用统计开关控制。构建时同时配置 `PULSE_DEPLOYMENT` 和 `PULSE_GATE`（仅填已部署的 workers.dev HTTPS 源地址）。签名只在服务端完成。打包前检查 `build-info.json` 的 `adaptive` 为 `true`。不设置后者时维持原来的常规队列。内测版仍使用独立的 `PULSE_PILOT`。
 
+同时配置两个正式入口的非内测包使用独立帖子队列和本机诊断。先确认接收端支持纯帖子批次（schema 7）。纯汇总走签名入口，独立帖子只走直连接收端。保留旧版选择和已冻结的混合批次。验证时使用虚拟地址运行 `node test/independent-reports.mjs`、`node test/firefox-consent.mjs` 和 `node test/community-panel.mjs`。回传诊断须用户手动复制，不要在公开问题中粘贴队列内容或安装编号。
+
 Firefox 手动安装包继续用 `npm run build:firefox`，不配置回传。Mozilla 商店版面向桌面 Firefox 140 及以上，须同时设置 `PULSE_DEPLOYMENT`、`PULSE_GATE` 和 `PULSE_FIREFOX=1` 后运行 `npm run build:firefox`。核对 `dist-firefox/build-info.json` 的 `countsDefault` 为 `browser`。未获浏览器授权时不排队、不发送。客户端类别和插件、模型版本计数跟随已有使用汇总，分平台统计需要浏览活动权限，帖子分享还需用户在侧栏明确选择和 Firefox 对应授权。两种包的 ID 相同，上架前需用审核源码重新构建并逐文件核对。
 
 使用 Node.js 22.12 或更新版本。

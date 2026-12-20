@@ -1,7 +1,7 @@
 import { firefoxConsent } from "./firefox-consent.js";
 import { reportingClient } from "./reporting-client.js";
 import { record as recordLocal, SOURCES } from "./activity.js";
-import { QUEUE, SHARE, POSTS, PLATFORM_SHARE, EXTRA, dueAt, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
+import { QUEUE, SHARE, POSTS, PLATFORM_SHARE, EXTRA, POST_QUEUE, nextWake, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { coverStore, OLD_KEY } from "./cover_store.js";
 import { BILI_SITES } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
@@ -36,7 +36,7 @@ function record(source, chars, pct, manual = false, full = false) {
 }
 let scheduled, sending = 0;
 function schedulePulse() {
-  const when = dueAt(JSON.parse(localStorage.getItem(QUEUE)));
+  const when = nextWake();
   if (when === scheduled) return;
   scheduled = when;
   if (__FIREFOX__) {
@@ -72,11 +72,9 @@ if (endpoint) {
     });
     ext.runtime.onStartup.addListener(()=>flush());
     firefoxConsent.watch(() => {
-      if (!sharing()) outgoing.clear();
-      else {
-        if (!posting()) outgoing.revoke();
-        if (!firefoxConsent.sites()) outgoing.revokePlatforms();
-      }
+      if (!sharing()) outgoing.clearCounts();
+      if (!posting()) outgoing.revoke();
+      if (!firefoxConsent.sites()) outgoing.revokePlatforms();
       syncFeeds();
       schedulePulse();
     });
@@ -89,10 +87,10 @@ if (endpoint) {
       if (!posting()) outgoing.revoke();
       syncFeeds();
     }
-    if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clear();
+    if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clearCounts();
     if (e.key===PLATFORM_SHARE && e.newValue!=="1") outgoing.revokePlatforms();
     if (!e.key || [EXTRA,POSTS,SHARE].includes(e.key)) outgoing.stopExtra();
-    if (!e.key || [SHARE,POSTS,QUEUE,EXTRA].includes(e.key)) schedulePulse();
+    if (!e.key || [SHARE,POSTS,QUEUE,POST_QUEUE,EXTRA].includes(e.key)) schedulePulse();
   });
   // Nothing of the retired comparison experiment outlives the update: not its consent, not its reports.
   forgetOld();
@@ -246,7 +244,7 @@ function timed(site, rec) {
 // here it gets the build that scored it: this version, the model and the three thresholds in use.
 const postRecords = (platform) => ({
   platform, posts: () => !!endpoint && posting(), onAct: outgoing.act,
-  onPost: (r) => { if (thresholds) outgoing.post(r, { v: VERSION, model: MODEL.name, th: [thresholds.ai, thresholds.token, thresholds.strong] }); },
+  onPost: (r) => { if (thresholds) outgoing.post(r, { v: VERSION, model: MODEL.name, th: [thresholds.ai, thresholds.token, thresholds.strong] }); schedulePulse(); },
 });
 // 「有人申诉」 beside a score: the public list of appealed posts, looked up here (src/appeals_store.js). Each feed
 // says which post a card is; 知乎 and B 站 cards are named by their key, 豆瓣 reviews by their address.

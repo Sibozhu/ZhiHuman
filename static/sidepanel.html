@@ -185,6 +185,13 @@
   <button id="waiting-clear" class="link" hidden>全部删除</button>
 </details>
 </div>
+<details class="more" id="report-diagnostics" hidden>
+  <summary>导出回传诊断信息</summary>
+  <p class="muted">仅在本机生成。含版本、开关、数量和预计时间，不含帖子、网址、编号或凭据。复制前请检查下方内容。</p>
+  <textarea id="report-preview" aria-label="回传诊断预览" readonly rows="13" spellcheck="false"></textarea>
+  <p class="foot-links"><button id="report-copy" class="link">复制诊断信息</button><button id="report-refresh" class="link">刷新预览</button></p>
+  <p class="hint" role="status" id="report-status"></p>
+</details>
 </section>
 <h3>模型</h3>
 <p id="engine-full" class="muted">模型未加载</p>

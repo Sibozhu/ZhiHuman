@@ -274,3 +274,5 @@ body.dropping .compose { border-style: dashed; border-color: var(--accent); back
 .post p { margin: 0; display: flex; flex-wrap: wrap; gap: 14px; align-items: baseline; }
 #waiting-clear { margin-top: 10px; }
 #waiting-list:not(:has(.post)), #sources:not(:has(div)) { color: var(--muted); font-size: 13px; }
+
+#report-preview { box-sizing: border-box; width: 100%; resize: vertical; font: 12px/1.65 system-ui,sans-serif; font-variant-numeric: tabular-nums; color: inherit; background: transparent; padding: 9px; border: 1px solid color-mix(in srgb, currentColor 26%, transparent); border-radius: 8px; }
