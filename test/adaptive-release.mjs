@@ -21,7 +21,7 @@ const send=async (url,opts)=>{
   if(url===gate) {
     assert.equal(batch.schema,4);
     assert.equal(typeof batch.lastDay,"number");
-    assert.deepEqual(Object.keys(batch).sort(),["client","versions","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
+    assert.deepEqual(Object.keys(batch).sort(),["client","versions","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(batch.userGap!=null?["userGap"]:[]),...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
   }
   sent.push({url,batch});
   if (handler) return handler(batch,opts);
@@ -145,7 +145,7 @@ for (const status of [400,413,503]) {
     }
     const expected={...first};
     delete expected.early;
-    if(status!==503)delete expected.versions;
+    if(status!==503){ if(expected.userGap) delete expected.userGap; else delete expected.versions; }
     assert.deepEqual(b,expected);
     return Response.json({id:b.id});
   },()=>time,"chrome",build);

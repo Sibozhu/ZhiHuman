@@ -300,7 +300,7 @@ try {
   // there. The question about posts is a separate matter and is not on screen with it: it comes the next time the
   // panel opens. "知道了", then "不用".
   await open(release, async (panel, note) => {
-    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、随机编号。不含正文和网址。不想分享，可以在侧边栏关闭。详情");
+    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。不想分享，可以在侧边栏关闭。详情");
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [true, false], "one card at a time");
     const tops = () => panel.evaluate(() => ["header", "#stats-note", "#btn-page", "#note-off"].map(s => document.querySelector(s).getBoundingClientRect()).map((r, i) => i === 3 ? r.bottom : r.top));
     const [head, card, main, end] = await tops();
@@ -313,7 +313,7 @@ try {
     assert.equal(await panel.$eval("#stats-note h2", e => e.textContent), "使用统计已开启");
     // What is sent and what for, in one sentence (the store asks for both on the card itself); the rest is on the
     // privacy page behind 「详情」.
-    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、随机编号。不含正文和网址。不想分享，点「关闭」就好。详情");
+    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。不想分享，点「关闭」就好。详情");
     assert.equal(/匿名/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "a batch with an installation number is not called anonymous");
     assert.deepEqual(await panel.$$eval("#stats-note button", els => els.map(e => e.textContent)), ["知道了", "关闭"]);
     assert.deepEqual(await panel.$$eval("a.stats-what", els => els.map(e => [e.parentElement.closest("[id]").id, e.textContent, /privacy\/#stats$/.test(e.href)])),
@@ -342,7 +342,7 @@ try {
     assert.equal(await store(panel, "share-posts-v1"), null);
     assert.match(await text(panel, "#community"), /分享使用统计\s*帮我们了解人乎用得怎么样：.*分享检测过的帖子信息\s*分享标题、.*默认关闭。.*详情/s);
     assert.equal(/基础统计/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "one name for the counts");
-    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、随机编号。不含正文和网址。详情");
+    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。详情");
     await panel.setViewport({width:320,height:760});
     await panel.evaluate(()=>{
       Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.copied=s;}}});

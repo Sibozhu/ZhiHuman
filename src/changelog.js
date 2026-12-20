@@ -9,6 +9,11 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.8.0", date: "2026-12-20", kind: "feature", items: [
+    { text: "在设置里一键复制诊断信息，排查模型、授权或回传问题。只复制到剪贴板。" },
+    { text: "使用统计和帖子分享可以分别开关、分别发送。帖子分享默认关闭，旧选择不自动扩大范围。" },
+    { text: "使用统计增加插件和模型版本、活跃日间隔。检测较多时可提前汇总，每 24 小时最多多发一批。" },
+  ] },
   { version: "1.7.0", date: "2026-12-19", kind: "feature", items: [
     { text: "开启使用统计后，新批次会附上浏览器类别，方便按客户端比较检测情况。" },
     { text: "Firefox 商店版遵循浏览器的数据授权。分享帖子信息仍需单独开启，可在侧边栏随时关闭。" },

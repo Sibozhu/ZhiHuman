@@ -266,6 +266,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     // from the upload time (a retry can reach the server on another day).
     if (google) a.lastDay = bj;
     if (calendar) {
+      if (independent && fresh && q.lastActiveBJ===undefined && !validDay(q.userFrom)) q.userFrom=bj;
       q.seenBJ = [...new Set([...seen,bj])];
       // A day started by a legacy queue or an abandoned batch cannot supply a
       // denominator. Leave those checks unattributed rather than dividing by zero.
@@ -315,7 +316,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "versions").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -340,6 +341,11 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     if (independent) {
       latest.transport=attempt;
       if (posts!=null) {
+        // Advance only after this exact frozen delivery was acknowledged.
+        if (latest.batch.userGap && latest.batch.daily) {
+          latest.lastActiveBJ=latest.batch.daily.filter(r=>r[2]).at(-1)[0];
+          delete latest.userFrom;
+        }
         latest.lastSuccess=now();
         latest.lastKind=early?"early":"regular";
         latest.lastConfirmedCount=latest.batch.detections;
@@ -430,7 +436,17 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         if (platformSharing() && validPairs(q.pending.platforms,detections)) q.batch.platforms=q.pending.platforms;
         if (validDay(q.pending.lastDay)) q.batch.lastDay = q.pending.lastDay;
         const daily = !pilot && calendarFor(q.pending,time);
-        if (daily) q.batch.daily = daily;
+        if (daily) {
+          q.batch.daily = daily;
+          // Only first credits after upgrade. The remaining gaps follow from
+          // sorted dates. 31 means first contribution, 30 means 30 or more.
+          const first=daily.find(r=>r[2])?.[0];
+          if (independent && validDay(first) && (validDay(q.lastActiveBJ) || (validDay(q.userFrom) && first>=q.userFrom))) {
+            if (q.lastActiveBJ===undefined) q.batch.userGap=31;
+            else if (validDay(q.lastActiveBJ) && first>q.lastActiveBJ)
+              q.batch.userGap=Math.min(30,first-q.lastActiveBJ);
+          }
+        }
         delete q.capped;
         const posts = !independent && posting() ? carried(q.pending, time) : null;
         if (posts) Object.assign(q.batch, { schema: 6 }, posts);
@@ -452,6 +468,8 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       if (rows) q.batch.daily=rows;
       else delete q.batch.daily;
     }
+    if (!independent || !Number.isInteger(q.batch.userGap) || q.batch.userGap<1 || q.batch.userGap>31 ||
+        !q.batch.daily?.some(r=>r[2])) delete q.batch.userGap;
     if (google && q.batch.schema === 6 && !wellFormed(q.batch, time)) withoutPosts(q.batch);
     if (google && !wellFormed(q.batch, time)) {
       clearCounts();
@@ -506,11 +524,12 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       // An older gateway rejects unknown fields before forwarding (400), or
       // the optional counters put a full batch over the body limit (413).
       // Keep the original id and schedule. A timeout never changes a retry.
-      if (q.batch.versions && ((signed && (r.status === 400 || r.status === 413)) ||
+      if ((q.batch.userGap || q.batch.versions) && ((signed && (r.status === 400 || r.status === 413)) ||
           reply?.error === "invalid" || reply?.error === "size")) {
         const saved = read();
         if (saved?.batch?.id === q.batch.id) {
-          delete saved.batch.versions;
+          if (saved.batch.userGap) delete saved.batch.userGap;
+          else delete saved.batch.versions;
           if (r.ok) { saved.heard = true; delete saved.unreached; }
           save(saved);
         }
@@ -563,6 +582,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       else if ((reply.error==="invalid" || reply.error==="size") && q.batch.schema===6) withoutPosts(saved.batch);
       else if ((reply.error==="invalid" || reply.error==="size") && q.batch.daily) {
         forgetDayCredits(saved);
+        delete saved.batch.userGap;
         delete saved.batch.daily;
       }
       else if (reply.error==="invalid") {

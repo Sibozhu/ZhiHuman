@@ -47,6 +47,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v1.8.0",
+      "zh": { "title": "一键复制诊断信息", "detail": "在设置中复制本机诊断，排查模型、权限和回传问题。使用统计和帖子分享可独立开关，分别发送。" },
+      "en": { "title": "Copy diagnostics in one click", "detail": "Copy local diagnostics from Settings to troubleshoot the model, permissions and reporting. Usage statistics and optional post sharing now run independently." }
+    },
+    {
+      "kind": "release",
       "ref": "v1.7.0",
       "zh": { "title": "使用统计可区分浏览器", "detail": "开启统计后，新汇总会带上浏览器类别。Firefox 商店版还需浏览器授权。分享帖子信息仍需单独同意。" },
       "en": { "title": "Usage reports include the browser category", "detail": "When statistics are enabled, new reports include a browser category. The Firefox store build also requires browser permission. Sharing post details remains opt-in." }

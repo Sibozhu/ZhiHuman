@@ -143,7 +143,7 @@ function privacy() {
   $("privacy").querySelector("span").textContent = active ? "使用统计已开启" : "使用统计已关闭";
   $("stats-note").hidden = false;
   if (firefoxConsent.active) {
-    $("stats-note").firstChild.textContent = active ? "经 Firefox 允许，使用统计包含浏览器类别、插件和模型版本、检测次数、日期、字数、分数分布和随机编号。可在侧边栏关闭。帖子分享需单独开启。" : "未分享使用统计。可以在侧边栏设置中开启，需 Firefox 允许。";
+    $("stats-note").firstChild.textContent = active ? "经 Firefox 允许，使用统计包含浏览器类别、插件和模型版本、活跃日间隔、检测次数、日期、字数、分数分布和随机编号。可在侧边栏关闭。帖子分享需单独开启。" : "未分享使用统计。可以在侧边栏设置中开启，需 Firefox 允许。";
     return;
   }
   $("stats-note").firstChild.textContent = pilot ? "回传内测默认关闭。可在侧边栏同意通过 Cloudflare 向 Google 分享每日汇总，再到设置单独开启提前回传。" :

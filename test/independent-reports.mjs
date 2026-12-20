@@ -219,3 +219,38 @@ for (const [respond,match] of [
   assert.doesNotMatch(reportText("PRIVATE","PRIVATE",time,{backend:"PRIVATE",progress:"PRIVATE",biliGaps:"PRIVATE"},"PRIVATE"),/PRIVATE/);
 }
 console.log("PASS independent schedules, 10/50/150 triggers, capacity, consent, migration, lost ACK, restart, deletion, abort, concurrency and diagnostic allowlist");
+
+// Unique activity uses a confirmed predecessor, never a previous attempt.
+// A multi-date first batch, a repeat day, a dropped ACK and a long absence.
+values.clear();sent.length=0;handle=null;time=Date.parse("2026-12-04T01:00Z");
+add(2);time+=2*DAY;add(3);
+await advance(time+11*minute);
+assert.equal(sent[0].userGap,31);
+assert.deepEqual(sent[0].daily.map(r=>r[2]),[1,1]);
+const confirmed=q().lastActiveBJ;
+assert.equal(confirmed,sent[0].daily.at(-1)[0]);
+add(50);await advance(next());
+assert(!("userGap" in sent.at(-1)));
+assert.equal(q().lastActiveBJ,confirmed);
+time+=2*DAY;add(5);
+handle=async()=>{throw Error("dropped");};
+await assert.rejects(advance(time),/dropped/);
+const attempt=sent.at(-1);
+assert.equal(attempt.userGap,2);
+assert.equal(q().lastActiveBJ,confirmed);
+handle=null;box=launch();
+await advance(next());
+assert.deepEqual(sent.at(-1),attempt);
+assert.equal(q().lastActiveBJ,confirmed+2);
+time+=47*DAY;add(5);await advance(time);
+assert.equal(sent.at(-1).userGap,30);
+box.clearCounts();assert.equal(q(),null);
+add(5);handle=async()=>Response.json({error:"invalid"});
+await advance(next());
+const refused=sent.at(-1);assert.equal(refused.userGap,31);
+handle=null;await advance(next());
+assert.equal(sent.at(-1).id,refused.id);
+assert(!("userGap" in sent.at(-1)));
+assert.equal(q().lastActiveBJ,undefined);
+assert.deepEqual(sent.at(-1).versions,refused.versions);
+console.log("PASS first, multi-day, same-day, lost acknowledgement, cap, reset, downgrade");
