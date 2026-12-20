@@ -90,8 +90,8 @@ function installHome(hero) {
       const firefox = current === "Firefox";
       const heading = firefox ? "在 Firefox 里，怎么看分数？" : "安装后，怎么开启自动标记？";
       const details = firefox
-        ? "点工具栏里的人乎图标，打开侧栏准备模型。就绪后，知乎回答旁会出现分数。看 B 站视频时，请登录后在视频页用侧栏检测中文字幕。"
-        : "打开 " + current + " 里的人乎侧边栏。模型就绪后，知乎和豆瓣上满 200 字的内容会自动标记。知乎专栏和 B 站还需授权，可在「自动标记」里开启。";
+        ? "点工具栏里的人乎图标，在侧栏查看模型进度。就绪后，知乎回答和豆瓣长评旁会出现分数。看 B 站视频时，请登录后在视频页用侧栏检测中文字幕。"
+        : "在 " + current + " 引导页点「一键授权」开启知乎专栏和 B 站标记。错过了可到侧边栏的「自动标记」里补齐。知乎主站和豆瓣默认开启，模型就绪后满 200 字开始检测。";
       return {
         primary: browser.store ? action(browser.store, browser.icon + "安装到 " + current + ext) : action(guide(current), "Firefox 临时安装 " + ext),
         hint: firefox && !browser.store ? "重启 Firefox 后，需重新载入扩展。" : "",

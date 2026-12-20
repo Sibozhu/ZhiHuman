@@ -15,3 +15,9 @@ The build produces an unpacked extension in `dist/`. No list is packaged: the pu
 Include your Chrome version, extension version, and steps to reproduce when reporting a bug. [Open an issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 
 Run `npm run integrations` to rebuild the hosted detector, userscript, and DSH bundle. For a new integration release, bump the version in `integrations/dsh/package.json` and commit the generated `docs/` files.
+
+## Website and README updates
+
+Record a new GitHub release in `site/roadmap.json`, run `npm run site:docs` and check the actual tag with `npm run site:check -- vX.Y.Z`. Store versions are independent. Routine tests check both READMEs, the roadmap and the example images offline without fetching weights.
+
+After editing sample text or changing models, run `npm run build` and `MODEL_FILES=/path/to/files node scripts/score-examples.mjs --write` with the uncompressed model files. After scoring or editing badge styles, run `node scripts/preview.mjs` on a machine with Chinese fonts, inspect the images and regenerate the docs. Use staged examples and keep user records out of the fixtures.

@@ -21,3 +21,9 @@ npm test
 更换检测模型时，核实可用的固定版本下载源（人乎 0.9 由魔搭提供），在扩展清单里只保留需要的下载域名，再更新 `models_ms/` 里的 `model_manifest.json`（各文件的大小、SHA-256 和固定版本的下载地址）、计算图和自检参考。已安装的用户升级后只重新下载哈希有变化的文件，新文件校验通过后才替换旧文件。
 
 运行 `npm run integrations` 可重新生成官网推理页面、油猴脚本和 DSH 安装包。发新版时先更新 `integrations/dsh/package.json` 里的接入版本，再将生成的 `docs/` 提交到项目仓库。
+
+## 同步官网与仓库首页
+
+发版时，在 `site/roadmap.json` 登记 GitHub 正式版，运行 `npm run site:docs`，再用 `npm run site:check -- vX.Y.Z` 核对本次标签。商店版本独立显示。日常测试离线检查两份 README、路线图及示例图，不下载模型。
+
+修改示例原文或更换模型时，先运行 `npm run build`，再用 `MODEL_FILES=/path/to/files node scripts/score-examples.mjs --write` 对完整样文重新评分。目录需包含解压后的模型文件。修改分数或标记样式后，用装有中文字体的环境运行 `node scripts/preview.mjs`，检查生成的图片，再同步文档。示例使用模拟内容，勿导入用户记录。

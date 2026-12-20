@@ -102,6 +102,18 @@ try {
       await page.click(".mode-toggle");
       assert.equal(await page.$eval("#platforms", n => n.dataset.phase), phase);
       assert.equal(await page.$eval("#scene-list .example-badge", n => n.inert), phase === "off");
+      if (key === "d") assert.equal(await page.$eval(".db-short [data-state=short]", n => getComputedStyle(n).visibility), phase === "off" ? "hidden" : "visible");
+    }
+    if (key === "b") {
+      const red = ".video-face [data-subtitle]";
+      const subtitle = await page.$eval(red, node => node.dataset.subtitle);
+      assert.match(subtitle, /^字幕 \d+% AI$/);
+      await page.hover(red);
+      assert.equal(await page.$eval(red, el => getComputedStyle(el, "::after").content), JSON.stringify(subtitle));
+      await page.click(red);
+      assert.equal(await page.$eval("#reader .example-badge", el => el.innerText.trim()), subtitle);
+      assert.match(await page.$eval("#reader .reader-note", el => el.textContent), /模拟情景/);
+      await page.keyboard.press("Escape");
     }
     if (key !== "z") {
       await page.click("#scene-list [data-open]");

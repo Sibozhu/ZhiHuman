@@ -258,7 +258,8 @@ await test("Chrome: installation options and first use are distinct and accessib
     assert.doesNotMatch(text(html), /点引导页里的示例分数/);
   }
   assert.doesNotMatch(text(read("install/firefox/index.html")), /一键授权/);
-  assert.match(text(guide), /v1\.0\.0，.*打开侧边栏并下载/);
+  assert.doesNotMatch(text(guide), /打开侧边栏并下载/);
+  assert.match(text(guide), /一键授权.*试读官网示例/s);
   assert.ok(guide.includes('href="#manual-install"'));
   assert.equal(guide.split('id="manual-install"').length, 2);
   const section = guide.slice(guide.indexOf('id="manual-install"'), guide.indexOf('id="first-use"'));

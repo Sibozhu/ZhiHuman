@@ -36,54 +36,46 @@ const end = "<!-- roadmap:end -->";
 
 function readmeProgress(language, github, site) {
   const zh = language === "zh";
-  const cells = roadmap.platforms.map((platform) => {
-    const text = platform[language];
-    const file = "docs/assets/" + platform.image;
-    const guide = zh ? "使用说明" : "Usage guide";
-    return `**${text.name}**　${text.scope} [${guide}](#${text.guide})\n\n[![${text.alt}](${file})](${file})\n`;
+  const examples = JSON.parse(readFileSync(new URL("../site/examples.json", import.meta.url), "utf8"));
+  const anchors = {
+    zhihu: zh ? "在知乎使用" : "browse-zhihu-answers",
+    bilibili: zh ? "在-b站视频上使用" : "bilibili-videos",
+    douban: zh ? "在豆瓣使用" : "browse-douban-reviews",
+  };
+  const cells = roadmap.platforms.flatMap(({image, guide, [language]: text}) => {
+    const file = "docs/assets/" + image;
+    return [
+      '<a id="' + anchors[guide] + '"></a>', "",
+      "### " + text.name, "",
+      text.scope + " [" + (zh ? "使用指南" : "Guide in Chinese") + "](" + site + "install/chrome/#" + guide + ")", "",
+      "[![" + text.alt + "](" + file + ")](" + file + ")", "",
+    ];
   });
-  const news = roadmap.updates.map((update) => {
-    const link = updateLink(update, github);
-    const status = update.kind === "release" ? (zh ? "已发布" : "Released") : (zh ? "已提 PR" : "Pull request");
-    return "| " + status + " | " + update[language].title + " | [" + link.label + "](" + link.href + ") |";
-  });
-  const tasks = roadmap.tasks.map((task) =>
+  const latest = roadmap.updates.find(u => u.kind === "release");
+  const tasks = roadmap.tasks.map(task =>
     "[" + (zh ? task.name : task.englishName) + "](" + github + "/issues/" + task.issue + ")").join(" · ");
-
   return [
     begin,
-    ...(zh ? [
-      "## 了解人乎", "",
-      ...about.map(({ title, url, author, source, published }) =>
-        `- [${title}](${url})　<sub>${author} · ${source} · ${publicationDate(published)}</sub>`),
-      "",
-    ] : []),
-    zh ? "## 已适配的平台" : "## Supported platforms",
-    "",
-    zh ? "下图为界面重绘，内容与分数均为示例。点击图片可放大。" :
-      "Illustrations use fictional content and example scores. Select an image to enlarge it.",
-    "",
+    zh ? "## 已适配的平台" : "## Supported platforms", "",
+    (zh ? "下面是模拟页面，示例文字由人乎 " + examples.model + " 在本机预先检测。"
+        : "These are mock feeds with text scored locally by ZhiHuman " + examples.model + ". ") +
+      "[" + (zh ? "在官网切换平台、试读全文" : "Try the interactive examples") + "](" + site + "#platforms)", "",
     ...cells,
-    zh ? "**怎么看标签？** 从排队到检测结束，三个圆点持续起伏。悬停可看进度。`67% AI…` 是初步分数，还会更新。`仅开头 67% AI` 表示检测中断，分数只覆盖开头。" :
-      "**Reading the badges** · The dots move continuously through queuing, reading and inference. Hover for progress. A score like `67% AI…` is provisional. If processing stops early, `仅开头 67% AI` covers only the opening portion.",
+    zh ? "## 了解人乎" : "## About the project", "",
+    ...about.map(({title, url, author, source, published}) =>
+      `- [${title}](${url})　<sub>${author} · ${source} · ${publicationDate(published)}</sub>`),
     "",
-    zh ? "## 平台与语种进展" : "## Platform and language progress",
-    "",
-    zh ? "| 状态 | 条目 | 进展 |" : "| Status | Work | Progress |",
-    "| --- | --- | --- |",
-    ...news,
-    (zh ? "| 待认领 | 公开单篇适配 | " : "| Help wanted | Support public article pages | ") + tasks + " |",
-    (zh ? "| 待评测 | 英文误报评测 | [提供样本]" : "| Evaluation | English false-positive testing | [Share samples]") +
-      "(" + github + "/issues/" + roadmap.englishIssue + ") |",
-    "",
-    zh ? "当前提供中文检测。英文检测暂时关闭，欢迎提供可公开复测的英文及其他语种样本。" :
-      "Detection currently supports Chinese. English detection is paused while we evaluate false positives. Public samples in English and other languages are welcome.",
-    "",
-    zh ? "[完整路线图](ROADMAP.md) · [查看官网进度](" + site + "roadmap/)" :
-      "[Full roadmap in Chinese](ROADMAP.md) · [Progress on the project website](" + site + "roadmap/)",
+    zh ? "## 平台与语种进展" : "## Platform and language progress", "",
+    "[GitHub " + latest.ref + "](" + updateLink(latest, github).href + ") · " + latest[language].title +
+      "　[" + (zh ? "全部更新" : "Changelog") + "](" + site + "changelog/)", "",
+    (zh ? "参与适配　" : "Contribute to ") + tasks +
+      (zh ? " · [英文评测]" : " · [English evaluation]") + "(" + github + "/issues/" + roadmap.englishIssue + ")", "",
+    (zh ? "[完整路线图](ROADMAP.md) · [推荐新平台]" : "[Roadmap](ROADMAP.md) · [Suggest a platform]") +
+      "(" + recommendLink(github) + ")", "",
     end,
   ].join("\n");
 }
+
 
 function fullRoadmap(github, site) {
   const supported = roadmap.platforms.map(({ zh }) => zh.name).join("、");
@@ -147,7 +139,7 @@ export function edgeBadge(lang, site, store = roadmap.edgeStore) {
     badge + '" alt="' + label + (listing ? "" : " · " + status) + '"></a>';
 }
 
-export function syncRoadmapDocs(root, github, site) {
+export function syncRoadmapDocs(root, github, site, write = writeFileSync) {
   for (const [file, lang] of [["README.md", "zh"], ["README.en.md", "en"]]) {
     const path = join(root, file);
     const text = readFileSync(path, "utf8").replace(/<!-- edge:begin -->.*?<!-- edge:end -->/,
@@ -155,7 +147,7 @@ export function syncRoadmapDocs(root, github, site) {
     const startIndex = text.indexOf(begin);
     const endIndex = text.indexOf(end);
     if (startIndex < 0 || endIndex < startIndex) throw new Error(file + " is missing its roadmap markers");
-    writeFileSync(path, text.slice(0, startIndex) + readmeProgress(lang, github, site) + text.slice(endIndex + end.length));
+    write(path, text.slice(0, startIndex) + readmeProgress(lang, github, site) + text.slice(endIndex + end.length));
   }
-  writeFileSync(join(root, "ROADMAP.md"), fullRoadmap(github, site));
+  write(join(root, "ROADMAP.md"), fullRoadmap(github, site));
 }
