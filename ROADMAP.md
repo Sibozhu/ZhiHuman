@@ -5,12 +5,13 @@
 
 ## 最近进展
 
+- **使用统计可区分浏览器。** 开启统计后，新汇总会带上浏览器类别。Firefox 商店版还需浏览器授权。分享帖子信息仍需单独同意。 [v1.7.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.7.0)
 - **Microsoft Edge 商店上架。** 可在 Microsoft Edge 加载项商店安装人乎并自动更新。B 站播放页的申诉按钮从字幕标记向右展开。 [v1.6.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.1)
 - **人乎 0.9 和 B 站字幕标记。** 已装好的旧模型会在后台自动更新。B 站分数注明「字幕」，视频标注含 AI 时优先显示红标，悬停可看字幕分数。在播放量旁可查看标记和申诉。 [v1.6.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.0)
 - **安装时一键授权。** 在引导页直接打开知乎、B 站或豆瓣。Chrome 和 Edge 可一次授权知乎专栏和 B 站。升级后若 B 站权限不全，点工具栏的「缺」即可补齐。 [v1.5.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.5.0)
 - **统一使用统计开关。** 提前回传随使用统计一起开关。分享帖子信息仍需单独同意。 [v1.4.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.1)
 - **按北京日期统计检测次数。** 使用统计默认开启，分日次数和平台汇总随原批次发送。保留原有关闭选择，不补传旧足迹。 [v1.4.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.4.0)
-- **可单独选择分享分平台汇总。** Chrome 和 Edge 的「分享分平台汇总」默认关闭。开启后，仅将此后各平台的检测次数和 AI 信号分数总和随使用统计发送，无需分享帖子信息。 [v1.3.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.3.0)
+- **新增分平台汇总。** 这一版用单独的开关控制分平台汇总。自 v1.4.0 起，这项设置并入使用统计。 [v1.3.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.3.0)
 - **优先检测正在看的内容，模型可在后台下载。** 知乎、B 站和豆瓣优先处理鼠标停留或键盘选中的内容。关闭引导页和侧边栏后，模型仍会下载。回到侧边栏即可查看进度。 [v1.2.2](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.2.2)
 - **首次安装自动下载模型，边下边看示例。** 引导页支持暂停和续传。检测到省流模式、蜂窝网络或离线时，等你手动开始。点示例分数即可试用句子高亮。 [v1.1.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.1.0)
 - **浏览器扩展升级至人乎 0.8 模型。** 在侧边栏更新模型，检测仍在本机完成。新旧模型都支持一键申诉。使用统计按北京日期区分当天检测和补报。 [v1.0.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.0.0)

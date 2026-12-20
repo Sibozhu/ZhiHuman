@@ -2,58 +2,55 @@
   "platforms": [
     {
       "image": "zhihu-preview.webp",
-      "width": 1280,
-      "height": 632,
+      "guide": "zhihu",
       "zh": {
         "name": "知乎",
-        "scope": "回答逐条标记，长文先出预览。Chrome 授权后支持专栏文章页。",
-        "guide": "在知乎使用",
-        "alt": "知乎问题页的分数在关注按钮下方"
+        "scope": "回答旁看分数，展开后可高亮有信号的句子。",
+        "alt": "知乎推荐页的两条示例回答，标题右侧显示分数和信号条"
       },
       "en": {
         "name": "Zhihu",
-        "scope": "See answer badges and early scores for long posts. Authorize Zhihu Columns in Chrome to see article badges.",
-        "guide": "browse-zhihu-answers",
-        "alt": "An example question page with a badge beside an answer"
+        "scope": "Read scores beside answers and highlight flagged sentences in an expanded answer.",
+        "alt": "Two answers in the Zhihu feed, with a score and a signal bar beside each title"
       }
     },
     {
       "image": "bilibili-preview.webp",
-      "width": 1280,
-      "height": 632,
+      "guide": "bilibili",
       "zh": {
         "name": "B 站",
-        "scope": "检测中文字幕。Chrome 支持首页、个人空间和搜索页等视频封面。",
-        "guide": "在-b站视频上使用",
-        "alt": "封面左上角显示字幕分数或处理中的圆点"
+        "scope": "左图显示字幕分数。右图模拟 B 站的平台标注，在插件中悬停可看字幕分数。",
+        "alt": "B 站封面示例，左为字幕实测分数，右为模拟的平台 AI 标注"
       },
       "en": {
         "name": "Bilibili",
-        "scope": "Check Chinese subtitles. Chrome shows badges on the homepage, creator profiles and search results.",
-        "guide": "bilibili-videos",
-        "alt": "Video covers show a subtitle score and three processing dots"
+        "scope": "The first video shows a subtitle score. The second simulates a platform disclosure. In the extension, hover over it for the subtitle score.",
+        "alt": "One video with a subtitle score and one with a simulated AI disclosure from Bilibili"
       }
     },
     {
       "image": "douban-preview.webp",
-      "width": 1280,
-      "height": 632,
+      "guide": "douban",
       "zh": {
         "name": "豆瓣作品与社区",
-        "scope": "电影、读书、音乐、游戏和舞台剧逐条看评论。社区长文在页面内显示分数。",
-        "guide": "在豆瓣使用",
-        "alt": "豆瓣影评标题旁显示分数，短评显示字数不足"
+        "scope": "影评、书评和社区长文逐条标记。带「摘要」的结果只覆盖当前可见的片段。",
+        "alt": "两篇豆瓣长评的分数和一条字数不足的短评"
       },
       "en": {
         "name": "Douban reviews and community posts",
-        "scope": "Check movie, book, music, game and theatre reviews, plus supported community posts.",
-        "guide": "browse-douban-reviews",
-        "alt": "A score next to a film review and a short comment marked too short"
+        "scope": "Compare scores on reviews and community posts. A 摘要 badge means only the visible excerpt was checked.",
+        "alt": "Two Douban film reviews and a comment too short to score"
       }
     }
   ],
   "edgeStore": { "id": "bihdgkdhgfdmdonaigiopfidkcfbhgpo", "published": true },
   "updates": [
+    {
+      "kind": "release",
+      "ref": "v1.7.0",
+      "zh": { "title": "使用统计可区分浏览器", "detail": "开启统计后，新汇总会带上浏览器类别。Firefox 商店版还需浏览器授权。分享帖子信息仍需单独同意。" },
+      "en": { "title": "Usage reports include the browser category", "detail": "When statistics are enabled, new reports include a browser category. The Firefox store build also requires browser permission. Sharing post details remains opt-in." }
+    },
     {
       "kind": "release",
       "ref": "v1.6.1",
@@ -87,8 +84,8 @@
     {
       "kind": "release",
       "ref": "v1.3.0",
-      "zh": { "title": "可单独选择分享分平台汇总", "detail": "Chrome 和 Edge 的「分享分平台汇总」默认关闭。开启后，仅将此后各平台的检测次数和 AI 信号分数总和随使用统计发送，无需分享帖子信息。" },
-      "en": { "title": "Optional usage totals by platform", "detail": "On Chrome and Edge, you can opt in to sharing counts and sums of AI signal scores by platform. Only new checks count. These totals travel with existing usage reports. Sharing individual posts is a separate choice." }
+      "zh": { "title": "新增分平台汇总", "detail": "这一版用单独的开关控制分平台汇总。自 v1.4.0 起，这项设置并入使用统计。" },
+      "en": { "title": "Usage totals by platform", "detail": "This version introduced a separate switch for platform totals. Version 1.4.0 moved them under usage statistics." }
     },
     {
       "kind": "release",

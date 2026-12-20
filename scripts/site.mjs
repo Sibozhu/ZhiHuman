@@ -1,5 +1,4 @@
 import {googleEndpoint} from "./pulse-endpoint.mjs";
-import {readingSamples} from "../src/reading-samples.js";
 // Build the project website: the home page, the guides, and the appeals board (申诉公示).
 //
 //   node scripts/site.mjs [outdir]     (default _site)
@@ -56,6 +55,7 @@ const examplesCSS = ["zhihu_feed.css", "bilibili_feed.css", "douban_feed.css", "
   .map(file => readFileSync(join(ROOT, "static", file), "utf8")).join("\n")
   .replaceAll('html[data-theme="dark"]', 'html[data-tone="dark"]') + "\n" + readFileSync(join(ROOT, "site", "examples.css"), "utf8");
 const examplesV = createHash("sha1").update(examplesCSS).digest("hex").slice(0, 8);
+const readingSamples = JSON.parse(readFileSync(join(ROOT, "site", "examples.json"), "utf8"));
 const examplesJS = readFileSync(join(ROOT, "site", "examples.js"), "utf8")
   .replace("/* readingSamples */", () => JSON.stringify(readingSamples));
 const exampleCodeV = createHash("sha1").update(examplesJS).digest("hex").slice(0, 8);
@@ -173,7 +173,10 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${new URL(path, CANONICAL).href}">
-<meta property="og:image" content="${new URL("assets/zhihu-hero.jpg", CANONICAL).href}">`}
+<meta property="og:image" content="${new URL("assets/share-zh.jpg", CANONICAL).href}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="人乎 ZhiHuman · 在两条示例回答旁标出不同的 AI 写作信号占比">`}
 <meta name="theme-color" content="#ffffff">${live && (!path || path === "allowlist/") ? '\n<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>' : ""}
 <script src="${up}assets/theme.js?v=${stamp("theme.js")}"></script>
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
@@ -347,7 +350,7 @@ function home() {
       <p class="home-note"><a href="install/chrome/#manual-install">商店打不开？用 ZIP 安装</a>　${ext(`${GH}/releases/latest`, "GitHub 最新版 ↗", "channel-version")}</p>
       <details class="setup">
         <summary>安装后，怎么开启自动标记？</summary>
-        <div>模型就绪后，打开知乎推荐页或豆瓣影评。满 200 字开始检测，悬停三个圆点可看进度。Chrome 和 Edge v1.5.0 起，可以在引导页点「一键授权」开启知乎专栏和 B 站标记。<a href="install/chrome/#auto-mark">设置指南 →</a></div>
+        <div>模型就绪后，打开知乎推荐页或豆瓣影评。满 200 字开始检测，悬停三个圆点可看进度。Chrome 和 Edge 可在引导页点「一键授权」开启知乎专栏和 B 站标记。<a href="install/chrome/#auto-mark">设置指南 →</a></div>
       </details>
       <p class="academic-note">${CAP}<span>${ACADEMIC.short}<a href="install/chrome/#academic">为什么 →</a></span></p>
     </div>
@@ -362,7 +365,7 @@ function home() {
           <button role="switch" aria-checked="true" class="mode-toggle"><i aria-hidden="true"></i>显示人乎标记</button>
         </div>
         <div id="scene-list"></div>
-        <div class="footline"><span id="caption"></span><span class="sample-notice">虚构内容 · 模型 ${esc(readingSamples.model)} 预先检测</span></div>
+        <div class="footline"><span id="caption"></span><span class="sample-notice">模拟页面 · 模型 ${esc(readingSamples.model)} 预先检测</span></div>
         <span class="sr" id="announce" role="status"></span>
       </div>
       <noscript><a href="install/chrome/#zhihu">知乎指南</a> · <a href="install/chrome/#bilibili">B 站指南</a> · <a href="install/chrome/#douban">豆瓣指南</a></noscript>
@@ -384,6 +387,7 @@ function home() {
     <h2>怎么读检测结果</h2>
     <p>「67% AI」表示已检测的文字中，约 67% 来自带有 AI 写作信号的句子。它不代表作者有 67% 的概率使用了 AI。</p>
     <p>带「…」的是初步结果。「仅开头」表示后续检测中断。</p>
+    <p>B 站的分数只看中文字幕。「B 站标注 · 含 AI」来自平台，悬停可看字幕分数。</p>
   </div>
   <div>
     <h2>内容被误报了？</h2>
@@ -475,12 +479,12 @@ function copyBox(id, text, label) {
 
 // The ways to install, in the order of the overview page: who each one suits, in one sentence.
 const CHANNELS = [
-  { channel: "chrome", name: "Chrome 扩展", suits: "适合大多数人：从商店安装、自动更新，在知乎、B 站和豆瓣边读边看分数。", recommended: true },
+  { channel: "chrome", name: "Chrome 扩展", suits: "从商店安装并自动更新，在知乎、B 站和豆瓣边读边看分数。", recommended: true },
   { channel: "edge", name: "Microsoft Edge", suits: EDGE_STORE ? "从 Microsoft Edge Add-ons 安装并自动更新，也可手动安装 ZIP。" : "下载并解压 ZIP，在 Edge 扩展页加载。手动安装后需自行更新。" },
-  { channel: "firefox", name: "Firefox 版", suits: "适合用 Firefox 的人：功能和 Chrome 版相近，还没有上架，重启 Firefox 后要重新载入。" },
+  { channel: "firefox", name: "Firefox 版", suits: "临时载入 ZIP，重启后需重新载入。在 B 站视频页用侧栏检测字幕。" },
   { channel: "tampermonkey", name: "油猴脚本", suits: "适合已经装了 Tampermonkey、只想在知乎逐条标记回答的人。" },
-  { channel: "dsh", name: "DSH Web 插件", suits: "适合用 DeepSeek Harness Web 的人：在它的面板里粘贴文字检测。" },
-  { channel: "macos", name: "macOS 桌面版", suits: "适合要检测浏览器以外文字的人：微信、备忘录、PDF 阅读器，或者屏幕上不能复制的文字。" },
+  { channel: "dsh", name: "DSH Web 插件", suits: "在 DeepSeek Harness Web 的面板里粘贴中文检测。" },
+  { channel: "macos", name: "macOS 桌面版", suits: "可检查微信、备忘录、PDF 阅读器和屏幕上不能复制的文字。" },
 ];
 
 function installIndex() {
@@ -497,7 +501,7 @@ function installIndex() {
     <li class="path${recommended ? " primary" : ""}">${recommended ? '<span class="tag">推荐</span>' : ""}
       <h2 class="card-title">${name}</h2>
       <p>${suits}</p>
-      <a href="${channel}/">${name}安装指南 ${arrow}</a>
+      <a href="${channel}/">${name} 安装指南 ${arrow}</a>
     </li>`).join("")}
   </ul>
 </section>`,
@@ -533,11 +537,11 @@ ${body}
   });
 }
 
-const firstDownload = `<li>从 v1.1.0 起，首次安装时会自动从魔搭下载约 653 MB 的模型。</li>
-    <li>从 v1.2.2 起，点工具栏的<strong>人乎</strong>，在侧边栏查看进度、暂停或续传。关闭引导页和侧边栏后仍会下载。退出浏览器后，重新打开侧边栏点<strong>继续下载</strong>。</li>
+const firstDownload = `<li>首次安装后打开引导页，通常会自动从魔搭下载模型，约 653 MB。</li>
+    <li>点工具栏的<strong>人乎</strong>，在侧边栏查看进度、暂停或续传。关闭引导页和侧边栏后仍会下载。退出浏览器后，重新打开侧边栏点<strong>继续下载</strong>。</li>
     <li>浏览器报告省流模式、蜂窝网络或离线时，请联网后在侧边栏点<strong>下载模型</strong>。部分手机热点无法识别，使用热点时请留意流量。</li>`;
 
-const firstAccess = `<li>从 v1.5.0 起，在引导页点<strong>一键授权</strong>，确认浏览器提示，即可开启知乎专栏和 B 站主站、个人空间、搜索页的标记。点<strong>稍后再说</strong>仍可使用知乎主站和豆瓣，之后可在侧边栏的<strong>自动标记</strong>中设置。</li>
+const firstAccess = `<li>在引导页点<strong>一键授权</strong>，确认浏览器提示，即可开启知乎专栏和 B 站主站、个人空间、搜索页的标记。点<strong>稍后再说</strong>仍可使用知乎主站和豆瓣，之后可在侧边栏的<strong>自动标记</strong>中设置。</li>
     <li>升级后如果人乎图标出现<strong>缺</strong>，点图标打开侧边栏，再点<strong>补齐授权</strong>。已打开的 B 站页面无需刷新。读取中文字幕需要登录 B 站。</li>`;
 
 function chromeGuide() {
@@ -566,10 +570,10 @@ function chromeGuide() {
   <ol>
     ${firstDownload}
     ${firstAccess}
-    <li>如使用 v1.0.0，请点<strong>打开侧边栏并下载</strong>。<a href="../../#install">试读示例回答</a></li>
-    <li>模型就绪后打开<a href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">知乎推荐页</a>，在满 200 字的回答旁看标记。也可以打开文章，点<strong>检测当前页面</strong>，或把文字粘贴到侧边栏。</li>
+    <li>下载时可以<a href="../../#install">试读官网示例</a>。模型就绪后打开<a href="https://www.zhihu.com/" target="_blank" rel="noopener noreferrer">知乎推荐页</a>，在满 200 字的回答旁看标记。也可以打开文章，点<strong>检测当前页面</strong>，或把文字粘贴到侧边栏。</li>
   </ol>
 
+  <p>正式版默认分享使用统计，包含分日及分平台汇总。自 1.7.0 起还包含浏览器类别，可在侧边栏关闭。分享帖子信息需单独开启。<a href="../../privacy/#stats">查看分享范围</a></p>
   <p><strong>英文检测暂时关闭。</strong>当前模型在英文上误报偏高，主要不是中文的文字目前不检测，改进后会重新开放。英文的讨论页和论文会提示这一点，中文的照常检测。</p>
   <p class="notice academic" id="academic">${CAP}<span>${ACADEMIC.guide}</span></p>
   <h2 id="openreview">讨论页</h2>
@@ -580,13 +584,18 @@ function chromeGuide() {
 
   <h2 id="auto-mark">管理自动标记</h2>
   <p>点侧边栏底部的<strong>自动标记</strong>，分别管理知乎、B 站（开关名为<strong>哔哩哔哩</strong>）和豆瓣。后台检测也可以在这里关闭。</p>
-  <p>新版自动标记中，「…」表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。</p>
+  <p>自动标记中，「…」表示等待或处理中，悬停可查看具体阶段。「67% AI…」表示初步分数，还会更新。「仅开头 67% AI」表示后续检测中断，分数只覆盖已检测的开头。</p>
   <h2 id="bilibili">在 B 站浏览</h2>
   <p>「字幕 32% AI」表示检测到的字幕中，带有 AI 写作信号的句段约占 32% 的字数。视频标注含 AI 时，优先显示红色「B 站标注 · 含 AI」。悬停可看字幕实测分。播放页标记在播放量和发布时间旁，悬停可申诉。</p>
   <p>登录 B 站。如果跳过了引导页的授权，请在<strong>自动标记</strong>里开启<strong>哔哩哔哩</strong>并授权访问主站、个人空间和搜索页。扩展按顺序读取可见视频的中文字幕，所有标签页共用请求限速。</p>
   <h2 id="zhihu">在知乎浏览</h2>
   <p>如果还未授权知乎专栏，可在<strong>自动标记</strong>中重新打开知乎开关，或到专栏文章页点<strong>检测当前页面</strong>。确认授权后，专栏标题旁也会显示标记。长文分块检测时先显示预览，随后自动更新为本次检测范围内的分数。</p>
   <p>模型准备好后，推荐页、搜索结果和问题页会逐条标记新显示的内容，不用开着侧边栏。模型在后台运行，十分钟没有检测就释放占用的内存。只想在侧边栏打开时检测，可以在侧边栏关闭<strong>关闭侧边栏后继续检测</strong>。</p>
+  <p>在推荐流，分数跟着标题走。打开问题页，分数在每条回答的作者栏下方。</p>
+  <details><summary>查看问题页和高亮示例</summary>
+    <img src="../../assets/zhihu-answer.webp" loading="lazy" width="700" style="width:100%;height:auto" alt="知乎问题页示例，关注按钮下方有分数，正文中标出有信号的句子">
+    <p class="fine">模拟页面，分数来自同一段示例文字。展开后可点分数切换高亮。</p>
+  </details>
   <p>在侧栏开启<strong>在网页中高亮</strong>后，点<strong>阅读全文</strong>展开一条已检测的回答，有 AI 信号的句子会自动高亮。回答已展开时，点检测标记即可高亮，再点一次取消。长回答的标记只看开头约 2400 字，点击后会多检测一段。</p>
   <p>「67% AI…」为初步结果，「仅开头」表示后续检测中断。少于 200 字会显示「字数不足」。还没下载模型时，标记显示「下载模型」，点它会打开侧边栏。</p>
 
@@ -595,7 +604,7 @@ function chromeGuide() {
   <p>还可以查看读书笔记、日记、广播、首页动态、活动详情和豆列长文。小组列表按需读取公开主帖，详情页仅在能确认访客可读时分别检测主帖与长回复。小组单帖明确要求登录时会跳过该帖。遇到限流时，悬停「暂缓读取」查看预计恢复时间。搜索页会标记可识别的长文和摘要，跳过普通作品条目。「摘要」表示只检测了页面显示的片段。通过侧边栏的<strong>自动标记 → 豆瓣</strong>可以关闭这项功能。</p>
 
   <h2 id="update">更新扩展</h2>
-  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。从 v1.6.0 起，已装好旧模型的用户会自动在后台更新模型。从人乎 0.8 升级到 0.9 约需下载 618 MB，进度、暂停和续传都在侧边栏。离线、检测到省流模式或蜂窝网络时，请稍后手动更新。</p>
+  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。已装好旧模型的用户会自动在后台更新模型。从人乎 0.8 升级到 0.9 约需下载 618 MB，进度、暂停和续传都在侧边栏。离线、检测到省流模式或蜂窝网络时，请稍后手动更新。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的页面。</p>`,
   });
 }
@@ -621,9 +630,9 @@ function edgeGuide() {
     ${firstAccess}
     <li>模型就绪后打开知乎或豆瓣，在满 200 字的内容旁查看分数。</li>
   </ol>
-  <p>使用统计默认开启，包含分日及分平台汇总，可在侧边栏关闭。分享帖子信息需单独开启。<a href="../../privacy/edge/">查看 Edge 版隐私政策</a></p>
+  <p>使用统计默认开启，包含分日及分平台汇总。自 1.7.0 起还包含浏览器类别，可在侧边栏关闭。分享帖子信息需单独开启。<a href="../../privacy/edge/">查看 Edge 版隐私政策</a></p>
   <h2 id="update">更新与切换版本</h2>
-  <p>手动版需要自行更新。用新版 ZIP 解压出的文件替换原文件夹内容，回到 <code>edge://extensions</code> 点击人乎卡片上的重新加载按钮，再刷新网页。从 v1.6.0 起，已装好的旧模型会在后台更新。0.8 升到 0.9 约需 618 MB，可在侧边栏查看进度或手动续传。</p>
+  <p>手动版需要自行更新。用新版 ZIP 解压出的文件替换原文件夹内容，回到 <code>edge://extensions</code> 点击人乎卡片上的重新加载按钮，再刷新网页。已装好的旧模型会在后台更新。0.8 升到 0.9 约需 618 MB，可在侧边栏查看进度或手动续传。</p>
   <p>如果改用商店版，请先停用手动版，避免重复标记。两份扩展的设置、足迹和模型可能不互通。</p>`,
   });
 }
@@ -631,8 +640,8 @@ function edgeGuide() {
 function firefoxGuide() {
   return installGuide({
     channel: "firefox", title: "安装 Firefox 版",
-    intro: "需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。",
-    actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载最新的 Firefox 安装包 ${arrow}</a>`,
+    intro: "本页提供 Firefox 128 及以上版本的临时安装包。重启浏览器后需重新载入。",
+    actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载 Firefox 临时安装包 ${arrow}</a>`,
     body: `
   <h2 id="manual-install">临时载入</h2>
   <ol>
@@ -645,12 +654,14 @@ function firefoxGuide() {
   <ol>
     ${firstDownload}
     <li>准备好后，点工具栏图标可以检测当前页面、选区或粘贴文字。</li>
-    <li>刷知乎时，回答旁会自动出现检测标记。在侧栏开启<strong>在网页中高亮</strong>后，展开一条回答或点它的标记即可高亮其中有 AI 信号的句子。</li>
+    <li>在知乎和豆瓣，支持的回答和长评旁会自动出现检测标记。在侧栏开启<strong>在网页中高亮</strong>后，展开一条回答或点它的标记即可高亮其中有 AI 信号的句子。</li>
   </ol>
 
   <h2>与 Chrome 版的差别</h2>
   <ul>
-    <li>检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。</li>
+    <li>使用单线程 CPU 检测，长文可能需要多等一会儿。</li>
+    <li>在 B 站登录并打开视频页，用侧栏检测可用的中文字幕。此版本不在视频封面自动打分。</li>
+    <li>这里的临时安装包不回传使用统计或帖子信息。商店版的授权范围见<a href="../../privacy/#firefox">Firefox 隐私说明</a>。</li>
     <li>点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。</li>
     <li>更新时下载新的安装包，按上面的步骤重新载入。若模型未自动更新，请在侧边栏点<strong>更新模型</strong>。</li>
   </ul>`,
@@ -1041,10 +1052,10 @@ function changelogPage() {
 <section class="wrap page-head guide-head">
   <h1>更新记录</h1>
   <p class="lead">0.12.3 以来每个版本改了什么。更早的版本和安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
-  <p class="muted">新版本先列在这里，标为「尚未发布」，随后发布到 GitHub 和 Chrome 商店。商店版需通过审核后才会更新。GitHub 最新版是 ${ext(`${GH}/releases/tag/${RELEASED}`, esc(RELEASED))}。</p>
+  <p class="muted">可在 ${ext(`${GH}/releases/latest`, "GitHub 下载最新发布版")}。各浏览器商店独立审核，在架版本可能不同。</p>
 </section>
 <section class="wrap prose guide-body">
-${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>${esc(e.date)}</small>${pending(e) ? ' <span class="unreleased">尚未发布</span>' : ""}</h2>
+${CHANGELOG.map((e) => `  <h2 id="v${esc(e.version)}">${esc(e.version)} <small>${esc(e.date)}</small>${pending(e) ? ' <span class="unreleased">开发中</span>' : ""}</h2>
   <ul>${e.items.map((i) => `<li>${esc(i.text)}</li>`).join("")}</ul>`).join("\n")}
 </section>`,
   });
@@ -1106,6 +1117,7 @@ export function buildSite(out) {
   copyFileSync(join(DOCS, "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
   copyFileSync(join(DOCS, "zhihu-hero.jpg"), join(out, "assets", "zhihu-hero.jpg"));
   if (!publishingDocs) {
+    for (const image of ["share-zh.jpg", "zhihu-answer.webp"]) copyFileSync(join(DOCS, "assets", image), join(out, "assets", image));
     for (const { image } of roadmap.platforms) copyFileSync(join(DOCS, "assets", image), join(out, "assets", image));
     // Everything else GitHub Pages serves from docs/, so that both hosts answer the same paths.
     for (const path of ["detector", "downloads", "zhihu-hero.jpg", "zhihu-hero-en.jpg", "zhihu-question.png"]) {
