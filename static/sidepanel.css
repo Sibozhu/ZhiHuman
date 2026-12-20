@@ -274,3 +274,9 @@ body.dropping .compose { border-style: dashed; border-color: var(--accent); back
 .post p { margin: 0; display: flex; flex-wrap: wrap; gap: 14px; align-items: baseline; }
 #waiting-clear { margin-top: 10px; }
 #waiting-list:not(:has(.post)), #sources:not(:has(div)) { color: var(--muted); font-size: 13px; }
+
+#report-diagnostics { margin-top: 14px; }
+#report-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: 13px; }
+#report-status:not(:empty) { display: inline-block; margin: 0 0 0 8px; color: var(--ok); }
+#report-status[data-failed]:not(:empty) { color: var(--strong); }
+#report-scope { margin-top: 6px; }

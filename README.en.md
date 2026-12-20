@@ -100,7 +100,7 @@ Compare scores on reviews and community posts. A 摘要 badge means only the vis
 
 ## Platform and language progress
 
-[GitHub v1.7.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.7.0) · Usage reports include the browser category　[Changelog](https://zhihuman.web.app/changelog/)
+[GitHub v1.8.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.8.0) · Copy diagnostics in one click　[Changelog](https://zhihuman.web.app/changelog/)
 
 Contribute to [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [Xiaohongshu](https://github.com/Sibozhu/ZhiHuman/issues/68) · [English evaluation](https://github.com/Sibozhu/ZhiHuman/issues/66)
 
@@ -133,11 +133,19 @@ If a score looks wrong, hover over the badge and choose **申诉** or [submit a 
 ## Local inference and privacy
 
 - The model runs locally. Chrome and Edge prefer WebGPU. The extension downloads and verifies the model from ModelScope and requests subtitles and PDFs from their original sites. Installed models normally update in the background.
-- Reading history under **今日检测** stays on your device. [Usage reporting](https://zhihuman.web.app/privacy/#stats) is on by default in the official Chrome and Edge builds. Reports include counts, character totals, score distributions, daily and platform summaries, random installation and batch IDs, and a browser category in supported versions. Reports exclude text and URLs. Heavy use can trigger one extra batch per 24 hours. Disable reporting in the side panel to clear queued data.
-- **Post sharing is off by default.** If enabled separately, it may send post identifiers, titles, authors, engagement metrics, content fingerprints, scores and records of clicks or expansions.
+- Reading history under **今日检测** stays on your device. [Usage reporting](https://zhihuman.web.app/privacy/#stats) is on by default in the official Chrome and Edge builds. Reports include counts, character totals, score distributions, daily and platform summaries, random installation and batch IDs, and a browser category in supported versions. Builds with version reporting also include check counts by extension and model version. Reports exclude text and URLs. Heavy use can trigger one extra batch per 24 hours. Disable usage reporting in the side panel to clear queued totals.
+- **Post sharing is off by default.** If enabled separately, it may send post identifiers, titles, authors, engagement metrics, content fingerprints, scores and records of clicks or expansions. Independent sharing sends at most one batch per 24 hours and can stay on with usage reporting off. A legacy opt-in still turns off with usage reporting.
+- Builds supporting independent sharing let you copy diagnostics with one click under **使用统计与帖子信息** in settings. The local report includes runtime, model, controls and recent delivery and scheduling status. It excludes URLs, posts and identifiers.
 - The temporary Firefox ZIP, userscript, DSH Web and Mac app send neither report. The Firefox store build also requires [browser permission](https://zhihuman.web.app/privacy/#firefox).
 
 [Privacy policy](https://zhihuman.web.app/privacy/) · [Edge privacy summary](https://zhihuman.web.app/privacy/edge/#english) · [Early reporting conditions](https://zhihuman.web.app/privacy/#adaptive)
+
+<details>
+<summary>Records retained from early test builds</summary>
+
+Test builds once collected a small set of records in an older format, without title or author. New versions no longer send them and the statistics service no longer accepts them; the ones already received remain stored there and are not shown.
+
+</details>
 
 ## Build from source
 

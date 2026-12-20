@@ -101,7 +101,7 @@ await test("privacy: 「一眼看懂」 comes first, 6–7 points of one sentenc
   const all = points.map(text);
   const want = [
     [/检测在本机/, /正文不会上传（申诉时你确认发出的一段摘录除外）/],
-    [/使用统计默认开启/, /开始使用约半小时后攒满 5 次检测发第一批、之后每天最多一批/, /检测次数、字数和分数分布/, /为了了解人乎用得怎么样/, /「关闭」/],
+    [/使用统计默认开启/, /首次计数起至少等 10 分钟、攒满 5 次检测才发第一批，之后每天最多一批/, /检测次数、字数和分数分布/, /为了了解人乎用得怎么样/, /「关闭」/],
     [/Firefox 商店版/, /允许分享技术与交互数据/],
     [/帖子信息默认关闭/, /单独同意/, /标题、作者/, /指纹/, /让人乎知道你刷到过哪些帖子/, /设置里关掉/],
     [/申诉公示是公开的/, /帖子链接、摘录、分数、申诉次数、第一次申诉的日期和票数所有人都能看到/, /Cloudflare/, /Google/],
@@ -144,8 +144,11 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   assert.deepEqual(ids, ["local", "stats", "firefox", "adaptive", "sync-pilot", "usage", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
   assert.equal((POLICY.match(/<details\b/g) ?? []).length, 12);
   const adaptive = POLICY.split('id="adaptive"')[1].split('id="sync-pilot"')[0];
-  for(const rule of [/提前回传随使用统计默认开启/, /Cloudflare/, /50 次新检测/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
+  for(const rule of [/提前回传随使用统计默认开启/, /Cloudflare/, /50 次新检测/, /5～10 分钟/, /150 次/, /1～3 分钟/, /独立分享的版本中，帖子分享不影响提前回传/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
   assert.doesNotMatch(adaptive, /关掉提前回传|「允许提前回传一批」默认关闭/);
+  for (const page of [POLICY, read("privacy/edge/index.html")]) {
+    for (const term of ["关闭使用统计后仍会分享","24～30 小时","回传诊断","不会自动发送"]) assert.ok(page.includes(term), term);
+  }
   const pilot = POLICY.split('id="sync-pilot"')[1].split('id="usage"')[0];
   for (const s of ["都默认关闭", "Cloudflare", "正式汇总", 'href="#adaptive"', "试算和请求计数不上传"]) assert.ok(pilot.includes(s), s);
   assert.ok(!/<details[^>]*\sopen\b/.test(POLICY), "none opened in the source");

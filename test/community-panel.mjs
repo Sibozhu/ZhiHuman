@@ -1,7 +1,7 @@
 // The statistics parts of the side panel in a real Chrome, for the kinds of build: without a collector (nothing is
 // shown, nothing is kept) and the store build (the counts are on and said to be, post records need their own yes).
 // Then the whole way once: a fixture page of a review, the real content script and model host with a stand-in
-// model, and the record that ends up waiting in the queue. Nothing is sent: the first batch is half an hour away and
+// model, and the record that ends up waiting in the queue. Nothing is sent: the first batch is ten minutes away and
 // the collector id is made up.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
@@ -56,7 +56,7 @@ const shot = async (panel, name) => { if (shots) await panel.screenshot({ path: 
 const TIMING = /上次|下次|待发 ?\d|满 ?\d|\d+ ?次|\d+ ?条|小时|分钟|送达/;
 const quiet = async (panel) => {
   const words = await panel.evaluate(() => ["#share-counts-about", "#share-posts-about", "#share-progress", "#waiting-title", "#stats-note", "#posts-ask"].map((s) => document.querySelector(s)?.textContent ?? "").join(" | "));
-  assert.equal(TIMING.test(words), false, words);
+  assert.equal(TIMING.test(words.replaceAll("每 24 小时","")), false, words);
 };
 const pause = (ms) => new Promise(r => setTimeout(r, ms));
 const reopen = async (panel) => { await panel.reload(); await panel.waitForFunction(() => document.querySelector("#btn-page")); await pause(300); };
@@ -300,7 +300,7 @@ try {
   // there. The question about posts is a separate matter and is not on screen with it: it comes the next time the
   // panel opens. "知道了", then "不用".
   await open(release, async (panel, note) => {
-    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、随机编号。不含正文和网址。不想分享，可以在侧边栏关闭。详情");
+    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。不想分享，可以在侧边栏关闭。详情");
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [true, false], "one card at a time");
     const tops = () => panel.evaluate(() => ["header", "#stats-note", "#btn-page", "#note-off"].map(s => document.querySelector(s).getBoundingClientRect()).map((r, i) => i === 3 ? r.bottom : r.top));
     const [head, card, main, end] = await tops();
@@ -313,7 +313,7 @@ try {
     assert.equal(await panel.$eval("#stats-note h2", e => e.textContent), "使用统计已开启");
     // What is sent and what for, in one sentence (the store asks for both on the card itself); the rest is on the
     // privacy page behind 「详情」.
-    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、随机编号。不含正文和网址。不想分享，点「关闭」就好。详情");
+    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。不想分享，点「关闭」就好。详情");
     assert.equal(/匿名/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "a batch with an installation number is not called anonymous");
     assert.deepEqual(await panel.$$eval("#stats-note button", els => els.map(e => e.textContent)), ["知道了", "关闭"]);
     assert.deepEqual(await panel.$$eval("a.stats-what", els => els.map(e => [e.parentElement.closest("[id]").id, e.textContent, /privacy\/#stats$/.test(e.href)])),
@@ -332,7 +332,7 @@ try {
     // 怎么读这个结果: with statistics on by default, the line about the network says they go out too, and the first
     // line speaks of the text checked, not of all page text (titles and authors go out with post records).
     assert.deepEqual(await panel.$$eval("#how + ul > li:nth-child(-n+2)", els => els.map(e => e.textContent)),
-      ["检测全部在本机完成，正文不会上传。", "除了发送使用统计，联网只用于下载模型、每天更新一次被申诉帖子的名单，以及读取你要检测的 PDF、B 站字幕和豆瓣正文。详情"]);
+      ["检测全部在本机完成，正文不会上传。", "除了使用统计和你选择分享的帖子信息，联网只用于下载模型、每天更新一次被申诉帖子的名单，以及读取你要检测的 PDF、B 站字幕和豆瓣正文。详情"]);
     assert.match(await panel.$eval("#foot-net a", e => e.href), /^https:\/\/zhihuman\.web\.app\/privacy\/$/);
     assert.equal(await text(panel, "#foot-train"), "当前模型：zhihuman-AI-text-detect-0.9，训练数据来自知乎、论文等，其他文体未经独立验证；英文检测暂时关闭。");
     assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[true, false], [false, false]]);
@@ -340,12 +340,41 @@ try {
     assert.equal(await panel.$("#pilot-help"),null,"no extra settings paragraph");
     assert.equal(await panel.$("#share-platforms"),null,"one switch for aggregate usage");
     assert.equal(await store(panel, "share-posts-v1"), null);
-    assert.match(await text(panel, "#community"), /分享使用统计\s*帮我们了解人乎用得怎么样：.*分享检测过的帖子信息\s*愿意的话，.*默认关闭。详情/s);
+    assert.match(await text(panel, "#community"), /分享使用统计\s*帮我们了解人乎用得怎么样：.*分享检测过的帖子信息\s*分享标题、.*默认关闭。.*详情/s);
     assert.equal(/基础统计/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "one name for the counts");
-    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、随机编号。不含正文和网址。详情");
+    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。详情");
+    await panel.setViewport({width:320,height:760});
+    await panel.evaluate(()=>{
+      Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.copied=s;}}});
+    });
+    assert.equal(await fits(panel),true);
+    assert.equal(await panel.$("#report-diagnostics textarea,#report-preview,#report-refresh"),null);
+    assert.equal(await panel.evaluate(()=>window.copied),undefined);
+    const beforeCopy=await stored(panel);
+    await panel.click("#report-copy");
+    await panel.waitForFunction(()=>document.getElementById("report-status").textContent==="已复制");
+    const copy=await panel.evaluate(()=>window.copied);
+    assert.match(copy,/等待首批常规回执/);
+    assert.match(copy,/帖子分享 · 关闭/);
+    assert.match(copy,/后台调度/);
+    assert.match(copy,/自动标记/);
+    assert.doesNotMatch(copy,/https?:|chrome-extension|Mozilla|script.google|outbox-/);
+    assert.deepEqual(await stored(panel),beforeCopy);
+    assert.equal(await fits(panel),true);
+    assert(!(await text(panel,"#settings")).includes("等待首批常规回执"));
+    await shot(panel,"report-copy.png");
+    await panel.evaluate(()=>Object.defineProperty(navigator.clipboard,"writeText",{configurable:true,value:async()=>{throw Error("denied");}}));
+    await panel.click("#report-copy");
+    await panel.waitForFunction(()=>document.getElementById("report-status").textContent.includes("未能复制"));
+    assert.equal(await panel.$("#report-diagnostics textarea"),null);
+    assert.equal(await fits(panel),true);
+    await panel.evaluate(()=>Object.defineProperty(navigator.clipboard,"writeText",{value:async s=>{window.copied=s;}}));
+    await panel.click("#report-copy");
+    await panel.waitForFunction(()=>document.getElementById("report-status").textContent==="已复制");
+    await panel.setViewport({width:360,height:760});
     // The second place where post records are agreed to says what the question says: the reader's own acts, the
     // fingerprint, and what it is for.
-    assert.equal(await text(panel, "#share-posts-about"), "愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过；不含正文，只留一个无法还原的指纹。默认关闭。详情");
+    assert.equal(await text(panel, "#share-posts-about"), "分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。详情");
     assert.equal(/公开帖子|不含你的账号|不带安装编号/.test(await text(panel, "#community")), false);
     // No status line while nothing is wrong: nothing about when the first batch leaves or how much is waiting.
     assert.deepEqual([await visible(panel, "#share-progress"), await visible(panel, "#waiting-title"), await text(panel, "#share-progress")], [false, false, ""]);
@@ -385,7 +414,7 @@ try {
     await reopen(panel);
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, true]);
     assert.equal(await panel.$eval("#posts-ask h2", e => e.textContent), "也分享检测过的帖子信息？");
-    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。详情"]);
+    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。每 24 小时最多单独发一批，关闭使用统计后仍会分享。详情"]);
     await quiet(panel);
     assert.equal(/公开帖子|不含你的账号/.test(await text(panel, "#posts-ask")), false);
     assert.deepEqual(await panel.$$eval("#posts-ask button", els => els.map(e => [e.textContent, e.className])), [["分享帖子信息", ""], ["不用", ""]], "neither answer is the highlighted one");
@@ -396,14 +425,14 @@ try {
     assert.equal(await panel.evaluate(() => document.activeElement.id), "posts-no");
     await panel.keyboard.press("Enter");
     assert.deepEqual([await visible(panel, "#posts-ask"), ...await stored(panel)], [false, null, "0", "1", null]);
-    // In the settings: post records on, then the counts off, which takes post records and everything waiting with it.
+    // In the settings: post records on, then the counts off, which leaves explicitly authorized sharing on.
     await panel.click("#btn-settings");
     await panel.click("#share-posts");
-    assert.deepEqual([await store(panel, "share-posts-v1"), await visible(panel, "#waiting")], ["1", false], "an empty queue has no UI");
+    assert.deepEqual([await store(panel, "share-posts-v1"), await visible(panel, "#waiting")], ["independent", false], "an empty queue has no UI");
     await shot(panel, "panel-settings.png");
     await panel.click("#share-counts");
-    assert.deepEqual(await stored(panel), ["0", "0", "1", null]);
-    assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[false, false], [false, true]], "post records cannot be on without the counts");
+    assert.deepEqual(await stored(panel), ["0", "independent", "1", null]);
+    assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[false, false], [true, false]], "an explicit standalone choice persists");
     assert.deepEqual([await visible(panel, "#share-progress"), await visible(panel, "#waiting-title")], [false, false]);
     // Keyboard: the settings open with focus on the back button, and Escape leaves them.
     // An off switch is visible on its own: 3.4:1 against the page (the colour settles after a short transition).
@@ -456,7 +485,7 @@ try {
     await pause(800);
     assert.deepEqual(await waits(), [null, "1"]);
     await press(panel, x, y);
-    assert.deepEqual([await visible(panel, "#posts-ask"), await store(panel, "share-posts-v1")], [false, "1"], "the same click later is a yes");
+    assert.deepEqual([await visible(panel, "#posts-ask"), await store(panel, "share-posts-v1")], [false, "independent"], "the same click later is a yes");
     // Moving: something above the question grows, and the button is now where something else was.
     await fresh({ "stats-notice-v2": "1" });
     await pause(800);
@@ -478,7 +507,7 @@ try {
     assert.equal(await store(panel, "share-posts-v1"), null, "the second click of a double click is ignored");
     await pause(800);
     await press(panel, x, y);
-    assert.equal(await store(panel, "share-posts-v1"), "1");
+    assert.equal(await store(panel, "share-posts-v1"), "independent");
     // Focusing the button scrolls it into view. That scroll is the reader's own doing, not the button moving under
     // the pointer: Enter right after it is a yes.
     await fresh({ "stats-notice-v2": "1" });
@@ -490,7 +519,7 @@ try {
     assert.ok(await panel.evaluate(() => scrollY) < top[0], "focusing it scrolled the panel");
     assert.equal(await panel.$eval("#posts-yes", e => e.getAttribute("aria-disabled")), null, "and the guard did not start again");
     await panel.keyboard.press("Enter");
-    assert.equal(await store(panel, "share-posts-v1"), "1", "Enter on the focused button is a yes");
+    assert.equal(await store(panel, "share-posts-v1"), "independent", "Enter on the focused button is a yes");
   });
   console.log("ok - store build: a double click on 知道了 is never a yes to post records (320 to 792 px); the yes ignores clicks right after appearing, moving or scrolling, and second clicks, and shows that it does");
 
@@ -555,7 +584,7 @@ try {
     await panel.click("#note-off");
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask"), ...await stored(panel)], [false, false, "0", null, "1", null]);
     await panel.click("#btn-settings");
-    assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[false, false], [false, true]]);
+    assert.deepEqual(await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), [[false, false], [false, false]]);
     // The yes given to the comparison experiment of an earlier build is not a yes to post records.
     await panel.evaluate(() => { localStorage.setItem("post-comparison-v1", "1"); dispatchEvent(new StorageEvent("storage", {})); });
     await panel.click("#share-counts");
@@ -565,7 +594,7 @@ try {
     await reopen(panel);
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, true], "the counts were chosen, so only the question about posts is left");
     await yes(panel);
-    assert.deepEqual([await visible(panel, "#posts-ask"), await store(panel, "share-posts-v1")], [false, "1"]);
+    assert.deepEqual([await visible(panel, "#posts-ask"), await store(panel, "share-posts-v1")], [false, "independent"]);
 
     // A queue as the outbox leaves it: one record in a batch that is waiting for its confirmation, 26 not sent yet.
     const day = Math.floor(Date.now() / 86400000), made = { v: version, model: "laya-test-023", th: [0.5, 0.4, 0.8] }, uuid = (n) => `0f8fad5b-d9cb-469f-a165-7086772895${n}`;
@@ -746,16 +775,19 @@ try {
   // that moment, which broke the queue assertions below or a click ("Node is detached from document") depending on
   // the timing. So the host is asked to check the queue first, the way the alarm asks it, and has to keep all six.
   await open(release, async (panel, note, browser) => {
+    const waitingPosts = async () => JSON.parse(await store(panel,"outbox-posts-v1")).pending.posts;
     const day = Math.floor(Date.now() / 86400000), made = { v: version, model: "laya-test-023", th: [0.5, 0.4, 0.8] };
     const good = (id) => ({ p: "zhihu", t: "article", id: String(id), title: "一篇专栏 " + id, s: 10, c: 300, scope: "full", where: "page", fp: "01".repeat(12), day });
     const bad = [{ p: "constructor", t: "x", id: "1", s: 1, day }, { p: "bili", t: "constructor", id: "BV1", s: 5, day }, { p: "zhihu", t: "toString", id: "7", day }, { p: "valueOf", t: "answer", id: "3", day }];
     const all = [good(1), bad[0], bad[1], good(2), bad[2], bad[3]];
-    await panel.evaluate((q) => { localStorage.setItem("share-cloud-v4", "1"); localStorage.setItem("share-posts-v1", "1"); localStorage.setItem("stats-notice-v2", "1"); localStorage.setItem("outbox-cloud-v4", JSON.stringify(q)); },
+    await panel.evaluate((q) => { localStorage.setItem("share-cloud-v4", "1"); localStorage.setItem("share-posts-v1", "1"); localStorage.setItem("stats-notice-v2", "1"); localStorage.setItem("outbox-posts-v1",JSON.stringify({next:q.next,pending:{builds:q.pending.builds,posts:q.pending.posts}}));
+      delete q.pending.builds;delete q.pending.posts;
+      localStorage.setItem("outbox-cloud-v4", JSON.stringify(q)); },
       { next: Date.now() + 3600000, pending: { detections: 9, manual: 0, chars: 2700, activeDays: 1, scores: Array(101).fill(0), builds: [made], posts: all } });
     const worker = await (await browser.waitForTarget(t => t.type() === "service_worker" && t.url().endsWith("/background.js"))).worker();
     await worker.evaluate(() => chrome.runtime.sendMessage({ type: "pulse-due" }).catch(() => {}));
     await pause(300);
-    assert.deepEqual((await queue(panel)).pending.posts, all, "the model host's check of the queue keeps every record with a day in the window");
+    assert.deepEqual(await waitingPosts(), all, "the model host's check of the queue keeps every record with a day in the window");
     await reopen(panel);
     await panel.click("#btn-settings");
     assert.deepEqual([await visible(panel, "#community"), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled])), await text(panel, "#waiting-title")],
@@ -767,12 +799,12 @@ try {
     // A good one is deleted next to them, then each bad one by its own button.
     await panel.click("#waiting-list .post:nth-of-type(1) > summary");
     await panel.click("#waiting-list .post:nth-of-type(1) button");
-    assert.deepEqual((await queue(panel)).pending.posts, [bad[0], bad[1], good(2), bad[2], bad[3]]);
+    assert.deepEqual(await waitingPosts(), [bad[0], bad[1], good(2), bad[2], bad[3]]);
     await panel.click("#waiting-list .post:nth-of-type(2) > summary");
     await panel.click("#waiting-list .post:nth-of-type(2) button");
-    assert.deepEqual((await queue(panel)).pending.posts, [bad[0], good(2), bad[2], bad[3]]);
+    assert.deepEqual(await waitingPosts(), [bad[0], good(2), bad[2], bad[3]]);
     for (const n of [1, 2, 2]) { await panel.click(`#waiting-list .post:nth-of-type(${n}) > summary`); await panel.click(`#waiting-list .post:nth-of-type(${n}) button`); }
-    assert.deepEqual([(await queue(panel)).pending.posts, (await queue(panel)).pending.detections, await lines()], [[good(2)], 9, [["知乎 · 专栏文章 · 10%一篇专栏 2", "删除这条"]]]);
+    assert.deepEqual([await waitingPosts(), (await queue(panel)).pending.detections, await lines()], [[good(2)], 9, [["知乎 · 专栏文章 · 10%一篇专栏 2", "删除这条"]]]);
     // A queue that is no queue at all: the switches stay, and the first one still deletes it.
     await panel.evaluate(() => { localStorage.setItem("outbox-cloud-v4", JSON.stringify({ pending: { posts: 5 }, batch: "x" })); dispatchEvent(new StorageEvent("storage", { key: "outbox-cloud-v4" })); });
     await panel.keyboard.press("Escape");
@@ -844,30 +876,32 @@ try {
       } finally { await browser.close(); }
     }
     // The reader has not been asked yet, or has not answered: detections are counted (the counts are on), nothing
-    // about posts is kept, and nothing leaves for half an hour. After a yes, results the host already has make no record.
+    // about posts is kept, and nothing leaves for ten minutes. After a yes, results the host already has make no record.
     await session(async (panel, visit) => {
       const first = await visit();
       await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-cloud-v4"))?.pending.detections === 3, { timeout: 5000 });
       const q = await queue(panel);
+      assert.deepEqual(q.pending.versions, [{extensionVersion:version,modelVersion:modelName.split("-").at(-1),count:3}]);
       assert.deepEqual([q.pending.posts, q.pending.builds, q.batch, q.install], [undefined, undefined, undefined, undefined], "counted, nothing about posts, no installation id yet");
       const wait = q.next - Date.now();
-      assert.ok(wait > 25 * 60000 && wait <= 30 * 60000, `the first batch half an hour after the first counted detection (${wait} ms)`);
+      assert.ok(wait > 9 * 60000 && wait <= 10 * 60000, `the first batch ten minutes after the first counted detection (${wait} ms)`);
       await first.close();
       await panel.bringToFront();
       await agree(panel);
-      assert.equal(await store(panel, "share-posts-v1"), "1");
+      assert.equal(await store(panel, "share-posts-v1"), "independent");
       const again = await visit();
       await new Promise(r => setTimeout(r, 800));
       const later = await queue(panel);
       assert.deepEqual([later.pending.posts, later.pending.detections], [undefined, 3], "reused results are neither detections nor records");
       await again.close();
     });
+    const postQueue=async panel=>JSON.parse(await store(panel,"outbox-posts-v1"));
     // The reader agreed first and reads afterwards.
     await session(async (panel, visit, asked) => {
       await agree(panel);
       const page = await visit();
-      await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-cloud-v4"))?.pending.posts?.length === 2, { timeout: 5000 });
-      const q = await queue(panel), day = Math.floor(Date.now() / 86400000), at = Date.UTC(2024, 4, 6, 13, 30, 5) / 1000;
+      await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-posts-v1"))?.pending.posts?.length === 2, { timeout: 5000 });
+      const q = await postQueue(panel), day = Math.floor(Date.now() / 86400000), at = Date.UTC(2024, 4, 6, 13, 30, 5) / 1000;
       const byId = Object.fromEntries(q.pending.posts.map(r => [r.id, r]));
       assert.deepEqual([...asked].sort(), ["/j/review/9001/full", "/review/9001/"], "only the two reads the text needed: nothing was asked for the record");
       assert.deepEqual(q.pending.builds, [{ v: version, model: modelName, th: [0.5, 0.5, 0.9] }]);
@@ -878,19 +912,19 @@ try {
       // The card whose text was in the page already: an empty count is absent, a zero is a zero.
       assert.deepEqual(byId["9002"], { p: "douban", t: "movie", id: "9002", title: "一部慢电影 9002", author: { id: "viewer_9002", name: "看电影的人 9002" }, at, n: { comment: 0 },
         x: { stars: 4, subject: "6078003" }, s: 0, c: 260, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(inPlace), day });
-      assert.deepEqual([q.pending.detections, q.batch, q.install], [3, undefined, undefined], "the short comment is counted and has no record; nothing has been sent");
+      assert.deepEqual([(await queue(panel)).pending.detections, q.batch, q.install], [3, undefined, undefined], "the short comment is counted and has no record; nothing has been sent");
       // A click the page cancelled opened nothing: the record stays as it was.
       await page.evaluate(() => document.querySelector("#r9002 h2 a").addEventListener("click", (e) => e.preventDefault()));
       await page.click("#r9002 h2 a");
       await pause(500);
-      assert.equal((await queue(panel)).pending.posts.find(r => r.id === "9002").act, "folded", "a cancelled click is not a visit");
+      assert.equal((await postQueue(panel)).pending.posts.find(r => r.id === "9002").act, "folded", "a cancelled click is not a visit");
       // The reader follows the first review to its own page: the waiting record says so.
       await page.click("#r9001 h2 a");
-      await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-cloud-v4")).pending.posts.find(r => r.id === "9001").act === "clicked", { timeout: 5000 });
+      await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-posts-v1")).pending.posts.find(r => r.id === "9001").act === "clicked", { timeout: 5000 });
       // And the reader's own view of both. (A tab in the background is not drawn, and a click waits for that.)
       await panel.bringToFront();
       assert.deepEqual(Object.values(JSON.parse(await store(panel, "activity-v1")).signals), [{ douban: [1, 0, 2] }], "the complete short comment counts locally too, independently of post sharing");
-      assert.ok(!JSON.stringify(await queue(panel)).includes('"signals"'));
+      assert.ok(!JSON.stringify(await postQueue(panel)).includes('"signals"'));
       await panel.click("#btn-settings");
       await panel.click("#waiting-title");
       await panel.waitForSelector("#waiting-list .post");
@@ -904,8 +938,8 @@ try {
       // A review read on its own page: the reader was on that page, and a link there that leads to the review
       // itself (more of its comments) is not "followed from a list".
       const single = await visit("/review/9003/");
-      await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-cloud-v4")).pending.posts.some(r => r.id === "9003"), { timeout: 20000, polling: 200 }); // the panel is in the background now: no frames to wait on
-      const own = () => queue(panel).then(q => q.pending.posts.find(r => r.id === "9003"));
+      await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-posts-v1")).pending.posts.some(r => r.id === "9003"), { timeout: 20000, polling: 200 }); // the panel is in the background now: no frames to wait on
+      const own = () => postQueue(panel).then(q => q.pending.posts.find(r => r.id === "9003"));
       assert.deepEqual([(await own()).where, (await own()).act, (await own()).x], ["page", undefined, { stars: 3, subject: "6078003" }]);
       await single.bringToFront();
       await single.click("#more-comments");

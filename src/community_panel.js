@@ -1,7 +1,8 @@
 import { firefoxConsent } from "./firefox-consent.js";
 import { PLATFORMS, postKey, links } from "./post_record.js";
+import { mountReport } from "./report_diagnostics.js";
 import { p95 } from "./pulse_study.js";
-import { SHARE, PLATFORM_SHARE, discardPlatforms, POSTS, NOTICE, QUEUE, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
+import { SHARE, PLATFORM_SHARE, discardPlatforms, POSTS, NOTICE, QUEUE, POST_QUEUE, independent, standalone, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
 // Test builds with PULSE_SYNC=1 only: build.mjs drops every statement labelled PULSE_SYNC from any other build, and
 // this module with it.
 import { mountSyncNow } from "./sync_now.js";
@@ -56,7 +57,7 @@ export function fields(r, build) {
   return rows;
 }
 
-export function mountCommunity({ privacy = "" } = {}) {
+export function mountCommunity({ privacy = "", extension, model, diagnostics } = {}) {
   if (!endpoint) return;
   for (const a of document.querySelectorAll("a.stats-what")) a.href = privacy;
   const share = el("share-counts"), progress = el("share-progress"), posts = el("share-posts");
@@ -93,6 +94,11 @@ export function mountCommunity({ privacy = "" } = {}) {
   }
   if (gate) for (const el of [document.querySelector("#stats-note p"),document.querySelector("#share-counts-about")]) {
     el.firstChild.textContent=el.firstChild.textContent.replace("每天最多发一次","每天最多发两批");
+  }
+  if (independent) mountReport(extension, model, diagnostics);
+  const about = el("share-posts-about");
+  if (independent) {
+    ask.querySelector("p").firstChild.textContent += "每 24 小时最多单独发一批，关闭使用统计后仍会分享。";
   }
   let shown = PAGE;
   // The card that says the counts are on was on screen in this panel. The question about posts is then left for
@@ -210,14 +216,17 @@ export function mountCommunity({ privacy = "" } = {}) {
     if (!on) {
       if (cloud && !pilot) discardPlatforms();
       if(pilot) localStorage.removeItem(EXTRA);
-      if (postsChoice()) localStorage.setItem(POSTS, "0");
+      if (postsChoice() && !standalone()) {
+        localStorage.setItem(POSTS, "0");
+        discardPosts();
+      }
       localStorage.removeItem(QUEUE);
     }
     refresh();
   }
   async function decidePosts(on) {
-    if (on && firefoxConsent.active && (!await firefoxConsent.request(true) || !sharing())) { refresh(); return; }
-    localStorage.setItem(POSTS, on ? "1" : "0");
+    if (on && firefoxConsent.active && (!await firefoxConsent.request(true) || (!independent && !sharing()))) { refresh(); return; }
+    localStorage.setItem(POSTS, on ? independent ? "independent" : "1" : "0");
     if (!on) discardPosts();
     refresh();
   }
@@ -269,9 +278,17 @@ export function mountCommunity({ privacy = "" } = {}) {
     }
     if (asking && ask.hidden) moved();
     ask.hidden = !asking;
-    posts.disabled = !on;
+    posts.disabled = !independent && !on;
+    if (independent) {
+      const legacy=sharingPosts && !standalone();
+      about.firstChild.textContent="分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。" +
+        (legacy?"沿用旧版选择，关闭使用统计会同时关闭帖子分享。":"默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。");
+    }
     posts.checked = sharingPosts;
     const details = el("waiting"), items = sharingPosts ? waiting(q) : [];
+    if (independent && sharingPosts) {
+      try { items.push(...waiting(JSON.parse(localStorage.getItem(POST_QUEUE)))); } catch { /* damaged queue */ }
+    }
     if (!items.length) {
       if (details.contains(document.activeElement)) posts.focus();
       details.open = false;
@@ -301,19 +318,19 @@ export function mountCommunity({ privacy = "" } = {}) {
     el("waiting").ontoggle = refresh;
     el("waiting-clear").onclick = () => {
       if (!confirm("删除本机全部待发送的帖子信息？")) return;
-      discardPosts();
+      discardPosts(null, null, true);
       refresh();
       posts.focus();
     };
   }
   window.addEventListener("storage", e => {
-    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
+    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, POST_QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
   });
   if (firefoxConsent.active) {
-    const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、检测次数、日期、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";
+    const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、插件和模型版本、活跃日间隔、检测次数、日期、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";
     el("share-counts-about").firstChild.textContent=text;
     el("stats-note").querySelector("p").firstChild.textContent=text;
-    firefoxConsent.watch(refresh);
+    firefoxConsent.watch(() => { refresh(); });
   }
   el("community").hidden = false;
   PULSE_SYNC: mountSyncNow({ url: cloud, section: el("community") });
