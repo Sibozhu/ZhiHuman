@@ -1,3 +1,4 @@
+import { BILI_SUBTITLE_PREFIX } from "./bilibili_sites.js";
 import { attention, readingOrder } from "./reading_priority.js";
 import { biliPost, postLog } from "./post_read.js";
 import { clipParagraphs, MAX_SUBTITLE_CHARS } from "./bilibili_clip.js";
@@ -93,13 +94,18 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
     if (b.dataset.zhSide !== side) b.dataset.zhSide = side;
   }
   const declaration = bvid => videos.get(bvid)?.declaredAi ? { declaredAi: true } : {};
+  let showSubtitle = true;
   function paint(v) {
+    const scoped = SCORED.has(v.state) ? "字幕 " + v.label : v.label;
+    const label = v.declaredAi ? "B 站标注 · 含 AI" : showSubtitle ? scoped : v.label;
     for (const b of v.badges) {
       b.dataset.state = v.state; b.dataset.level = v.level ?? "";
-      const label = v.declaredAi ? "B 站标注 · 含 AI" : v.label;
-      paintLabel(b, label);
+      // Preserve the adjacent appeal chip, including focus, when only the text changes.
+      if (SCORED.has(v.state) && b.firstChild?.nodeType === 3) {
+        if (b.firstChild.data !== label) b.firstChild.data = label;
+      } else paintLabel(b, label);
       if (v.declaredAi) {
-        b.dataset.subtitle = SCORED.has(v.state) ? v.label :
+        b.dataset.subtitle = SCORED.has(v.state) ? scoped :
           v.label === PROCESSING ? "字幕检测中…" : "字幕 · " + v.label;
       } else delete b.dataset.subtitle;
       // The appeal entry, one chip on hover or focus: 「有人申诉」 for a post on the list (the host says so after the
@@ -112,7 +118,7 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
       b.title = v.declaredAi ? "B 站标注视频含 AI 生成内容，未指明字幕来源。\n" +
         b.dataset.subtitle + "\n" + (v.tip ?? "") : v.tip ?? "";
       b.setAttribute("aria-label", v.declaredAi ? label + "，" + b.dataset.subtitle :
-        v.label === PROCESSING ? b.title || "等待检测字幕" : v.label);
+        v.label === PROCESSING ? b.title || "等待检测字幕" : scoped);
     }
   }
   function set(bvid, state, label, tip, extra = {}) {
@@ -123,19 +129,19 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   const SCOPE = "只看字幕文字:照着 AI 写的稿子念的视频更可能有 AI 信号,即兴说话一般不会。";
   function showResult(bvid, r, used) {
     const head = r.level === "ai" ? "字幕整体被模型判为 AI 写的。" : r.level === "some" ? "字幕里有一部分出现 AI 信号。" : "字幕里没有明显的 AI 信号。";
-    // The number alone on a cover says nothing: every result names what it measures, as on zhihu. The colour carries the level.
-    set(bvid, "done", `字幕 ${r.pct}% AI`,
+    // paint() adds the scope to the visible score by default and always to its accessible name.
+    set(bvid, "done", `${r.pct}% AI`,
       `${head}\n字幕开头${used ? `约 ${used} 字` : ""}中,${r.pct}% 的文字出现 AI 信号(${r.sents} 段/句里 ${r.flagged} 个)。\n${SCOPE}\n有 AI 信号不等于确定是 AI 写的。点开视频后在人乎侧边栏可以看逐段结果。`, { level: r.level });
   }
   // The first stretch of the subtitles has been scored and the rest is on its way: the number may still move.
   function showPartial(bvid, r, used) {
     const v = videos.get(bvid); if (v) { v.used = used; v.part = r; }
-    set(bvid, "partial", "字幕 " + previewLabel(r.pct), `初步结果:只检测了字幕最开头的一段,其中 ${r.pct}% 的文字出现 AI 信号。剩下的部分检测完后,这个数字会更新。\n${SCOPE}`, { level: r.level });
+    set(bvid, "partial", previewLabel(r.pct), `初步结果:只检测了字幕最开头的一段,其中 ${r.pct}% 的文字出现 AI 信号。剩下的部分检测完后,这个数字会更新。\n${SCOPE}`, { level: r.level });
   }
   // The rest will not come (the model stopped, or the connection to it went): the first stretch is what there is.
   function settlePartial(bvid) {
     const v = videos.get(bvid); if (v?.state !== "partial" || !v.part) return;
-    set(bvid, "incomplete", "字幕 " + previewLabel(v.part.pct, true), `只检测了字幕最开头的一段,其中 ${v.part.pct}% 的文字出现 AI 信号;剩下的部分没有检测完。\n${SCOPE}`, { level: v.part.level });
+    set(bvid, "incomplete", previewLabel(v.part.pct, true), `只检测了字幕最开头的一段,其中 ${v.part.pct}% 的文字出现 AI 信号;剩下的部分没有检测完。\n${SCOPE}`, { level: v.part.level });
   }
   const idle = (bvid) => set(bvid, "idle", PROCESSING, "还没有检测。停留在视野里的视频会依次读取字幕并检测。");
   const hold = (bvid) => set(bvid, "hold", "未开启", disabledTip ?? "检测没有开启。");
@@ -194,6 +200,12 @@ export function startBilibiliFeed(connect, { wake = async () => true, read = rea
   }
   async function post(m) { const p = await open(); if (!p) return false; try { p.postMessage(m); return true; } catch { port = null; dropped(); return false; } }
   function onHost(m) {
+    if (m?.type === BILI_SUBTITLE_PREFIX) {
+      if (typeof m.show !== "boolean" || showSubtitle === m.show) return;
+      showSubtitle = m.show;
+      for (const v of videos.values()) if (!v.declaredAi && SCORED.has(v.state)) paint(v);
+      return;
+    }
     if (m?.type === "hello" || m?.type === "enabled") {
       enabled = m.enabled !== false; disabledTip = m.tip ?? null;
       posts.set(enabled && m.posts);

@@ -47,6 +47,12 @@
   "updates": [
     {
       "kind": "release",
+      "ref": "v1.8.1",
+      "zh": { "title": "B 站字幕标识可隐藏", "detail": "在 Chrome 和 Edge 设置中可隐藏分数前的「字幕」。各浏览器修复使用统计满批后漏记后续检测的问题。" },
+      "en": { "title": "Optional subtitle label on Bilibili", "detail": "Chrome and Edge can hide the subtitle prefix. All browsers now keep recording usage totals when a batch fills up." }
+    },
+    {
+      "kind": "release",
       "ref": "v1.8.0",
       "zh": { "title": "一键复制诊断信息", "detail": "在设置中复制本机诊断，排查模型、权限和回传问题。使用统计和帖子分享可独立开关，分别发送。" },
       "en": { "title": "Copy diagnostics in one click", "detail": "Copy local diagnostics from Settings to troubleshoot the model, permissions and reporting. Usage statistics and optional post sharing now run independently." }

@@ -4,6 +4,7 @@ const siteNames = new Map([
   ["https://space.bilibili.com/*", "个人空间"],
   ["https://search.bilibili.com/*", "搜索页"],
 ]);
+export const BILI_SUBTITLE_PREFIX = "bili-subtitle-prefix";
 export const BILI_SITES = [...siteNames.keys()];
 export const siteName = site => siteNames.get(site);
 export const coverSite = url => BILI_SITES.find(site => url?.startsWith(site.slice(0, -1)));

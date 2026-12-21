@@ -3,7 +3,7 @@ import { reportingClient } from "./reporting-client.js";
 import { record as recordLocal, SOURCES } from "./activity.js";
 import { QUEUE, SHARE, POSTS, PLATFORM_SHARE, EXTRA, POST_QUEUE, nextWake, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { coverStore, OLD_KEY } from "./cover_store.js";
-import { BILI_SITES } from "./bilibili_sites.js";
+import { BILI_SITES, BILI_SUBTITLE_PREFIX } from "./bilibili_sites.js";
 // The model host is a hidden extension page (the background page itself on Firefox) that owns the inference worker.
 // Tabs connect to it for their badges, and side panels connect to it for page runs and for the
 // model download. It is created on demand by the background service worker, drops the model from memory
@@ -305,7 +305,16 @@ const covers = coverStore({ version: __COVER_KEY__, failed: () => forgetCovers()
 function checkCovers() { try { if (covers.due()) forgetCovers(); } catch { /* checked again later */ } }
 setInterval(checkCovers, 15 * 60000);
 // A B 站 page that connects after the week is up is told nothing of what went before (this listener comes before the feed's).
-ext.runtime.onConnect.addListener((port) => { if (port.name === "bili-feed") checkCovers(); });
+ext.runtime.onConnect.addListener((port) => {
+  if (port.name !== "bili-feed") return;
+  checkCovers();
+  // Appearance only. Do not wake the worker or reconfigure the inference queue.
+  const syncPrefix = () => tell(port, { type: BILI_SUBTITLE_PREFIX, show: flag(BILI_SUBTITLE_PREFIX, true) });
+  const onStorage = e => { if (e.key === BILI_SUBTITLE_PREFIX || e.key === null) syncPrefix(); };
+  window.addEventListener("storage", onStorage);
+  port.onDisconnect.addListener(() => window.removeEventListener("storage", onStorage));
+  syncPrefix();
+});
 const biliFeed = initFeed({
   ...postRecords("bili"),
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),

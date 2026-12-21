@@ -171,6 +171,8 @@ body.dropping .compose { border-style: dashed; border-color: var(--accent); back
 #feed-row .sw span { flex: 1; }
 #feed-row .sw i { font-style: normal; font-weight: 600; font-size: 15px; width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 8px; color: white; background: #176aca; }
 #bili-row .sw i { background: #bf416d; }
+#bili-row .subtitle-option { margin: 10px 0 0 38px; }
+#bili-row .subtitle-option small span { white-space: nowrap; }
 #douban-row .sw i { background: #19804a; }
 #feed-row button.link { margin: 5px 0 0 38px; color: var(--accent); }
 

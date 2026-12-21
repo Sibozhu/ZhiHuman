@@ -74,6 +74,7 @@ try {
   const reads = (p) => p.evaluate(() => window.log.filter((x) => x.t === "read"));
   const settle = (p, fn, arg) => p.waitForFunction(fn, { timeout: 15000, polling: 50 }, arg);
   const HOME = "https://www.bilibili.com/";
+  const prefix = (p, show) => p.evaluate(show => window.host.say({ type: "bili-subtitle-prefix", show }), show);
   {
     const p = await open(HOME, page(card(1) + card(2) + card(3)), {
       [id(1)]: "declared", [id(2)]: "declared-none"
@@ -81,6 +82,9 @@ try {
     await settle(p, () => document.querySelectorAll("[data-subtitle]").length === 3 &&
       document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
     const labels = await p.$$eval(".zhb-badge", els => els.map(e => [e.firstChild.textContent, e.dataset.subtitle]));
+    await prefix(p, false);
+    await new Promise(r => setTimeout(r, 50));
+    assert.deepEqual(await p.$$eval(".zhb-badge", els => els.map(e => [e.firstChild.textContent, e.dataset.subtitle])), labels);
     assert.deepEqual(labels.map(x => x[0]), Array(3).fill("B 站标注 · 含 AI"));
     assert.deepEqual(labels.map(x => x[1]), ["字幕 42% AI","字幕 · 无字幕","字幕 0% AI"]);
     await p.hover(".zhb-badge");
@@ -181,6 +185,14 @@ try {
       '<h1 class="video-title">稍后再看</h1>'));
     await settle(p, () => document.querySelectorAll('.zhb-badge[data-state="done"]').length === 2);
     assert.deepEqual(await badges(p), { "01t": "done:字幕 42% AI", "02": "done:字幕 42% AI" });
+    const before = await p.evaluate(() => window.log.length);
+    await prefix(p, false);
+    await p.waitForFunction(() => [...document.querySelectorAll(".zhb-badge")].every(b => b.textContent === "42% AI"), {timeout:2000});
+    assert.deepEqual(await badges(p), { "01t": "done:42% AI", "02": "done:42% AI" });
+    assert.ok(await p.$$eval(".zhb-badge", els => els.every(b => b.title.includes("字幕") && b.getAttribute("aria-label") === "字幕 42% AI")));
+    await prefix(p, true);
+    await settle(p, () => [...document.querySelectorAll(".zhb-badge")].every(b => b.textContent === "字幕 42% AI"));
+    assert.equal(await p.evaluate(() => window.log.length), before, "changing a caption must not read or score videos again");
     await p.close();
     ok("watch-later titles and player recommendations with an empty overlay link");
   }
@@ -422,6 +434,9 @@ try {
       await r.evaluate(() => { window.host.say({ type: "partial-final", key: "bili:" + document.querySelector(".zhb-badge").dataset.bvid }); });
       await settle(r, () => document.querySelector(".zhb-badge").dataset.state === "incomplete");
       assert.deepEqual(await r.evaluate(() => { const b = document.querySelector(".zhb-badge"); return [b.textContent, b.title.includes("没有检测完")]; }), ["字幕 仅开头 10% AI", true]);
+      await prefix(r, false);
+      await settle(r, () => document.querySelector('[data-state="incomplete"]')?.textContent === "仅开头 10% AI" &&
+        document.querySelector('[data-state="partial"]')?.textContent === "10% AI…");
       await r.evaluate(() => { window.host.say({ type: "enabled", enabled: false, tip: "已关闭" }); });
       await new Promise((x) => setTimeout(x, 100));
       assert.equal(await r.evaluate(() => document.querySelectorAll('.zhb-badge[data-state="partial"]').length), 1, "a partial result is not taken away when detection is switched off");

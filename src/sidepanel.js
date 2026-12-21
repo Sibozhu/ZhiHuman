@@ -2,7 +2,7 @@ import { statsPrivacyPath, endpoint, pilot } from "./community.js";
 import { mountCommunity } from "./community_panel.js";
 import { mountActivity } from "./activity_panel.js";
 import { sourceOf } from "./activity.js";
-import { BILI_SITES, coverSite, siteName } from "./bilibili_sites.js";
+import { BILI_SITES, BILI_SUBTITLE_PREFIX, coverSite, siteName } from "./bilibili_sites.js";
 import { missingSites, syncArticleAccess, syncCoverAccess } from "./site_access.js";
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
@@ -1266,6 +1266,22 @@ async function offerPlatform() {
 }
 if (biliEl && !optionalSites) { $("bili-row").remove(); biliExtend.remove(); biliOffer?.remove(); }
 else if (biliEl) {
+  $("bili-row").insertAdjacentHTML("beforeend", `<label class="sw subtitle-option">
+    <span>在视频分数前显示「字幕」<small>关闭后，<span>「字幕 32% AI」</span>简化为<span>「32% AI」</span>，仍只检测字幕。</small></span>
+    <input type="checkbox" class="tog" id="opt-bili-subtitle" checked></label>`);
+  const prefix = $("opt-bili-subtitle");
+  function syncPrefix() {
+    try { prefix.checked = localStorage.getItem(BILI_SUBTITLE_PREFIX) !== "0"; }
+    catch { prefix.checked = true; }
+  }
+  syncPrefix();
+  prefix.addEventListener("change", () => {
+    try { localStorage.setItem(BILI_SUBTITLE_PREFIX, prefix.checked ? "1" : "0"); }
+    catch { syncPrefix(); }
+  });
+  window.addEventListener("storage", e => {
+    if (e.key === BILI_SUBTITLE_PREFIX || e.key === null) syncPrefix();
+  });
   async function reconcileBili() {
     if (biliEl.disabled) return;
     try {
