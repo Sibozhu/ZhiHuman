@@ -722,8 +722,13 @@ try {
     }
     // The collector's host cannot be reached from this network: said in the status line, as the privacy page
     // promises.
-    // That problem is the only thing the line under the switch ever says.
-    await put(panel, { ...waiting, unreached: 2 });
+    // A normal rollover stays quiet. Only exhaustion of the local buffer
+    // warrants a warning. A prolonged outage takes precedence.
+    await put(panel, { ...waiting, overflow: [waiting.pending] });
+    assert.equal(await visible(panel, "#share-progress"), false);
+    await put(panel, { ...waiting, capped: true });
+    assert.deepEqual([await visible(panel, "#share-progress"), await text(panel, "#share-progress")], [true, "待发统计已满，腾出空间前新增检测只记在本机。"]);
+    await put(panel, { ...waiting, capped: true, unreached: 2 });
     assert.deepEqual([await visible(panel, "#share-progress"), await text(panel, "#share-progress")], [true, "暂时连不上统计服务。"]);
     await shot(panel, "panel-settings-unreachable.png");
     await put(panel, { ...waiting, unreached: 1 });
@@ -764,7 +769,7 @@ try {
     await other.waitForFunction(() => localStorage.getItem("outbox-cloud-v4") === null, { timeout: 5000 });
     await other.close();
   });
-  console.log("ok - store build: 关闭 on the card, post records only after their own yes, every waiting record shown field by field with focus kept, deleted one by one, all at once after a question, or by switching off here or elsewhere; nothing is said about deliveries or what is waiting, only that the collector cannot be reached");
+  console.log("ok - store build: 关闭 on the card, post records only after their own yes, every waiting record shown field by field with focus kept, deleted one by one, all at once after a question, or by switching off here or elsewhere; nothing is said about deliveries or what is waiting, only outages and exhausted capacity");
 
   // 2c. A queue with records this version cannot draw (damaged storage, another version's). The settings still
   // show both switches, the other records are listed, and each bad one has a line of its own that deletes it. Each

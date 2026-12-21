@@ -1,5 +1,5 @@
 import { ext } from "./ext.js";
-import { sharing, posting, accelerated, standalone, dueAt, QUEUE, POST_QUEUE, MIN_DETECTIONS, platformSharing, unreachable, LIMITS } from "./community.js";
+import { sharing, posting, accelerated, standalone, dueAt, pendingSummary, QUEUE, POST_QUEUE, MIN_DETECTIONS, platformSharing, unreachable, LIMITS } from "./community.js";
 import { postDeadline } from "./post_outbox.js";
 import { reportingClient } from "./reporting-client.js";
 import { firefoxConsent } from "./firefox-consent.js";
@@ -118,19 +118,19 @@ export function reportText(extension,model,at=Date.now(),runtime,alarm){
     "", "使用统计 · "+(on?"开启":firefoxConsent.counts()?"关闭":"未获 Firefox 授权")];
   if (on && q.broken) rows.push("本机统计队列无法读取");
   else if (on) {
-    const n=count(q.pending?.detections), due=planned;
+    const {detections:n,dated,versioned,segments}=pendingSummary(q,at);
+    const due=planned;
     const confirmed=q.lastSuccess??(q.lastReply==="conflict"?null:q.confirmed);
-    const dated=Array.isArray(q.pending?.daily)?q.pending.daily.slice(0,8).reduce((sum,row)=>sum+count(row?.[1]),0):0;
-    const versioned=Array.isArray(q.pending?.versions)?q.pending.versions.slice(0,4).reduce((sum,row)=>sum+count(row?.count),0):0;
     const first=!q.confirmed && !q.batch;
     const ordinary=q.confirmed>at-24*HOUR?"已用":"未用";
     const extra=q.extraUntil>at?"已用":q.suppressed?"本轮暂停":!accelerated() || !q.earlyAvailable?"未获准":"未用";
     rows.push("待发 "+n+" 次 · 待确认 "+count(q.batch?.detections)+" 次",
-      "待发中可分日 "+Math.min(n,dated)+" 次 · 可分版本 "+Math.min(n,versioned)+" 次 · 分平台 "+yes(platformSharing()),
+      ...(segments>1?["待发分 "+segments+" 批 · 下一批 "+count(q.pending.detections)+" 次"]:[]),
+      "待发中可分日 "+dated+" 次 · 可分版本 "+versioned+" 次 · 分平台 "+yes(platformSharing()),
       "上次成功 "+stamp(confirmed)+(q.lastKind==="early"?"（提前）":confirmed?"（常规）":"")+
         (count(q.lastConfirmedCount)?" · "+count(q.lastConfirmedCount)+" 次":""),
       requestLine(q,at),
-      "最近状态 "+reply(q)+(q.capped?" · 已达到本批上限":""),
+      "最近状态 "+reply(q)+(q.capped?" · 待发队列已满":""),
       "提前回传 "+earlyState(q,at,due),
       "近 24 小时估计 · 常规"+ordinary+" · 提前"+extra,
       "下次"+(q.batch?"重试":due<q.next && due!=null?"提前":first?"首批":"常规")+" "+next(at,due)+
