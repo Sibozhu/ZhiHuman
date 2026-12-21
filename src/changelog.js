@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.8.1", date: "2026-12-21", kind: "feature", items: [
+    { text: "在设置的「哔哩哔哩」下，可以隐藏分数前的「字幕」。默认显示，检测范围和 B 站的「含 AI」标注保持不变。", chromium: true },
+    { text: "修复使用统计满一批后，后续检测可能漏记的问题。新记录会另存到下一批，发送频率和分享设置保持不变。" },
+  ] },
   { version: "1.8.0", date: "2026-12-20", kind: "feature", items: [
     { text: "在设置里一键复制诊断信息，排查模型、授权或回传问题。只复制到剪贴板。" },
     { text: "使用统计和帖子分享可以分别开关、分别发送。帖子分享默认关闭，旧选择不自动扩大范围。" },

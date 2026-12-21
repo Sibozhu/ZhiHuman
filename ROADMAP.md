@@ -5,6 +5,7 @@
 
 ## 最近进展
 
+- **B 站字幕标识可隐藏。** 在 Chrome 和 Edge 设置中可隐藏分数前的「字幕」。各浏览器修复使用统计满批后漏记后续检测的问题。 [v1.8.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.8.1)
 - **一键复制诊断信息。** 在设置中复制本机诊断，排查模型、权限和回传问题。使用统计和帖子分享可独立开关，分别发送。 [v1.8.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.8.0)
 - **使用统计可区分浏览器。** 开启统计后，新汇总会带上浏览器类别。Firefox 商店版还需浏览器授权。分享帖子信息仍需单独同意。 [v1.7.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.7.0)
 - **Microsoft Edge 商店上架。** 可在 Microsoft Edge 加载项商店安装人乎并自动更新。B 站播放页的申诉按钮从字幕标记向右展开。 [v1.6.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.6.1)

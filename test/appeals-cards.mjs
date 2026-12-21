@@ -61,6 +61,7 @@ function setUp({ name, platform, submit, build }) {
     offer: { excerpt: ZhHost.excerptFromStart, url: (o) => ZhHost.cardOffer({ ...o, m: build.m, x: build.x }), on: () => window.switchOn },
   });
   window.recheck = () => feed.recheckAppeals();
+  window.setPrefix = show => hostPort.postMessage({ type: "bili-subtitle-prefix", show });
   window.connect = () => { feed.attachPort(hostPort); return contentPort; };
   // What the content files give the feeds (src/*_content.js): the extension is asked to open, nothing more.
   window.hooks = { openAppeal: (link) => window.opened.push({ type: "open-appeal", link }), openSubmit: (url) => window.opened.push({ type: "open-submit", url }) };
@@ -254,6 +255,9 @@ try {
     await startBili(p);
     const sel = '.video-info-detail-list > .zhb-badge > .zhb-offer';
     await p.waitForSelector(sel);
+    await p.$eval(sel, chip => { window.chip = chip; chip.focus(); window.setPrefix(false); });
+    await p.waitForFunction(() => window.chip.parentElement?.firstChild.textContent === "37% AI", {timeout:2000});
+    assert.equal(await p.evaluate(() => document.activeElement === window.chip), true);
     await p.evaluate(() => {
       window.folded = 0;
       document.querySelector("#fold").onclick = () => { window.folded++; };

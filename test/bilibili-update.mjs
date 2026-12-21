@@ -79,6 +79,27 @@ for (const held of [BILI_SITES, BILI_SITES.slice(0, 1)]) {
       await panel.goto("chrome-extension://" + id + "/sidepanel.html");
       await panel.waitForSelector("#bili-offer", {visible:true,timeout:5000});
       await panel.click("#btn-bili-no");
+      // Real extension storage, model host and a connected feed. A presentation
+      // preference must not request additional site access or change the switch.
+      const watchPrefix = () => panel.evaluate(() => {
+        window.prefixMessages = [];
+        window.feedProbe = chrome.runtime.connect({ name: "bili-feed" });
+        window.feedProbe.onMessage.addListener(m => {
+          if (m.type === "bili-subtitle-prefix") window.prefixMessages.push(m.show);
+        });
+      });
+      await watchPrefix();
+      await panel.waitForFunction(() => window.prefixMessages[0] === true, {timeout:5000});
+      assert.equal(await panel.$eval("#opt-bili-subtitle", el => el.checked), true);
+      await panel.$eval("#opt-bili-subtitle", el => el.click());
+      await panel.waitForFunction(() => window.prefixMessages[1] === false, {timeout:5000});
+      await panel.reload();
+      await panel.waitForSelector("#opt-bili-subtitle");
+      assert.equal(await panel.$eval("#opt-bili-subtitle", el => el.checked), false);
+      await watchPrefix();
+      await panel.waitForFunction(() => window.prefixMessages[0] === false, {timeout:5000});
+      await panel.$eval("#opt-bili-subtitle", el => el.click());
+      await panel.waitForFunction(() => window.prefixMessages[1] === true, {timeout:5000});
       await panel.evaluate(() => chrome.runtime.sendMessage({type:"news-seen"}).catch(() => {}));
       await wait(250);
       assert.equal(await badge(), "缺", "dismissal is not a grant");
