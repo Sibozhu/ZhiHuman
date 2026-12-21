@@ -251,7 +251,7 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
     // there only for a problem the reader should know of. The privacy page promises that the settings say so while
     // the collector cannot be reached.
     const problem = !on ? "" : unreachable(q) ? "暂时连不上统计服务。" :
-      q?.capped ? "本批统计达到上限，后续检测只记在本机。" : "";
+      q?.capped ? "待发统计已满，腾出空间前新增检测只记在本机。" : "";
     progress.textContent = problem;
     progress.hidden = !problem;
     if (!cloud) return;

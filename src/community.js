@@ -41,7 +41,14 @@ export const SPREAD = (independent ? 3 : 6) * HOUR;
 const after = () => DAY + 30000 + Math.floor(Math.random() * (SPREAD - 30000));
 // The longest the queue is ever asked to wait: a day and the random hours after a delivery.
 const HORIZON = DAY + 6 * HOUR; // preserve legacy deadlines
-// The collector refuses a batch above these, so counting stops here until the batch has left.
+// Wire limits are per request. Keep up to four unsent count aggregates
+// (including pending), separately from the one immutable retry. At one
+// regular send per 24–27 hours this normally drains within the 7-day calendar.
+const MAX_PENDING = 4;
+function pendingCounts(q) {
+  const tail = Array.isArray(q?.overflow) ? q.overflow.slice(0, MAX_PENDING-1) : [];
+  return [q?.pending,...tail].filter(Boolean);
+}
 export const LIMITS = { detections: 2000, chars: 20000000, each: 200000, activeDays: 31, posts: MAX.posts };
 const KEYS = "activeDays,chars,detections,id,install,manual,schema,scores";
 const KEYS_POSTS = "activeDays,builds,chars,detections,id,install,manual,posts,schema,scores";
@@ -101,9 +108,9 @@ function validPairs(p, n) {
 export function discardPlatforms() {
   try {
     const q = JSON.parse(localStorage.getItem(QUEUE));
-    if (!q || ![q.pending,q.batch].some(part => part && Object.hasOwn(part,"platforms"))) return;
-    delete q.pending?.platforms;
-    delete q.batch?.platforms;
+    const parts = [...pendingCounts(q),q?.batch];
+    if (!parts.some(part => part && Object.hasOwn(part,"platforms"))) return;
+    for (const part of parts) delete part?.platforms;
     localStorage.setItem(QUEUE,JSON.stringify(q));
   } catch { localStorage.removeItem(QUEUE); }
 }
@@ -210,6 +217,24 @@ function mergeVersions(pending, rows) {
   }
 }
 
+// Summarise only counts that are still eligible for attribution today.
+// Diagnostic exports never include the queued payloads or receipt identifiers.
+export function pendingSummary(q, at) {
+  const parts = pendingCounts(q);
+  let detections = 0, dated = 0, versioned = 0;
+  for (const p of parts) {
+    if (!Number.isSafeInteger(p.detections) || p.detections < 1 || p.detections > LIMITS.detections) continue;
+    detections += p.detections;
+    if (Array.isArray(p.daily) && p.daily.length <= 8) {
+      for (const row of calendarFor(p,at) || []) dated += row[1];
+    }
+    if (validVersions(p.versions,p.detections)) {
+      for (const row of p.versions) versioned += row.count;
+    }
+  }
+  return {detections, dated, versioned, segments:parts.length};
+}
+
 export function outbox(url, send = fetch, now = Date.now, client, build) {
   const version = {extensionVersion: build?.extensionVersion,
     modelVersion: typeof build?.model === "string" ? /^zhihuman-AI-text-detect-([\d.]+)$/.exec(build.model)?.[1] : undefined, count: 1};
@@ -249,7 +274,11 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     if (!canSend() || !Number.isSafeInteger(chars) || chars < 1 || !Number.isInteger(score) || score < 0 || score > 100) return;
     const time = now(), today = day(new Date(time)), bj = bjDay(time);
     const q = read() ?? { next: time + FIRST, pending: empty() };
-    const a = q.pending, calendar = google && !pilot;
+    // Keep the oldest segment in pending for the existing scheduler. Only
+    // production counts can roll over; mixed legacy posts stay on the head.
+    const segmented = independent && google;
+    let a = segmented && q.overflow?.length ? q.overflow.at(-1) : q.pending;
+    const calendar = google && !pilot;
     // Recent dates survive normal and early deliveries. Old queues can only
     // establish their last dated observation, never its number of checks.
     const seen = calendar ? (Array.isArray(q.seenBJ) ? q.seenBJ : [q.batch?.lastDay,a.lastDay]).filter(d => validDay(d) && Math.abs(bj-d)<=7) : [];
@@ -257,8 +286,13 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     if (chars > LIMITS.each) return;
     if (a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars ||
         (fresh && a.activeDays >= LIMITS.activeDays)) {
-      if (!q.capped) { q.capped=true; save(q); }
-      return;
+      if (!segmented || (q.overflow?.length || 0) >= MAX_PENDING-1) {
+        if (!q.capped) { q.capped=true; save(q); }
+        return;
+      }
+      a = empty();
+      (q.overflow ??= []).push(a);
+      delete q.capped; // a full single-segment queue from an earlier release
     }
     if (manual) a.manual++;
     if (fresh) { q.last = today; a.activeDays++; }
@@ -377,7 +411,9 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     const lost=(q.batch?.daily||[]).filter(r=>r[2]).map(r=>r[0]);
     if (!lost.length) return;
     q.partialBJ=[...new Set([...(q.partialBJ||[]),...lost])];
-    if (q.pending.daily) q.pending.daily=q.pending.daily.filter(r=>!lost.includes(r[0]));
+    for (const part of pendingCounts(q)) {
+      if (part.daily) part.daily=part.daily.filter(r=>!lost.includes(r[0]));
+    }
   }
   async function flush() {
     if (firefoxConsent.active && !(await firefoxConsent.read())) return;
@@ -453,7 +489,10 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       } else q.batch = { schema: 3, id: crypto.randomUUID(), ...q.pending };
       q.frozen = time;
       const {posts,builds} = q.pending;
-      q.pending = empty();
+      // Rotate exactly once when freezing, before the single atomic save.
+      // Lost acknowledgements retry q.batch and never shift a second segment.
+      q.pending = independent && q.overflow?.length ? q.overflow.shift() : empty();
+      if (!q.overflow?.length) delete q.overflow;
       if (independent && posting() && Array.isArray(posts) && posts.length)
         Object.assign(q.pending, {posts,builds});
     }

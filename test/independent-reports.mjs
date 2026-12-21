@@ -24,11 +24,15 @@ const send=async(url,o)=>{
   } else if(b.schema===4) {
     assert.equal(url,gate);
     assert(!b.posts && !b.builds);
+    assert.ok(b.detections>=5 && b.detections<=api.LIMITS.detections);
+    assert.ok(b.chars<=api.LIMITS.chars && b.activeDays<=api.LIMITS.activeDays);
+    assert.equal(b.scores.reduce((a,n)=>a+n),b.detections);
+    for(const key of ["overflow","capped","transport"])assert(!Object.hasOwn(b,key));
   } else assert.equal(url,direct);
   if(handle)return handle(b,o);
   return Response.json(b.posts?{id:b.id,received:b.posts.length}:{id:b.id,early:b.early,earlyAvailable:true});
 };
-const launch=()=>api.outbox(direct,send,()=>time,"chrome",{extensionVersion:build.v,model:build.model});
+const launch=(client="chrome",extensionVersion=build.v)=>api.outbox(direct,send,()=>time,client,{extensionVersion,model:build.model});
 let box=launch();
 const add=n=>{for (let i=0;i<n;i++)box.add(330,33,false,"zhihu");};
 const advance=async at=>{time=at;await box.flush();};
@@ -254,3 +258,139 @@ assert(!("userGap" in sent.at(-1)));
 assert.equal(q().lastActiveBJ,undefined);
 assert.deepEqual(sent.at(-1).versions,refused.versions);
 console.log("PASS first, multi-day, same-day, lost acknowledgement, cap, reset, downgrade");
+
+// Roll over a full aggregate locally, keeping the existing rate and retry limits.
+const {LIMITS,PLATFORM_SHARE}=api;
+const start=Date.parse("2026-12-20T15:00Z");
+const reset=()=>{values.clear();time=start;sent.length=0;handle=null;box=launch();};
+const accumulate=(n,score=32,source="bili",chars=230,manual=false)=>{
+  for(let i=0;i<n;i++)box.add(chars,score,manual,source);
+};
+const flush=async(at=next())=>{assert.ok(at>=time);await advance(at);};
+const beijing=t=>Math.floor((t+8*hour)/DAY);
+
+// A full pending batch from the old build is still first. Counts continue
+// in order across midnight and upgrades. No new request or earlier alarm.
+reset();
+accumulate(2000);
+const first=next();
+const legacy=q();legacy.capped=true;values.set(QUEUE,JSON.stringify(legacy));
+box=launch("chrome","1.8.1");
+accumulate(25,50,"zhihu",300,true);
+assert.match(diag(),/待发 2025 次 · 待确认 0 次/);
+assert.match(diag(),/可分日 2025 次 · 可分版本 2025 次/);
+assert.ok(!q().capped);
+assert.equal(next(),first);
+assert.equal(sent.length,0);
+await flush();
+assert.equal(sent.length,1);
+assert.equal(sent[0].detections,2000);
+assert.equal(sent[0].versions[0].extensionVersion,"1.8.0");
+assert.equal(sent[0].platforms[2],2000);
+assert.equal(sent[0].userGap,31);
+const nextRegular=next();
+time+=hour;accumulate(30,10,"douban");
+assert.equal(next(),first+2*hour);
+await flush();
+const second=sent[1];
+assert.equal(second.early,true);
+assert.equal(second.detections,55);
+assert.equal(second.chars,25*300+30*230);
+assert.equal(second.manual,25);
+assert.deepEqual(second.versions,[{extensionVersion:"1.8.1",modelVersion:"0.9",count:55}]);
+assert.deepEqual(second.platforms,[25,1250,0,0,30,300,0,0]);
+assert.deepEqual(second.daily,[[beijing(start),25,0],[beijing(time),30,1]]);
+assert.equal(second.activeDays,1);
+assert.equal(second.userGap,1);
+assert.notEqual(second.id,sent[0].id);
+assert.equal(second.install,sent[0].install);
+assert.equal(next(),null);
+accumulate(100);
+assert.equal(next(),nextRegular);
+
+// A response lost across restart, with fresh detections arriving during
+// delivery. Acknowledging the frozen prefix never consumes the suffix.
+reset();box=launch("edge");accumulate(4050);
+handle=()=>{accumulate(8);throw Error("offline");};
+await assert.rejects(flush(),/offline/);
+assert.match(diag(),/待发 2058 次 · 待确认 2000 次/);
+assert.match(diag(),/分 2 批/);
+box=launch("edge");handle=null;
+await flush();
+assert.deepEqual(sent[1],sent[0]);
+assert.equal(next(),time+2*hour);
+await flush();
+assert.equal(sent[2].early,true);
+assert.equal(sent[2].activeDays,0);
+assert.equal(sent[2].daily[0][2],0);
+assert.equal(next(),q().next);
+await flush();
+assert.deepEqual(sent.slice(1).map(r=>r.detections),[2000,2000,58]);
+assert.equal(new Set(sent.map(r=>r.id)).size,3);
+assert.equal(sent.filter(r=>r.early).length,1);
+assert.equal(next(),null);
+
+// A deferred early request cannot be merged into an overflowing successor.
+// It waits under the same id. Never send two requests during one wake.
+reset();accumulate(5);await flush();const deadline=q().next;
+accumulate(2051);
+handle=()=>Response.json({error:"defer",reason:"deferBudget"});
+await flush();
+assert.equal(sent.length,2);
+assert.equal(next(),deadline);
+assert.equal(q().pending.detections,51);
+handle=null;await flush();
+assert.equal(sent[2].id,sent[1].id);
+assert.equal(sent[2].early,undefined);
+await flush();
+assert.deepEqual(sent.slice(2).map(b=>b.detections),[2000,51]);
+assert.equal(next(),null);
+
+// Other wire ceilings and the five-detection minimum still apply.
+reset();box=launch("firefox");accumulate(104,97,"other",LIMITS.each);
+await flush();
+assert.equal(sent[0].chars,LIMITS.chars);
+assert.equal(sent[0].client,"firefox");
+assert.equal(q().pending.detections,4);
+assert.equal(next(),null);
+accumulate(1);await flush();
+assert.equal(sent[1].detections,5);
+reset();
+for(let i=0;i<36;i++){accumulate(1);time+=DAY;}
+assert.match(diag(),/可分日 7 次 · 可分版本 36 次/);
+await flush(time);
+assert.equal(sent[0].activeDays,31);
+assert.ok((sent[0].daily||[]).every(([d])=>d>=beijing(time)-7));
+await flush();
+assert.equal(sent[1].activeDays,5);
+assert.equal(next(),null);
+
+// Do not send abandoned days with no first credit. The offline seven-day
+// timeout and the consent switches apply to every pending segment.
+reset();accumulate(4050);
+handle=()=>{throw Error("lost");};
+await assert.rejects(flush(),/lost/);
+handle=null;
+await flush(time+7*DAY+1);
+assert.equal(sent.at(-1).daily,undefined);
+assert.equal(q().pending.daily?.length||0,0);
+reset();accumulate(6100);
+values.set(PLATFORM_SHARE,"0");box.revokePlatforms();
+assert.doesNotMatch(values.get(QUEUE),/"platforms"/);
+values.set(PLATFORM_SHARE,"1");
+accumulate(8,67,"zhihu");
+for(let i=0;i<4;i++)await flush();
+assert.ok(sent.slice(0,-1).every(b=>!b.platforms));
+assert.equal(sent.at(-1).platforms[0],8);
+assert.equal(next(),null);
+reset();accumulate(8001);
+assert.ok(q().capped);
+assert.match(diag(),/待发 8000 次/);
+assert.ok(values.get(QUEUE).length<12000);
+await flush();accumulate(12);
+assert.ok(!q().capped);
+assert.match(diag(),/待发 6012 次/);
+values.set(SHARE,"0");await box.flush();
+assert.equal(q(),null);assert.equal(next(),null);
+assert.equal(sent.length,1);
+console.log("PASS overflow: capacity, FIFO, retry, expiry, versions, calendar, early/regular budget, consent and diagnostics");
