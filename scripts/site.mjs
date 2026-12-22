@@ -310,7 +310,7 @@ function homeTotals() {
       <div class="figures">
         <div class="tally-item volume"><b data-count style="--digits:${count.length}">${count}</b><span>累计检测次数</span></div>
         <div class="tally-item letters"><b data-chars style="--digits:${letters.length}">${letters}</b><span>累计检测字数</span></div>
-        <div class="tally-item mean-reading"><b><span data-mean>${mean || "—"}</span><small${signals ? "" : " hidden"}>%</small></b><span>平均 AI 信号占比</span></div>
+        <div class="tally-item mean-reading"><b><span data-mean>${mean || "—"}</span><small${signals ? "" : " hidden"}>%</small></b><span>AI 信号均值</span></div>
       </div>
     </div>`;
 }

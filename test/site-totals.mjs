@@ -77,7 +77,7 @@ try {
   assert.equal(await page.$("#method"), null);
   assert.equal(await page.$eval(".usage .dateline span", n => n.textContent), "用户实测");
   assert.deepEqual(await page.$$eval(".figures .tally-item > span", items => items.map(n => n.textContent)),
-    ["累计检测次数", "累计检测字数", "平均 AI 信号占比"]);
+    ["累计检测次数", "累计检测字数", "AI 信号均值"]);
   assert.match(await page.$eval("#stores .primary", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
   await page.click('nav a[href="#install"]');
