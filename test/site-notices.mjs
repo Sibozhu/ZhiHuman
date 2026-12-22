@@ -53,9 +53,9 @@ await test("了解人乎 links to the same published works from the home page an
   const md = readFileSync(join(ROOT, "README.md"), "utf8");
   assert.ok(md.includes('href="#了解人乎">了解人乎</a>'));
   const list = md.split("## 了解人乎\n")[1].split("\n## ")[0];
-  const links = [...section.matchAll(/href="(https:\/\/[^"]+)"/g)].map(m => m[1].replaceAll("&amp;", "&"));
+  const links = [...section.matchAll(/class="work" href="(https:\/\/[^"]+)"/g)].map(m => m[1].replaceAll("&amp;", "&"));
   assert.ok(links.length && new Set(links).size === links.length);
-  assert.deepEqual(links, [...list.matchAll(/\]\((https:\/\/[^\s]+)\)/g)].map(m => m[1]));
+  assert.deepEqual(links, [...list.matchAll(/^- \[.*?\]\((https:\/\/[^\s)]+)\)/gm)].map(m => m[1]));
   const works = JSON.parse(readFileSync(join(ROOT, "site/about.json"), "utf8"));
   const dates = [...section.matchAll(/<time datetime="([^"]+)">([^<]+)<\/time>/g)];
   assert.equal(dates.length, links.length);
@@ -68,6 +68,27 @@ await test("了解人乎 links to the same published works from the home page an
     const label = published.replaceAll("-", ".");
     assert.deepEqual(dates[i].slice(1), [published, label]);
     assert.ok(list.split("\n").some(line => line.includes(`](${url})`) && line.endsWith(` · ${label}</sub>`)));
+  }
+});
+
+await test("Research resources follow the articles and match the extension and both README files", () => {
+  const section = read("index.html").split('id="reading"')[1].split("</section>")[0];
+  const resources = section.split('class="research-index"')[1];
+  assert.ok(section.indexOf("</ul>") < section.indexOf('class="research-index"'));
+  const { name } = JSON.parse(readFileSync(join(ROOT, "models_ms/inference_config.json"), "utf8"));
+  const expected = [
+    "https://github.com/LC1332/zhihuman-ai-detect",
+    "https://modelscope.cn/models/LuoTuo2023/" + name,
+    "https://huggingface.co/datasets/chengli-thu/detect-ai-aligned-pairs",
+  ];
+  assert.deepEqual([...resources.matchAll(/href="([^"]+)"/g)].map(m => m[1]), expected);
+  assert.ok(resources.includes("ModelScope · " + name.split("-").at(-1)));
+  for (const [file, heading] of [["README.md", "了解人乎"], ["README.en.md", "About the project"]]) {
+    const md = readFileSync(join(ROOT, file), "utf8");
+    assert.ok(md.split("\n## ")[0].includes(`href="${expected[0]}"`), file + " shortcut");
+    const body = md.split("## " + heading + "\n")[1].split("\n## ")[0];
+    const row = body.split("\n").find(line => line.startsWith("**"));
+    assert.deepEqual([...row.matchAll(/\]\((https:\/\/[^\s)]+)\)/g)].map(m => m[1]), expected, file);
   }
 });
 

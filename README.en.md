@@ -33,6 +33,7 @@
   <a href="https://zhihuman.web.app/">Site</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">GitHub releases</a> ·
   <a href="#supported-platforms">Examples</a> ·
+  <!-- research:begin --><a href="https://github.com/LC1332/zhihuman-ai-detect">Model &amp; data</a><!-- research:end --> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="README.md">简体中文</a>
 </p>
@@ -97,6 +98,8 @@ Compare scores on reviews and community posts. A 摘要 badge means only the vis
 
 - [为了搞清楚知乎上到底有多少 AI，我自己忍不住训了个人机检测模型](https://zhuanlan.zhihu.com/p/2112117115834712900)　<sub>李鲁鲁(cheng) · 知乎 · 2026.12.04</sub>
 - [人乎：实用开源 SOTA 中文 AI 文本检测模型 & 在线 AI 内容检测插件](https://zhuanlan.zhihu.com/p/2117180157077230208)　<sub>李鲁鲁(cheng) · 知乎 · 2026.12.18</sub>
+
+**Research**　[Repository and citation](https://github.com/LC1332/zhihuman-ai-detect) · [Extension weights](https://modelscope.cn/models/LuoTuo2023/zhihuman-AI-text-detect-0.9) · [Public dataset](https://huggingface.co/datasets/chengli-thu/detect-ai-aligned-pairs)
 
 ## Platform and language progress
 

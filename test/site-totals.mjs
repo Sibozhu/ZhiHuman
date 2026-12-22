@@ -52,6 +52,13 @@ try {
   assert.deepEqual(await page.evaluate(() => Array.from(document.fonts, f => f.status)), ["loaded"]);
   for (const [width, height] of [[320,568], [390,844], [568,320], [844,390], [720,768], [721,768], [768,1024], [1024,600], [1280,720], [1440,900]]) {
     await page.setViewport({ width, height, hasTouch: width < 700, isMobile: width < 700 });
+    assert.ok(await page.$$eval("#reading .research-index a", links => {
+      const boxes = links.map(link => link.getBoundingClientRect());
+      return boxes.length === 3 && boxes.every((box, i) =>
+        box.left >= 0 && box.right <= innerWidth && box.height >= 44 &&
+        links[i].scrollWidth <= links[i].clientWidth &&
+        (!i || (innerWidth <= 800 ? box.top >= boxes[i - 1].bottom : box.left >= boxes[i - 1].right)));
+    }), "Research links fit and remain distinct at " + width);
     assert.ok(await page.evaluate(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect();
       const fits = selector => {

@@ -1,0 +1,32 @@
+/* The resource links below the two articles only appear on the home page. */
+.research-index {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: clamp(32px, 3.65vw, 54px); padding-top: 28px; border-top: 1px solid var(--rule);
+}
+.research-index a {
+  display: flex; align-items: center; gap: 19px; position: relative; padding: 6px 0;
+  outline-offset: 7px; color: var(--ink); text-decoration: none;
+}
+.research-index a + a { border-inline-start: 1px solid var(--rule); padding-left: clamp(32px, 4.8vw, 78px); }
+.research-index strong { display: block; font: 650 17px/1.5 var(--sans); letter-spacing: .016em; }
+.research-index small { display: block; font: 400 13px/1.6 var(--sans); color: var(--ink-2); margin-top: 4px; }
+.research-index .mark { width: 46px; height: 46px; flex: none; color: var(--blue-2); }
+.research-index .out { width: .78em; height: .78em; margin-left: .38em; font-size: 14px; color: var(--blue); }
+.research-index a:is(:hover, :focus-visible), .research-index a:is(:hover, :focus-visible) .mark { color: var(--blue); }
+@media (prefers-reduced-motion: no-preference) {
+  .research-index .out { transition: transform .2s; }
+  .research-index a:hover .out { transform: translate(1px, -1px); }
+}
+@media (max-width: 980px) {
+  .research-index a { gap: 12px; }
+  .research-index a + a { padding-left: 22px; }
+  .research-index .mark { width: 36px; height: 36px; }
+  .research-index strong { font-size: 16px; }
+}
+@media (max-width: 800px) {
+  .research-index { padding-top: 12px; margin-top: 28px; grid-template-columns: 1fr; }
+  .research-index a, .research-index a + a { padding: 14px 26px 14px 3px; gap: 18px; border: 0; }
+  .research-index a + a { border-top: 1px solid var(--rule); }
+  .research-index .out { position: absolute; right: 6px; top: calc(50% - 7px); width: 14px; height: 14px; }
+  .research-index small { margin-top: 1px; font-size: 12px; }
+}
