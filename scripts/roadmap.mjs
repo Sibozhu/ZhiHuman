@@ -14,6 +14,20 @@ for (const { url, published } of about) {
 about.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.published.localeCompare(a.published));
 export const publicationDate = day => day.replaceAll("-", ".");
 
+// Keep the website and both READMEs on the extension's checkpoint, independently
+// of which version the research repository currently links to.
+const manifest = JSON.parse(readFileSync(new URL("../models_ms/model_manifest.json", import.meta.url), "utf8"));
+const modelPage = manifest.sources.find(source => source.id === "ms")?.base.split("/resolve/")[0];
+if (!modelPage?.startsWith("https://modelscope.cn/models/") || !modelPage.endsWith("/" + manifest.model)) {
+  throw Error("Check the ModelScope source in models_ms/model_manifest.json");
+}
+export const research = {
+  repo: "https://github.com/LC1332/zhihuman-ai-detect",
+  weights: modelPage,
+  version: manifest.model.split("-").at(-1),
+  dataset: "https://huggingface.co/datasets/chengli-thu/detect-ai-aligned-pairs",
+};
+
 export function updateLink(update, github) {
   if (update.kind === "release") return { label: update.ref, href: github + "/releases/tag/" + update.ref };
   return { label: "PR #" + update.ref, href: github + "/pull/" + update.ref };
@@ -64,6 +78,9 @@ function readmeProgress(language, github, site) {
     zh ? "## 了解人乎" : "## About the project", "",
     ...about.map(({title, url, author, source, published}) =>
       `- [${title}](${url})　<sub>${author} · ${source} · ${publicationDate(published)}</sub>`),
+    "",
+    zh ? `**研究资料**　[研究仓库与引用](${research.repo}) · [插件模型权重](${research.weights}) · [公开数据集](${research.dataset})`
+       : `**Research**　[Repository and citation](${research.repo}) · [Extension weights](${research.weights}) · [Public dataset](${research.dataset})`,
     "",
     zh ? "## 平台与语种进展" : "## Platform and language progress", "",
     "[GitHub " + latest.ref + "](" + updateLink(latest, github).href + ") · " + latest[language].title +
@@ -142,8 +159,11 @@ export function edgeBadge(lang, site, store = roadmap.edgeStore) {
 export function syncRoadmapDocs(root, github, site, write = writeFileSync) {
   for (const [file, lang] of [["README.md", "zh"], ["README.en.md", "en"]]) {
     const path = join(root, file);
-    const text = readFileSync(path, "utf8").replace(/<!-- edge:begin -->.*?<!-- edge:end -->/,
-      "<!-- edge:begin -->" + edgeBadge(lang, site) + "<!-- edge:end -->");
+    const text = readFileSync(path, "utf8")
+      .replace(/<!-- edge:begin -->.*?<!-- edge:end -->/,
+        "<!-- edge:begin -->" + edgeBadge(lang, site) + "<!-- edge:end -->")
+      .replace(/<!-- research:begin -->.*?<!-- research:end -->/,
+        `<!-- research:begin --><a href="${research.repo}">${lang === "zh" ? "模型与数据" : "Model &amp; data"}</a><!-- research:end -->`);
     const startIndex = text.indexOf(begin);
     const endIndex = text.indexOf(end);
     if (startIndex < 0 || endIndex < startIndex) throw new Error(file + " is missing its roadmap markers");

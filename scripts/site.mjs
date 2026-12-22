@@ -23,7 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LIST, TEXT } from "../src/appeal_rules.js";
 import { CHANGELOG, compareVersions } from "../src/changelog.js";
-import { about, publicationDate, roadmap, updateLink, recommendLink, sampleLink, edgeListing, syncRoadmapDocs } from "./roadmap.mjs";
+import { about, research, publicationDate, roadmap, updateLink, recommendLink, sampleLink, edgeListing, syncRoadmapDocs } from "./roadmap.mjs";
 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
 // The totals as they stand when the site is built: the first screen shows them at once and then follows the
@@ -146,6 +146,9 @@ const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
   return `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("data:font/woff2;base64,${data}") format("woff2"); }`;
 }).join("\n");
 
+const homeStyles = wordmarkStyle + "\n" + ["valley.css", "research.css"]
+  .map(file => readFileSync(join(ROOT, "site", file), "utf8")).join("");
+
 // Keep the original #platforms and roadmap/ targets accessible from the grouped home sections.
 const appearance = readFileSync(join(ROOT, "site", "appearance.html"), "utf8").trim();
 const NAV = [
@@ -180,7 +183,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta name="theme-color" content="#ffffff">${live && (!path || path === "allowlist/") ? '\n<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>' : ""}
 <script src="${up}assets/theme.js?v=${stamp("theme.js")}"></script>
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<link rel="stylesheet" href="assets/examples.css?v=${examplesV}">\n<style>${wordmarkStyle}\n${readFileSync(join(ROOT, "site", "valley.css"), "utf8")}</style>`}
+<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<link rel="stylesheet" href="assets/examples.css?v=${examplesV}">\n<style>${homeStyles}</style>`}
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -238,6 +241,14 @@ function landscapeCover(night) {
   return `<svg viewBox="0 0 644 177" aria-hidden="true">${sky}<path fill="none" stroke="currentColor" opacity=".76" d="${lines.join(" ")}"/></svg>`;
 }
 
+function researchLink(url, title, source, icon) {
+  return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">
+      <svg class="mark" aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="${icon}"/></svg>
+      <span><strong>${esc(title)}<svg class="out" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.6"><path d="M2 14 14 2M3.6 2H14v10.4"/></svg></strong>
+      <small>${esc(source)}</small></span>
+    </a>`;
+}
+
 function aboutSection() {
   const items = about.map(({ topic, title, author, source, url, published }, i) => `
     <li><a class="work" href="${esc(url)}" target="_blank" rel="noopener noreferrer">
@@ -251,6 +262,14 @@ function aboutSection() {
   <h2 id="reading-title">了解人乎</h2>
   <ul>${items.join("")}
   </ul>
+  <div class="research-index" role="group" aria-label="研究资料">
+    ${researchLink(research.repo, "模型研究与引用", "GitHub · LC1332",
+      "M24 14Q15 7 3 9V36Q15 34 24 40Q33 34 45 36V9Q33 7 24 14V40 M7 15Q13 14 20 18 M7 20Q13 19 20 23 M7 25Q13 24 20 28 M28 18Q34 14 41 15 M28 23Q34 19 41 20 M28 28Q34 24 41 25")}
+    ${researchLink(research.weights, "插件模型权重", "ModelScope · " + research.version,
+      "M24 4 45 15 24 26 3 15Z M3 23 24 34 45 23 M3 31 24 42 45 31 M10 11.5 31 22.5 M17 7.5 38 18.5 M10 18.5 31 7.5 M17 22.5 38 11.5")}
+    ${researchLink(research.dataset, "公开数据集", "Hugging Face",
+      "M6 12 24 4 42 12 24 20Z M6 12V35L24 44 42 35V12 M24 20V44 M12 15V38 M18 17V41 M24 28L42 20 M24 36L42 28 M15 8 33 16")}
+  </div>
 </section>`;
 }
 

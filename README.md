@@ -34,6 +34,7 @@
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">GitHub 发布</a> ·
   <a href="#了解人乎">了解人乎</a> ·
   <a href="#已适配的平台">三站示例</a> ·
+  <!-- research:begin --><a href="https://github.com/LC1332/zhihuman-ai-detect">模型与数据</a><!-- research:end --> ·
   <a href="ROADMAP.md">路线图</a> ·
   <a href="README.en.md">English</a>
 </p>
@@ -99,6 +100,8 @@ Chrome 和 Edge 授权并登录 B 站后，视频封面会显示字幕分数。*
 
 - [为了搞清楚知乎上到底有多少 AI，我自己忍不住训了个人机检测模型](https://zhuanlan.zhihu.com/p/2112117115834712900)　<sub>李鲁鲁(cheng) · 知乎 · 2026.12.04</sub>
 - [人乎：实用开源 SOTA 中文 AI 文本检测模型 & 在线 AI 内容检测插件](https://zhuanlan.zhihu.com/p/2117180157077230208)　<sub>李鲁鲁(cheng) · 知乎 · 2026.12.18</sub>
+
+**研究资料**　[研究仓库与引用](https://github.com/LC1332/zhihuman-ai-detect) · [插件模型权重](https://modelscope.cn/models/LuoTuo2023/zhihuman-AI-text-detect-0.9) · [公开数据集](https://huggingface.co/datasets/chengli-thu/detect-ai-aligned-pairs)
 
 ## 平台与语种进展
 
