@@ -1,61 +1,13 @@
 import { firefoxConsent } from "./firefox-consent.js";
-import { PLATFORMS, postKey, links } from "./post_record.js";
 import { mountReport } from "./report_diagnostics.js";
 import { p95 } from "./pulse_study.js";
-import { SHARE, PLATFORM_SHARE, discardPlatforms, POSTS, NOTICE, QUEUE, POST_QUEUE, independent, standalone, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
+import { SHARE, PLATFORM_SHARE, discardPlatforms, POSTS, NOTICE, QUEUE, independent, standalone, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
 // Test builds with PULSE_SYNC=1 only: build.mjs drops every statement labelled PULSE_SYNC from any other build, and
 // this module with it.
 import { mountSyncNow } from "./sync_now.js";
 
 const el = id => document.getElementById(id);
 const make = (tag, text = "", cls = "") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
-const date = s => new Date(s * 1000).toLocaleString("zh-CN", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const SCOPE = { full: "全文", head: "开头部分", excerpt: "折叠时的摘要" };
-// The page the reader was on when the post was scored, not where each number was read.
-const WHERE = { list: "列表", page: "帖子自己的页面" };
-const ACT = { folded: "折叠着检测，没有展开", expanded: "展开过", clicked: "点开过" };
-// A field the page did not give is not sent. The row says so instead of disappearing.
-const ABSENT = "未读到";
-const PAGE = 20;
-const UNREADABLE = "无法显示的记录";
-// Records come from storage: a name is looked up among a table's own entries only.
-const pick = (table, key) => (typeof key === "string" && Object.hasOwn(table, key) ? table[key] : null);
-
-// What a platform-specific field holds, in words.
-function extra(def, v) {
-  if (v === undefined) return def.kind === "flag" ? "否" : ABSENT;
-  if (def.kind === "flag") return v ? "是" : "否";
-  if (def.kind === "time") return date(v);
-  if (def.kind === "enum") return def.values[v] ?? String(v);
-  return String(v);
-}
-
-// Every field of one waiting record, as it will leave. `build` is the version, model and thresholds it points at.
-export function fields(r, build) {
-  const site = pick(PLATFORMS, r?.p), rows = [];
-  if (!site) return rows;
-  const add = (name, value, absent = ABSENT) => rows.push([name, value == null || value === "" ? absent : String(value)]);
-  add("平台", site.name);
-  add("类型", pick(site.types, r.t)?.name ?? r.t);
-  add("帖子编号", r.id);
-  add("标题", r.title);
-  add("作者昵称", r.author?.name);
-  add("作者主页编号", r.author?.id);
-  add("发布时间", r.at == null ? null : date(r.at));
-  for (const [key, name] of Object.entries(site.counts)) add(name, r.n?.[key] == null ? null : (r.approx?.includes(key) ? "约 " : "") + r.n[key]);
-  for (const [key, def] of Object.entries(site.extra)) rows.push([def.name, extra(def, r.x?.[key])]);
-  add("检测分数", r.s + "%");
-  add("检测的字数", r.c);
-  add("全文字数", r.total, "未发送");
-  add("句子数", r.sents, "未发送");
-  add("检测范围", pick(SCOPE, r.scope));
-  add("你当时所在的页面", pick(WHERE, r.where));
-  add("你的操作", pick(ACT, r.act), "没有记录");
-  add("正文指纹", r.fp);
-  add("检测日期（UTC）", new Date(r.day * 86400000).toISOString().slice(0, 10));
-  add("版本和模型", build ? `${build.v} · ${build.model} · 阈值 ${build.th.join(" / ")}` : null);
-  return rows;
-}
 
 export function mountCommunity({ privacy = "", extension, model, diagnostics } = {}) {
   if (!endpoint) return;
@@ -100,7 +52,6 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
   if (independent) {
     ask.querySelector("p").firstChild.textContent += "每 24 小时最多单独发一批，关闭使用统计后仍会分享。";
   }
-  let shown = PAGE;
   // The card that says the counts are on was on screen in this panel. The question about posts is then left for
   // the next time the panel opens: the two are never shown together, and never one in the place of the other.
   let noticed = false;
@@ -141,75 +92,6 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
     leaving = true;
   }
 
-  // One record: a line that says which post, and under it everything that will be sent about it. A record this
-  // version cannot draw (a damaged queue, another version's) still gets a line, and can be deleted.
-  function row({ r, build, sentOut }) {
-    const box = make("details", "", "post"), head = make("summary"), line = make("p");
-    const remove = make("button", sentOut ? "删除（可能已送达）" : "删除这条", "link");
-    const waits = () => (sentOut ? [make("small", "已发出，等待确认")] : []);
-    let key = null;
-    try {
-      const site = pick(PLATFORMS, r.p), type = site && pick(site.types, r.t);
-      if (!type) throw new Error("not a post this version knows");
-      key = postKey(r);
-      head.append(make("b", [site.name, type.name, r.s + "%"].join(" · ")), make("span", r.title ?? "标题" + ABSENT), ...waits());
-      const list = make("dl");
-      for (const [name, value] of fields(r, build)) list.append(make("dt", name), make("dd", value));
-      const open = links(r).post;
-      if (open) { const a = make("a", "打开这个帖子", "link"); a.href = open; a.target = "_blank"; a.rel = "noopener"; line.append(a); }
-      box.append(head, list, line);
-    } catch {
-      key = null;
-      head.replaceChildren(make("b", UNREADABLE), ...waits());
-      line.replaceChildren();
-      box.replaceChildren(head, line);
-    }
-    remove.onclick = () => { if (key) discardPosts([key]); else discardPosts(null, [JSON.stringify(r)]); refresh(); };
-    line.append(remove);
-    return box;
-  }
-  const part = (focused) => (!focused ? null : focused.tagName === "SUMMARY" ? "summary" : focused.tagName === "A" ? "a" : "button");
-  const more = make("button", "", "link");
-  more.onclick = () => {
-    const from = shown;
-    shown += PAGE;
-    refresh();
-    el("waiting-list").querySelectorAll(":scope > .post")[from]?.querySelector("summary").focus();
-  };
-  // The queue is written all the time. Only the rows that changed are made again: the others keep their place,
-  // what the reader opened, and the keyboard focus. Focus on a row that is gone moves to the row that took its place.
-  function list(items) {
-    const box = el("waiting-list"), old = [...box.querySelectorAll(":scope > .post")];
-    const active = box.contains(document.activeElement) && document.activeElement !== more ? document.activeElement : null;
-    const from = active?.closest(".post"), index = old.indexOf(from), role = part(active);
-    const have = new Map(old.map((e) => [e.dataset.slot, e])), taken = new Set(), next = [];
-    for (const item of items.slice(0, shown)) {
-      // A row is the same row while it stands for the same post; a record that names no post, while it is the same record.
-      const names = [item.r?.p, item.r?.t, item.r?.id];
-      let slot = (item.sentOut ? "sent " : "waiting ") + JSON.stringify(names.every((v) => typeof v === "string") ? names : item.r ?? null);
-      while (taken.has(slot)) slot += "+";
-      taken.add(slot);
-      const text = JSON.stringify([item.r, item.build]);
-      let node = have.get(slot);
-      if (node?.dataset.text !== text) {
-        const fresh = row(item);
-        fresh.dataset.slot = slot; fresh.dataset.text = text;
-        if (node?.open) fresh.open = true;
-        node = fresh;
-      }
-      next.push(node);
-    }
-    for (const e of old) if (!next.includes(e)) e.remove();
-    next.forEach((node, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] ?? null); });
-    if (items.length > shown) {
-      more.textContent = "显示更多";
-      if (!more.isConnected) box.append(more);
-    } else more.remove();
-    if (!active || document.activeElement === active) return;
-    const same = active.isConnected ? active : next.find((e) => e.dataset.slot === from?.dataset.slot)?.querySelector(role === "summary" ? "summary" : role === "a" ? "a, summary" : "button");
-    const target = same ?? next[Math.min(index, next.length - 1)]?.querySelector("summary") ?? el("waiting-title");
-    target.focus();
-  }
   async function decide(on) {
     if (on && firefoxConsent.active && !await firefoxConsent.request(false)) { refresh(); return; }
     localStorage.setItem(SHARE, on ? "1" : "0");
@@ -229,11 +111,6 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
     localStorage.setItem(POSTS, on ? independent ? "independent" : "1" : "0");
     if (!on) discardPosts();
     refresh();
-  }
-  // Everything waiting, as it stands in the queue: first what a batch already took along, then the rest.
-  function waiting(q) {
-    const of = (from, sentOut) => (Array.isArray(from?.posts) ? from.posts : []).map((r) => ({ r, build: from.builds?.[r?.b ?? 0], sentOut }));
-    return [...of(q?.batch, true), ...of(q?.pending, false)];
   }
   // A queue this version cannot read must not take the switches away.
   function refresh() { try { paint(); } catch (e) { console.warn("statistics panel", e); } }
@@ -285,19 +162,6 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
         (legacy?"沿用旧版选择，关闭使用统计会同时关闭帖子分享。":"默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。");
     }
     posts.checked = sharingPosts;
-    const details = el("waiting"), items = sharingPosts ? waiting(q) : [];
-    if (independent && sharingPosts) {
-      try { items.push(...waiting(JSON.parse(localStorage.getItem(POST_QUEUE)))); } catch { /* damaged queue */ }
-    }
-    if (!items.length) {
-      if (details.contains(document.activeElement)) posts.focus();
-      details.open = false;
-    }
-    details.hidden = !items.length;
-    el("waiting-clear").hidden = !items.length;
-    // Leave titles and author details out of the DOM until the disclosure is opened.
-    if (details.open) list(items);
-    else el("waiting-list").replaceChildren();
   }
   // A click from the keyboard (detail 0) has no pointer that something could move under.
   el("note-ok").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); if(pilot)decide(true);else refresh(); };
@@ -315,16 +179,9 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
     yes.onclick = (e) => { if (e.detail > 1 || performance.now() < steady) return; decidePosts(true); };
     el("posts-no").onclick = () => decidePosts(false);
     posts.onchange = () => decidePosts(posts.checked);
-    el("waiting").ontoggle = refresh;
-    el("waiting-clear").onclick = () => {
-      if (!confirm("删除本机全部待发送的帖子信息？")) return;
-      discardPosts(null, null, true);
-      refresh();
-      posts.focus();
-    };
   }
   window.addEventListener("storage", e => {
-    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, POST_QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
+    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
   });
   if (firefoxConsent.active) {
     const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、插件和模型版本、活跃日间隔、检测次数、日期、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";

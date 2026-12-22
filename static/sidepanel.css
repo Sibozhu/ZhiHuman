@@ -259,23 +259,12 @@ body.dropping .compose { border-style: dashed; border-color: var(--accent); back
   #signal-report th[data-band]::before { margin-right: 2px; width: 6px; height: 6px; }
   #signal-rows small { margin-left: 0; }
 }
-#waiting { margin: 8px 0; font-size: 13px; }
-/* Sharing: the card that says the counts are on, the question about post records, and the records
-   that are waiting to be sent. */
+/* Sharing notices and consent. */
 .ask { background: var(--card); border-radius: 10px; padding: 12px; margin: 12px 0; }
 .ask h2 { font-size: 14px; margin: 0 0 6px; }
 .ask p { margin: 0 0 10px; font-size: 13px; }
 .ask .row { flex-wrap: wrap; }
-.post { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.post > summary { color: var(--fg); }
-.post > summary b { font-weight: 600; }
-.post > summary span, .post > summary small { display: block; margin: 2px 0 0 14px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.post dl { display: grid; grid-template-columns: minmax(5em, auto) 1fr; gap: 3px 12px; margin: 8px 0; font-size: 12px; }
-.post dt { color: var(--muted); }
-.post dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.post p { margin: 0; display: flex; flex-wrap: wrap; gap: 14px; align-items: baseline; }
-#waiting-clear { margin-top: 10px; }
-#waiting-list:not(:has(.post)), #sources:not(:has(div)) { color: var(--muted); font-size: 13px; }
+#sources:not(:has(div)) { color: var(--muted); font-size: 13px; }
 
 #report-diagnostics { margin-top: 14px; }
 #report-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: 13px; }
