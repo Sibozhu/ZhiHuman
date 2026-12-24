@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome Web Store"></a>
   <!-- edge:begin --><a href="https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Fbihdgkdhgfdmdonaigiopfidkcfbhgpo&query=%24.version&prefix=v&label=Microsoft%20Edge%20Add-ons&color=087f83&style=flat-square&cacheSeconds=300" alt="Microsoft Edge Add-ons"></a><!-- edge:end -->
+  <a href="https://addons.mozilla.org/en-US/firefox/addon/%E4%BA%BA%E4%B9%8E/"><img src="https://img.shields.io/amo/v/3174543?label=Firefox%20Add-ons&color=7c3aed&style=flat-square&cacheSeconds=300" alt="Firefox Add-ons"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
@@ -17,11 +18,11 @@
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="site/hero/chrome-en.svg" alt="Add to Chrome"></a>&nbsp;
   <a href="https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo"><img src="site/hero/edge-en.svg" alt="Add to Edge"></a>&nbsp;
-  <a href="https://zhihuman.web.app/install/chrome/#manual-install"><img src="site/hero/zip-en.svg" alt="Install ZIP"></a>
+  <a href="https://addons.mozilla.org/en-US/firefox/addon/%E4%BA%BA%E4%B9%8E/"><img src="site/hero/firefox-en.svg" alt="Add to Firefox"></a>
 </p>
 
 <p align="center">
-  <a href="#firefox">Firefox</a> ·
+  <a href="https://zhihuman.web.app/install/chrome/#manual-install">Install ZIP</a> ·
   <a href="#tampermonkey">Tampermonkey</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
   <a href="https://zhihuman.web.app/install/macos/">macOS</a>
@@ -58,6 +59,12 @@ If the browser reports a cellular connection, data saver or offline mode, start 
 ### Microsoft Edge
 
 [Install from Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo) and follow the same setup steps. The store handles updates. If the store is unavailable, use the [Edge ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-edge.zip) and [update manually](https://zhihuman.web.app/install/edge/).
+
+### Firefox
+
+[Install from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/%E4%BA%BA%E4%B9%8E/) on desktop Firefox 140 or later. Firefox handles updates and keeps the extension installed across restarts. Click the toolbar icon to check model progress in the sidebar. The Firefox build runs on the CPU and automatically marks Zhihu and Douban posts. For Bilibili, sign in and check Chinese subtitles from the sidebar on a video page.
+
+On Firefox 128 or later you can also load the [temporary ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip). Reload it after each browser restart. [Firefox installation and usage guide](https://zhihuman.web.app/install/firefox/)
 
 ## Reading a score
 
@@ -112,10 +119,6 @@ Contribute to [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](
 <!-- roadmap:end -->
 
 ## More ways to install
-
-### Firefox
-
-On Firefox 128 or later, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select the [Firefox ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip). Reload it after each browser restart. The CPU build marks Zhihu and Douban automatically. For Bilibili, sign in and check Chinese subtitles from the sidebar on a video page. [Firefox guide](https://zhihuman.web.app/install/firefox/)
 
 ### Tampermonkey
 

@@ -135,11 +135,21 @@ try {
   assert.match(await page.$eval("#stores .primary", n => n.href), /^https:\/\/microsoftedge\.microsoft\.com\//);
   await page.click("#stores .switch-store");
   assert.match(await page.$eval("#choices .pick", n => n.href), /^https:\/\/chromewebstore\.google\.com\//);
+  const amo = "https://addons.mozilla.org/zh-CN/firefox/addon/%E4%BA%BA%E4%B9%8E/";
+  assert.equal(await page.$eval('#choices a[href*="addons.mozilla.org"]', n => n.href), amo);
+  assert.equal(await page.$eval('#other-installs a[href*="addons.mozilla.org"]', n => n.href), amo);
   await page.keyboard.press("Escape");
+  for (const major of [127, 128, 139]) {
+    await page.setUserAgent("Mozilla/5.0 Firefox/" + major + ".0");
+    await page.goto(pathToFileURL(home).href);
+    assert.equal(await page.$eval("#stores .primary", n => n.getAttribute("href")), "install/firefox/");
+    assert.match(await page.$eval("#compat", n => n.textContent), /Firefox 140/);
+    assert.equal(!!(await page.$("[data-zip]")), major >= 128);
+  }
   for (const [key, ua, dest] of [
     ["Edge", "Chrome/150.0 Edg/150.0", "#first-use"],
     ["Chrome", "Chrome/150.0", "#zhihu"],
-    ["Firefox", "Firefox/148.0", "#first-use"],
+    ["Firefox", "Firefox/140.0", "#first-use"],
   ]) {
     await page.setUserAgent("Mozilla/5.0 " + ua);
     await page.goto(pathToFileURL(home).href);
@@ -147,10 +157,16 @@ try {
     assert.equal(await page.$eval(".home-actions .primary", n => n.getAttribute("href")), base);
     assert.equal(await page.$eval(".p-guide", n => n.getAttribute("href")), base + dest);
     assert.equal(await page.$$eval("#other-installs a", ns => ns.length), 5);
-    if (key === "Firefox") assert.match(await page.$eval("#compat", n => n.textContent), /重启/);
+    if (key === "Firefox") {
+      assert.equal(await page.$eval("#stores .primary", n => n.href), amo);
+      assert.match(await page.$eval("#stores .primary", n => n.textContent), /安装到 Firefox/);
+      assert.equal(await page.$eval("#compat", n => n.textContent), "");
+      assert.match(await page.$eval("[data-zip]", n => n.textContent), /临时/);
+    }
     await page.click("[data-zip]");
     const zip = "https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-" + key.toLowerCase() + ".zip";
     assert.deepEqual(await page.$$eval('#choices a[href$=".zip"]', ns => ns.map(n => n.href)), [zip]);
+    if (key === "Firefox") assert.match(await page.$eval("#choices .explain", n => n.textContent), /重启后需重新载入/);
     assert.equal(await page.$eval("#choices .more", n => n.getAttribute("href")), base + "#manual-install");
     await page.keyboard.press("Escape");
   }
@@ -176,12 +192,13 @@ try {
   await page.click("#snack button");
   await page.click("#stores .switch-store");
   assert.equal(await page.$$eval("#choices [data-copy-address]", ns => ns.length), 3);
+  assert.equal(await page.$eval('#choices [data-copy-address*="addons.mozilla.org"]', n => n.dataset.copyAddress), amo);
   await page.keyboard.press("Escape");
   await page.setUserAgent("Mozilla/5.0 ExampleBrowser/1.0");
   await page.goto(pathToFileURL(home).href);
   assert.equal(await page.$eval("#stores .primary", n => n.hash), "#other-installs");
   assert.equal(await page.$$eval("#other-installs a", ns => ns.length), 6);
-  await page.setUserAgent("Mozilla/5.0 Android Mobile");
+  await page.setUserAgent("Mozilla/5.0 Android Mobile Firefox/148.0");
   await page.goto(pathToFileURL(home).href);
   await page.setViewport({ width: 320, height: 568 });
   await page.evaluate(() => {
