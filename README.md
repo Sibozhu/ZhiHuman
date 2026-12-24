@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Web%20Store&color=2563eb&style=flat-square&cacheSeconds=300" alt="Chrome Web Store"></a>
   <!-- edge:begin --><a href="https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmicrosoftedge.microsoft.com%2Faddons%2Fgetproductdetailsbycrxid%2Fbihdgkdhgfdmdonaigiopfidkcfbhgpo&query=%24.version&prefix=v&label=Microsoft%20Edge%20Add-ons&color=087f83&style=flat-square&cacheSeconds=300" alt="Microsoft Edge Add-ons"></a><!-- edge:end -->
+  <a href="https://addons.mozilla.org/zh-CN/firefox/addon/%E4%BA%BA%E4%B9%8E/"><img src="https://img.shields.io/amo/v/3174543?label=Firefox%20Add-ons&color=7c3aed&style=flat-square&cacheSeconds=300" alt="Firefox Add-ons"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636?style=flat-square" alt="MIT"></a>
 </p>
 
@@ -17,11 +18,11 @@
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="site/hero/chrome-zh.svg" alt="Chrome 商店安装"></a>&nbsp;
   <a href="https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo"><img src="site/hero/edge-zh.svg" alt="Edge 商店安装"></a>&nbsp;
-  <a href="https://zhihuman.web.app/install/chrome/#manual-install"><img src="site/hero/zip-zh.svg" alt="手动安装 ZIP"></a>
+  <a href="https://addons.mozilla.org/zh-CN/firefox/addon/%E4%BA%BA%E4%B9%8E/"><img src="site/hero/firefox-zh.svg" alt="Firefox 商店安装"></a>
 </p>
 
 <p align="center">
-  <a href="#firefox">Firefox</a> ·
+  <a href="https://zhihuman.web.app/install/chrome/#manual-install">手动安装 ZIP</a> ·
   <a href="#油猴">油猴</a> ·
   <a href="#dsh-web">DSH&nbsp;Web</a> ·
   <a href="https://zhihuman.web.app/install/macos/">macOS</a>
@@ -60,6 +61,12 @@
 ### Microsoft Edge
 
 [从 Microsoft Edge 加载项商店安装](https://microsoftedge.microsoft.com/addons/detail/bihdgkdhgfdmdonaigiopfidkcfbhgpo)，按上面的步骤准备模型和授权。商店版自动更新。商店打不开时可用 [Edge ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-edge.zip)，[手动安装和更新](https://zhihuman.web.app/install/edge/)。
+
+### Firefox
+
+[从 Firefox 附加组件商店安装](https://addons.mozilla.org/zh-CN/firefox/addon/%E4%BA%BA%E4%B9%8E/)（桌面 Firefox 140 及以上）。Firefox 会自动更新扩展，重启后无需重新载入。点工具栏里的人乎图标，可在侧栏查看模型进度。Firefox 版使用 CPU，在知乎和豆瓣自动标记。看 B 站视频时，登录后可在视频页通过侧栏检测中文字幕。
+
+Firefox 128 及以上也可[临时载入 ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip)，重启后需重新载入。[Firefox 安装与使用指南](https://zhihuman.web.app/install/firefox/)
 
 ## 怎么读分数
 
@@ -114,10 +121,6 @@ Chrome 和 Edge 授权并登录 B 站后，视频封面会显示字幕分数。*
 <!-- roadmap:end -->
 
 ## 其他安装方式
-
-### Firefox
-
-[Firefox 临时安装包](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip)适用于 Firefox 128 及以上。打开 `about:debugging#/runtime/this-firefox`，点**临时载入附加组件**并选择 ZIP。重启后要重新载入。此包使用 CPU，在知乎和豆瓣自动标记。B 站需登录后打开视频页，在侧栏检测中文字幕。[Firefox 指南](https://zhihuman.web.app/install/firefox/)
 
 ### 油猴
 

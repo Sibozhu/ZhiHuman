@@ -64,13 +64,14 @@ function installHome(hero) {
   const down='<svg class="down" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m3 6 5 5 5-5"/></svg>';
   const copyIcon = svg('<rect x="8" y="8" width="12" height="13" rx="2.4"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>');
   const eye = svg('<path d="M2 12q10-15 20 0Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/>');
-  const compass = svg('<circle cx="12" cy="12" r="10"/><path d="m17 7-3 7-7 3 3-7z"/>');
+  // Firefox Browser, Simple Icons 13.21.0 (CC0). Keep the button local like the other two stores.
+  logos.Firefox = svg('<path fill="currentColor" stroke="none" d="M8.824 7.287c.008 0 .004 0 0 0zm-2.8-1.4c.006 0 .003 0 0 0zm16.754 2.161c-.505-1.215-1.53-2.528-2.333-2.943.654 1.283 1.033 2.57 1.177 3.53l.002.02c-1.314-3.278-3.544-4.6-5.366-7.477-.091-.147-.184-.292-.273-.446a3.545 3.545 0 01-.13-.24 2.118 2.118 0 01-.172-.46.03.03 0 00-.027-.03.038.038 0 00-.021 0l-.006.001a.037.037 0 00-.01.005L15.624 0c-2.585 1.515-3.657 4.168-3.932 5.856a6.197 6.197 0 00-2.305.587.297.297 0 00-.147.37c.057.162.24.24.396.17a5.622 5.622 0 012.008-.523l.067-.005a5.847 5.847 0 011.957.222l.095.03a5.816 5.816 0 01.616.228c.08.036.16.073.238.112l.107.055a5.835 5.835 0 01.368.211 5.953 5.953 0 012.034 2.104c-.62-.437-1.733-.868-2.803-.681 4.183 2.09 3.06 9.292-2.737 9.02a5.164 5.164 0 01-1.513-.292 4.42 4.42 0 01-.538-.232c-1.42-.735-2.593-2.121-2.74-3.806 0 0 .537-2 3.845-2 .357 0 1.38-.998 1.398-1.287-.005-.095-2.029-.9-2.817-1.677-.422-.416-.622-.616-.8-.767a3.47 3.47 0 00-.301-.227 5.388 5.388 0 01-.032-2.842c-1.195.544-2.124 1.403-2.8 2.163h-.006c-.46-.584-.428-2.51-.402-2.913-.006-.025-.343.176-.389.206-.406.29-.787.616-1.136.974-.397.403-.76.839-1.085 1.303a9.816 9.816 0 00-1.562 3.52c-.003.013-.11.487-.19 1.073-.013.09-.026.181-.037.272a7.8 7.8 0 00-.069.667l-.002.034-.023.387-.001.06C.386 18.795 5.593 24 12.016 24c5.752 0 10.527-4.176 11.463-9.661.02-.149.035-.298.052-.448.232-1.994-.025-4.09-.753-5.844z"/>');
+  const guide = (key) => "install/" + key.toLowerCase() + "/";
   const browsers = {
     Chrome: { name: "Google Chrome", store: hero.dataset.chrome, via: "Chrome Web Store", setup: "#auto-mark", icon: logos.Chrome },
     Edge: { name: "Microsoft Edge", store: hero.dataset.edge, via: "Microsoft Edge Add-ons", setup: "#first-use", icon: logos.Edge },
-    Firefox: { name: "Firefox", store: null, via: "临时载入扩展", setup: "#first-use", icon: compass },
+    Firefox: { name: "Firefox", store: hero.dataset.firefox || guide("Firefox"), via: "Firefox Add-ons", setup: "#first-use", icon: logos.Firefox },
   };
-  const guide = (key) => "install/" + key.toLowerCase() + "/";
   const browser = browsers[current];
   const otherBrowsers = Object.entries(browsers).filter(([key]) => key !== current);
   const extras = [...find("#other-installs").querySelectorAll("[data-channel]")];
@@ -88,16 +89,21 @@ function installHome(hero) {
   function instructions() {
     if (browser) {
       const firefox = current === "Firefox";
+      const major = firefox ? Number(navigator.userAgent.match(/Firefox\/(\d+)/)?.[1]) : NaN;
+      const needsUpdate = major < 140;
+      const noZip = major < 128;
       const heading = firefox ? "在 Firefox 里，怎么看分数？" : "安装后，怎么开启自动标记？";
       const details = firefox
         ? "点工具栏里的人乎图标，在侧栏查看模型进度。就绪后，知乎回答和豆瓣长评旁会出现分数。看 B 站视频时，请登录后在视频页用侧栏检测中文字幕。"
         : "在 " + current + " 引导页点「一键授权」开启知乎专栏和 B 站标记。错过了可到侧边栏的「自动标记」里补齐。知乎主站和豆瓣默认开启，模型就绪后满 200 字开始检测。";
       return {
-        primary: browser.store ? action(browser.store, browser.icon + "安装到 " + current + ext) : action(guide(current), "Firefox 临时安装 " + ext),
-        hint: firefox && !browser.store ? "重启 Firefox 后，需重新载入扩展。" : "",
+        primary: needsUpdate ? action(guide(current), browser.icon + "Firefox 安装指南" + arrow)
+          : action(browser.store, browser.icon + "安装到 " + current + ext),
+        hint: needsUpdate ? "商店版需要 Firefox 140 或更高版本。" : "",
         lower: action(guide(current), current + " 安装指南" + arrow),
-        note: '<button type="button" class="bare" aria-haspopup="dialog" data-zip>' +
-          (browser.store ? "商店打不开？用 ZIP 安装" : "下载 Firefox ZIP") + "</button>　" +
+        note: noZip ? "请先更新 Firefox，再从商店安装。" :
+          '<button type="button" class="bare" aria-haspopup="dialog" data-zip>' +
+          (firefox ? "临时载入 Firefox ZIP" : "商店打不开？用 ZIP 安装") + "</button>　" +
           link(latest, "GitHub 最新版 ↗", "channel-version"),
         heading,
         details: details + " " + link(guide(current) + browser.setup, (firefox ? "Firefox 使用指南" : "设置指南") + " →"),
@@ -107,26 +113,26 @@ function installHome(hero) {
       primary: action("#install", eye + "先看效果 ↓"),
       hint: "人乎暂无 Safari 扩展。你可以直接试试下方的示例。",
       lower: copyHome,
-      note: "人乎暂无 Safari 扩展，请用 Chrome 或 Edge 打开本页。",
+      note: "人乎暂无 Safari 扩展，请用 Chrome、Edge 或 Firefox 打开本页。",
       heading: "不换浏览器，也能检测吗？",
       details: "可以。用 " + link(guide("macos"), "Mac 桌面版") +
-        " 就能检测 Safari 里选中的文字或框选的屏幕内容。要在网页上自动显示分数，请用 Chrome 或 Edge 安装扩展。",
+        " 就能检测 Safari 里选中的文字或框选的屏幕内容。要在网页上自动显示分数，请用 Chrome、Edge 或 Firefox 安装扩展。",
     };
     if (phone) return {
       primary: copyButton(home, logos.pc + "复制安装链接"),
       hint: "人乎扩展需要在电脑上安装。",
       lower: copyButton(home, copyIcon + "复制安装链接"),
-      note: "把链接发到电脑，用 Chrome 或 Edge 打开。",
+      note: "把链接发到电脑，用 Chrome、Edge 或 Firefox 打开。",
       heading: "在电脑上怎么安装？",
-      details: "在电脑上打开官网，点击对应的商店按钮。安装后打开侧边栏，等模型准备好。用 Firefox 时，可按 Firefox 安装指南临时载入。",
+      details: "在电脑上打开官网，点击对应的商店按钮。安装后打开侧边栏，等模型准备好。",
     };
     return {
       primary: action("#other-installs", logos.pc + "查看支持的浏览器" + down),
-      hint: "暂未识别当前浏览器。可用 Chrome 或 Edge 安装。",
+      hint: "暂未识别当前浏览器。可用 Chrome、Edge 或 Firefox 安装。",
       lower: action("#other-installs", "查看安装方式" + arrow),
       note: "可用 Chrome、Edge 或 Firefox。",
       heading: "哪些浏览器支持自动标记？",
-      details: "Chrome 和 Edge 可从商店安装。Firefox 目前可临时载入，重启后需重新载入。其他浏览器请先确认是否支持这些扩展。",
+      details: "Chrome、Edge 和 Firefox 均可自动标记知乎和豆瓣。B 站封面自动标记支持 Chrome 和 Edge，Firefox 可在视频页用侧栏检测字幕。",
     };
   }
 
@@ -150,7 +156,7 @@ function installHome(hero) {
   const row = find("#other-installs");
   row.innerHTML = otherBrowsers.map(([key, opt]) => {
     const store = browser && opt.store;
-    const label = !opt.store ? opt.via : store ? "从商店安装" : "查看安装指南";
+    const label = store ? "从商店安装" : "查看安装指南";
     return link(store || guide(key), "<strong>" + opt.name + " " + arrow + "</strong><span>" + label + "</span>");
   }).join("");
   row.append(...extras);
@@ -171,7 +177,7 @@ function installHome(hero) {
       await navigator.clipboard.writeText(url);
       if (id !== copyId) return;
       box.textContent = url !== home ? "已复制，请在对应的浏览器中打开。" :
-        phone ? "已复制官网链接，请发到电脑上打开。" : "已复制，请粘贴到 Chrome 或 Edge 的地址栏。";
+        phone ? "已复制官网链接，请发到电脑上打开。" : "已复制，请粘贴到 Chrome、Edge 或 Firefox 的地址栏。";
       timeout = setTimeout(hideMessage, 3600);
     } catch {
       if (id !== copyId) return;
@@ -199,8 +205,8 @@ function installHome(hero) {
     const handoff = phone || safari;
     const title = phone ? "复制链接，在电脑上打开" : safari ? "复制链接，在对应浏览器中打开" : "其他版本";
     const entries = current === "Other" ? [] : otherBrowsers.map(([key, opt]) => {
-      const url = opt.store || guide(key);
-      const label = opt.icon + "<span>" + opt.name + "<small>" + (opt.store ? opt.via : "临时安装指南") + "</small></span>";
+      const url = opt.store;
+      const label = opt.icon + "<span>" + opt.name + "<small>" + opt.via + "</small></span>";
       return handoff ? copyButton(new URL(url, home).href, label + copyIcon, "pick") : link(url, label + ext, "pick");
     });
     for (const a of extras) {
@@ -214,7 +220,7 @@ function installHome(hero) {
   function showZip() {
     const name = "zhihuman-" + current.toLowerCase() + ".zip";
     const instructions = current === "Firefox"
-      ? "不用解压。在 Firefox 打开 <code>about:debugging#/runtime/this-firefox</code>，点「临时载入附加组件」并选择 ZIP。重启后需重新载入。"
+      ? "适用于 Firefox 128 及以上，无需解压。打开 <code>about:debugging#/runtime/this-firefox</code>，点「临时载入附加组件」并选择 ZIP。重启后需重新载入。"
       : "解压后，按 " + current + " 的安装指南加载扩展。手动安装的版本需要自行更新。";
     show(current + " 手动安装",
       link(latest + "/download/" + name, browser.icon + "<span>下载 " + current + " ZIP<small>" + name + "</small></span>" + ext, "pick") +
@@ -223,7 +229,7 @@ function installHome(hero) {
   }
 
   hero.querySelector(".switch-store").onclick = showAlternatives;
-  if (browser) find("[data-zip]").onclick = showZip;
+  find("[data-zip]")?.addEventListener("click", showZip);
   const why = find(".academic-note a");
   if (current !== "Chrome") {
     why.setAttribute("aria-haspopup", "dialog");

@@ -97,6 +97,7 @@ const appealsData = () => `data-endpoint="${esc(APPEALS_ENDPOINT)}" data-sitekey
 const ZIP = `${GH}/releases/latest/download/zhihuman-chrome.zip`;
 const EDGE_ZIP = `${GH}/releases/latest/download/zhihuman-edge.zip`;
 const EDGE_STORE = edgeListing();
+const FIREFOX_STORE = "https://addons.mozilla.org/zh-CN/firefox/addon/%E4%BA%BA%E4%B9%8E/";
 const FIREFOX_ZIP = `${GH}/releases/latest/download/zhihuman-firefox.zip`;
 const CHROME_STORE = "https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio";
 const [owner, repoName] = REPO.split("/");
@@ -346,7 +347,7 @@ function home() {
   <div class="summit">
     <div class="identity">
       <h1 id="hero-title"><span>人乎</span> <span lang="en">ZhiHuman</span></h1>
-      <div class="go" id="stores" data-edge="${esc(EDGE_STORE || "install/edge/")}" data-chrome="${CHROME_STORE}">
+      <div class="go" id="stores" data-edge="${esc(EDGE_STORE || "install/edge/")}" data-chrome="${CHROME_STORE}" data-firefox="${FIREFOX_STORE}">
         <a class="btn primary" href="install/">查看安装方式 →</a>
       </div>
       <p id="compat"></p>
@@ -394,7 +395,7 @@ function home() {
 <section class="wrap home-hero" id="start" aria-label="其他安装方式">
   <nav id="other-installs" class="channel-strip" aria-label="其他安装方式">
     <a href="install/edge/"><strong>Microsoft Edge ${arrow}</strong><span>${EDGE_STORE ? "商店或 ZIP 安装" : "下载 ZIP 安装"}</span></a>
-    <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>临时载入扩展</span></a>
+    <a href="install/firefox/"><strong>Firefox ${arrow}</strong><span>从 Firefox 附加组件商店安装</span></a>
     <a href="install/tampermonkey/" data-channel="tampermonkey"><strong>油猴 ${arrow}</strong><span>在知乎逐条标记</span></a>
     <a href="install/dsh/" data-channel="dsh"><strong>DSH Web ${arrow}</strong><span>在面板检测粘贴文字</span></a>
     <a href="install/macos/" data-channel="macos"><strong>macOS 桌面版 ${arrow}</strong><span>检测选区和屏幕文字</span></a>
@@ -500,7 +501,7 @@ function copyBox(id, text, label) {
 const CHANNELS = [
   { channel: "chrome", name: "Chrome 扩展", suits: "从商店安装并自动更新，在知乎、B 站和豆瓣边读边看分数。", recommended: true },
   { channel: "edge", name: "Microsoft Edge", suits: EDGE_STORE ? "从 Microsoft Edge Add-ons 安装并自动更新，也可手动安装 ZIP。" : "下载并解压 ZIP，在 Edge 扩展页加载。手动安装后需自行更新。" },
-  { channel: "firefox", name: "Firefox 版", suits: "临时载入 ZIP，重启后需重新载入。在 B 站视频页用侧栏检测字幕。" },
+  { channel: "firefox", name: "Firefox 版", suits: "桌面 Firefox 140 及以上可从商店安装。在知乎和豆瓣自动标记，在 B 站视频页用侧栏检测字幕。" },
   { channel: "tampermonkey", name: "油猴脚本", suits: "适合已经装了 Tampermonkey、只想在知乎逐条标记回答的人。" },
   { channel: "dsh", name: "DSH Web 插件", suits: "在 DeepSeek Harness Web 的面板里粘贴中文检测。" },
   { channel: "macos", name: "macOS 桌面版", suits: "可检查微信、备忘录、PDF 阅读器和屏幕上不能复制的文字。" },
@@ -659,15 +660,13 @@ function edgeGuide() {
 function firefoxGuide() {
   return installGuide({
     channel: "firefox", title: "安装 Firefox 版",
-    intro: "本页提供 Firefox 128 及以上版本的临时安装包。重启浏览器后需重新载入。",
-    actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载 Firefox 临时安装包 ${arrow}</a>`,
+    intro: "适用于桌面 Firefox 140 及以上版本。商店版由 Firefox 自动更新，重启后无需重新载入。",
+    hint: true,
+    actions: ext(FIREFOX_STORE, `从 Firefox 附加组件商店安装 ${arrow}`, "btn primary") + '<a href="#manual-install">临时载入 ZIP</a>',
     body: `
-  <h2 id="manual-install">临时载入</h2>
-  <ol>
-    <li>下载上方的安装包，不用解压。</li>
-    <li>在地址栏打开 <code>about:debugging#/runtime/this-firefox</code>，点<strong>临时载入附加组件</strong>，选择下载的 ZIP。</li>
-  </ol>
-  <p>临时载入的附加组件在重启 Firefox 后会被移除，按第 2 步重新载入即可，已下载的模型会保留。</p>
+  <h2 id="store">从商店安装</h2>
+  <p>在商店里点<strong>添加到 Firefox</strong>，确认权限后完成安装。如果之前临时载入过 ZIP，先重启 Firefox，再安装商店版。切换后请在侧栏确认模型状态和设置。</p>
+  <p>使用统计须经 Firefox 允许，帖子分享默认关闭。<a href="../../privacy/#firefox">查看 Firefox 隐私说明</a></p>
 
   <h2 id="first-use">首次使用</h2>
   <ol>
@@ -680,10 +679,16 @@ function firefoxGuide() {
   <ul>
     <li>使用单线程 CPU 检测，长文可能需要多等一会儿。</li>
     <li>在 B 站登录并打开视频页，用侧栏检测可用的中文字幕。此版本不在视频封面自动打分。</li>
-    <li>这里的临时安装包不回传使用统计或帖子信息。商店版的授权范围见<a href="../../privacy/#firefox">Firefox 隐私说明</a>。</li>
     <li>点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。</li>
-    <li>更新时下载新的安装包，按上面的步骤重新载入。若模型未自动更新，请在侧边栏点<strong>更新模型</strong>。</li>
-  </ul>`,
+  </ul>
+
+  <h2 id="manual-install">临时载入 ZIP</h2>
+  <p>Firefox 128 及以上版本可用此方式临时试用。临时包不发送使用统计或帖子信息。</p>
+  <ol>
+    <li>${ext(FIREFOX_ZIP, "下载 Firefox 临时安装包")}，不用解压。</li>
+    <li>在地址栏打开 <code>about:debugging#/runtime/this-firefox</code>，点<strong>临时载入附加组件</strong>，选择下载的 ZIP。</li>
+  </ol>
+  <p>临时包在重启 Firefox 后会被移除，需重复第 2 步。更新临时包时，请重新下载并载入新版 ZIP。</p>`,
   });
 }
 

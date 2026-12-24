@@ -266,6 +266,31 @@ await test("Edge: a working ZIP before publication, the real store version after
   }
 });
 
+await test("Firefox: both READMEs and the desktop guide promote AMO, with a separate temporary ZIP", async () => {
+  const { toFirefoxManifest } = await import("../scripts/firefox.mjs");
+  const manifest = { action: {}, side_panel: { default_path: "panel.html" } };
+  const minimum = reporting => parseInt(toFirefoxManifest(manifest, reporting).browser_specific_settings.gecko.strict_min_version, 10);
+  const listing = locale => "https://addons.mozilla.org/" + locale + "/firefox/addon/" + encodeURIComponent("人乎") + "/";
+  const guide = read("install/firefox/index.html");
+  assert.ok(read("index.html").includes('data-firefox="' + listing("zh-CN") + '"'));
+  assert.ok(guide.includes('class="btn primary" href="' + listing("zh-CN") + '"'));
+  assert.ok(guide.includes('href="../../privacy/#firefox"'));
+  const [store, zip] = guide.split('<h2 id="manual-install">');
+  assert.ok(store.includes("Firefox " + minimum(true)) && store.includes("无需重新载入"));
+  assert.ok(zip.includes("Firefox " + minimum(false)) && zip.includes("about:debugging"));
+  assert.ok(zip.includes("/releases/latest/download/zhihuman-firefox.zip"));
+  for (const [file, lang, locale] of [["README.md", "zh", "zh-CN"], ["README.en.md", "en", "en-US"]]) {
+    const md = readFileSync(join(ROOT, file), "utf8");
+    const button = "site/hero/firefox-" + lang + ".svg";
+    const anchor = '<a href="' + listing(locale) + '"><img src="';
+    assert.ok(md.includes(anchor + button + '"'));
+    assert.ok(md.includes(anchor + "https://img.shields.io/amo/v/3174543?"));
+    assert.ok(md.includes("](" + listing(locale) + ")"));
+    assert.ok(md.includes("Firefox " + minimum(true)) && md.includes("Firefox " + minimum(false)));
+    assert.ok(readFileSync(join(ROOT, button), "utf8").includes("Firefox"));
+  }
+});
+
 await test("Chrome: installation options and first use are distinct and accessible", () => {
   const guide = read("install/chrome/index.html");
   const home = read("index.html");
