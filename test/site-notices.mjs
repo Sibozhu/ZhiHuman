@@ -71,6 +71,26 @@ await test("了解人乎 links to the same published works from the home page an
   }
 });
 
+await test("Project credits precede the articles and match both README contributor lists", () => {
+  const section = read("index.html").split('id="reading"')[1].split("</section>")[0];
+  const credits = section.split("</h2>")[1].split("<ul>")[0];
+  assert.ok(credits.includes("人乎项目核心贡献者") && credits.includes("按 GitHub 用户名的字母顺序排列"));
+  const names = [...credits.matchAll(/href="https:\/\/github\.com\/([\w-]+)"/g)].map(m => m[1]);
+  assert.ok(names.length > 0);
+  assert.deepEqual(names, [...new Set(names)].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" })));
+  for (const file of ["README.md", "README.en.md"]) {
+    const md = readFileSync(join(ROOT, file), "utf8");
+    const row = md.split(/<strong>(?:核心贡献者|Core contributors)<\/strong>/)[1].split("</p>")[0];
+    assert.deepEqual(names, [...row.matchAll(/href="https:\/\/github\.com\/([\w-]+)">@\1<\/a>/g)].map(m => m[1]), file);
+  }
+  const avatars = [...credits.matchAll(/<img [^>]*src="(assets\/contributors\/[\w-]+\.(?:png|jpg))\?[^"]+"[^>]*>/g)];
+  assert.equal(avatars.length, names.length);
+  avatars.forEach(([img, path], i) => {
+    assert.ok(img.includes('loading="lazy"') && path.startsWith("assets/contributors/" + names[i] + "."));
+    assert.ok(statSync(join(site, path)).size > 0);
+  });
+});
+
 await test("Research resources follow the articles and match the extension and both README files", () => {
   const section = read("index.html").split('id="reading"')[1].split("</section>")[0];
   const resources = section.split('class="research-index"')[1];

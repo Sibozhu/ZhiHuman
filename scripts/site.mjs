@@ -147,7 +147,7 @@ const wordmarkStyle = wordmarkFonts.map(([family, file, weight]) => {
   return `@font-face { font-family: "${family}"; font-weight: ${weight}; font-display: swap; src: url("data:font/woff2;base64,${data}") format("woff2"); }`;
 }).join("\n");
 
-const homeStyles = wordmarkStyle + "\n" + ["valley.css", "research.css"]
+const homeStyles = wordmarkStyle + "\n" + ["valley.css", "research.css", "contributors.css"]
   .map(file => readFileSync(join(ROOT, "site", file), "utf8")).join("");
 
 // Keep the original #platforms and roadmap/ targets accessible from the grouped home sections.
@@ -250,6 +250,28 @@ function researchLink(url, title, source, icon) {
     </a>`;
 }
 
+// Public GitHub portraits, served locally. Keep project credits separate from article bylines.
+const contributors = ["LC1332.png", "saltyfishtree.png", "Sibozhu.jpg", "SirlyDreamer.jpg"]
+  .map(file => ({ file, name: file.split(".")[0] }))
+  .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+
+function projectCredits() {
+  const links = contributors.map(({ name, file }) => `
+      <li><a href="https://github.com/${name}" target="_blank" rel="noopener noreferrer" aria-label="@${name} 的 GitHub 主页">
+        <img src="assets/contributors/${file}?v=${stamp("contributors/" + file)}" width="44" height="44" loading="lazy" decoding="async" alt="">
+        <span class="handle"><span>@</span>${name}<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14 14 2M3.6 2H14v10.4"/></svg></span>
+      </a></li>`);
+  return `<div class="contributors">
+    ${readFileSync(join(ROOT, "site", "contributors.svg"), "utf8").trim()}
+    <div class="contributors-heading">
+      <h3 id="contributors-title">人乎项目核心贡献者</h3>
+      <small id="contributors-order">按 GitHub 用户名的字母顺序排列</small>
+    </div>
+    <ol role="list" aria-labelledby="contributors-title" aria-describedby="contributors-order">${links.join("")}
+    </ol>
+  </div>`;
+}
+
 function aboutSection() {
   const items = about.map(({ topic, title, author, source, url, published }, i) => `
     <li><a class="work" href="${esc(url)}" target="_blank" rel="noopener noreferrer">
@@ -261,6 +283,7 @@ function aboutSection() {
     </a></li>`);
   return `<section class="wrap progress-section" id="reading" aria-labelledby="reading-title">
   <h2 id="reading-title">了解人乎</h2>
+  ${projectCredits()}
   <ul>${items.join("")}
   </ul>
   <div class="research-index" role="group" aria-label="研究资料">
@@ -1113,6 +1136,11 @@ export function buildSite(out) {
   }
   // The static CSS mask and optional homepage motion use the same ink.svg.
   if (!MIRROR) copyFileSync(join(ROOT, "site", "valley.js"), join(out, "assets", "valley.js"));
+  if (!MIRROR) {
+    const dir = join(out, "assets", "contributors");
+    mkdirSync(dir, { recursive: true });
+    for (const { file } of contributors) copyFileSync(join(ROOT, "site", "contributors", file), join(dir, file));
+  }
   copyFileSync(join(ROOT,"site","ink.svg"),join(out,"assets","ink.svg"));
   const pages = [["", home], ["roadmap/", roadmapPage], ["install/", installIndex], ["install/chrome/", chromeGuide], ["install/edge/", edgeGuide], ["install/firefox/", firefoxGuide],
     ["install/tampermonkey/", tampermonkeyGuide], ["install/dsh/", dshGuide], ["install/macos/", macosGuide],
