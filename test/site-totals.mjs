@@ -52,6 +52,14 @@ try {
   assert.deepEqual(await page.evaluate(() => Array.from(document.fonts, f => f.status)), ["loaded"]);
   for (const [width, height] of [[320,568], [390,844], [568,320], [844,390], [720,768], [721,768], [768,1024], [1024,600], [1280,720], [1440,900]]) {
     await page.setViewport({ width, height, hasTouch: width < 700, isMobile: width < 700 });
+    assert.ok(await page.$$eval("#reading .contributors a", links => {
+      const boxes = links.map(link => link.getBoundingClientRect());
+      const articles = document.querySelector("#reading .work").getBoundingClientRect();
+      return boxes.length > 0 && boxes.every((box, i) =>
+        box.left >= 0 && box.right <= innerWidth && box.height >= 44 && box.bottom < articles.top &&
+        links[i].textContent.trim() === "@" + links[i].pathname.slice(1) &&
+        boxes.slice(i + 1).every(next => next.top >= box.bottom || next.left >= box.right));
+    }), "Project profiles have separate, visible targets at " + width);
     assert.ok(await page.$$eval("#reading .research-index a", links => {
       const boxes = links.map(link => link.getBoundingClientRect());
       return boxes.length === 3 && boxes.every((box, i) =>
