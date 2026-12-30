@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extensionName__",
   "short_name": "__MSG_extensionName__",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "description": "__MSG_extensionDescription__",
   "minimum_chrome_version": "121",
   "action": {
@@ -53,6 +53,9 @@
     "https://www.douban.com/*",
     "https://modelscope.cn/*",
     "https://*.modelscope.cn/*"
+  ],
+  "web_accessible_resources": [
+    { "resources": ["installed.txt"], "matches": ["https://zhihuman.web.app/*"] }
   ],
   "content_scripts": [
     {

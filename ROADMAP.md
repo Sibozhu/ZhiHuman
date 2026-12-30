@@ -5,6 +5,7 @@
 
 ## 最近进展
 
+- **欢迎回来，老朋友。** 官网认出已启用的人乎时，显示欢迎语和更新入口。识别在本机完成。 [v1.9.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.9.0)
 - **B 站字幕标识可隐藏。** 在 Chrome 和 Edge 设置中可隐藏分数前的「字幕」。各浏览器修复使用统计满批后漏记后续检测的问题。 [v1.8.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.8.1)
 - **一键复制诊断信息。** 在设置中复制本机诊断，排查模型、权限和回传问题。使用统计和帖子分享可独立开关，分别发送。 [v1.8.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.8.0)
 - **使用统计可区分浏览器。** 开启统计后，新汇总会带上浏览器类别。Firefox 商店版还需浏览器授权。分享帖子信息仍需单独同意。 [v1.7.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.7.0)

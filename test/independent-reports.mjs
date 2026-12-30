@@ -20,7 +20,7 @@ const send=async(url,o)=>{
   assert.equal(o.credentials,"omit");
   if(b.schema===7){
     assert.equal(url,direct);
-    assert.deepEqual(Object.keys(b).sort(),["builds","id","install","posts","schema"]);
+    assert.deepEqual(Object.keys(b).filter(k=>k!=="minutes").sort(),["builds","id","install","posts","schema"]);
   } else if(b.schema===4) {
     assert.equal(url,gate);
     assert(!b.posts && !b.builds);
@@ -140,6 +140,7 @@ values.clear();
 values.set(POSTS,"1");
 add(5);
 const old=q();
+delete old.pending.clock; // pre-1.9.0 legacy mixed batch
 Object.assign(old.pending,{builds:[build],posts:[post(6)]});
 const frozen={schema:6,install:crypto.randomUUID(),id:crypto.randomUUID(),...old.pending,posts:[post(7)]};
 Object.assign(old,{batch:frozen,attempt:1,frozen:time,install:frozen.install});
@@ -254,8 +255,10 @@ await advance(next());
 const refused=sent.at(-1);assert.equal(refused.userGap,31);
 handle=null;await advance(next());
 assert.equal(sent.at(-1).id,refused.id);
-assert(!("userGap" in sent.at(-1)));
-assert.equal(q().lastActiveBJ,undefined);
+assert.ok(refused.minutes);
+assert(!("minutes" in sent.at(-1)));
+assert.equal(sent.at(-1).userGap,31);
+assert.equal(q().lastActiveBJ,refused.daily.at(-1)[0]);
 assert.deepEqual(sent.at(-1).versions,refused.versions);
 console.log("PASS first, multi-day, same-day, lost acknowledgement, cap, reset, downgrade");
 
@@ -394,3 +397,37 @@ values.set(SHARE,"0");await box.flush();
 assert.equal(q(),null);assert.equal(next(),null);
 assert.equal(sent.length,1);
 console.log("PASS overflow: capacity, FIFO, retry, expiry, versions, calendar, early/regular budget, consent and diagnostics");
+
+// No dates, site or event order in a breakdown. Post replacements and
+// click events don't count as new records. Neither clock needs the other.
+values.clear();
+time=Date.parse("2026-12-30T15:59:41Z");
+box=launch("firefox","1.9.0");
+values.set(POSTS,"independent");
+handle=null;
+add(3); box.post(post(100),build);
+time+=30000;
+box.post(post(101),build,time-30000); // metadata arrived after midnight
+add(3); box.post(post(101),build);
+for (let i=102;i<105;i++) box.post(post(i),build);
+assert.deepEqual(q().pending.clock,{"0":3,"1439":3});
+assert.deepEqual(p().pending.clock,{"0":3,"1439":2});
+await advance(q().next);
+assert.deepEqual(sent.at(-1).minutes,[[0,3],[1439,3]]);
+const stamp=p().next;
+values.set(SHARE,"0");
+handle=async()=>{throw Error("offline")};
+await assert.rejects(advance(stamp),/offline/);
+const original=sent.at(-1);
+assert.equal(original.schema,7);
+assert.deepEqual(original.minutes,[[0,3],[1439,2]]);
+assert.ok(original.posts.every(r=>!("minutes" in r || "clock" in r)));
+handle=null;
+await advance(p().next);
+assert.deepEqual(sent.at(-1),original);
+assert(!q() && !p().batch);
+box.post(post(106),build);await advance(p().next);
+assert(!Object.hasOwn(sent.at(-1),"minutes"));
+box.clear();
+assert(!q()&&!p());
+console.log("PASS separate minute counts, Beijing midnight, duplicate posts, small batches and retries");

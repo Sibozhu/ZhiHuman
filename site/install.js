@@ -229,6 +229,73 @@ function installHome(hero) {
   }
 
   hero.querySelector(".switch-store").onclick = showAlternatives;
+
+  // Presence is a local, cosmetic hint. Never persist a positive result or
+  // send it to the server. Keep the original buttons usable on any failure.
+  if (browser && window.top === window && location.origin === "https://zhihuman.web.app" &&
+      ["/", "/index.html"].includes(location.pathname)) {
+    const lower = find(".home-actions"), note = find(".home-note");
+    const buttons = [...hero.childNodes], lowerButtons = [...lower.childNodes];
+    const originalHint = ui.hint;
+    let present = false, probe = 0;
+    function showInstalled(yes) {
+      if (yes === present) return;
+      present = yes;
+      if (yes) {
+        const welcome = document.createElement("span");
+        welcome.className = "returning";
+        welcome.textContent = "欢迎回来，老朋友。";
+        const updates = document.createElement("a");
+        updates.href = "changelog/";
+        updates.className = "see-updates";
+        updates.textContent = "查看更新 →";
+        hero.replaceChildren(welcome, updates);
+        lower.innerHTML = action(guide(current) + browser.setup, "使用指南" + arrow) + other;
+      } else {
+        hero.replaceChildren(...buttons);
+        lower.replaceChildren(...lowerButtons);
+      }
+      note.hidden = yes;
+      find("#compat").textContent = yes ? "" : originalHint;
+    }
+    // Firefox content scripts and deferred site JS can start in either order.
+    const firefox = current === "Firefox";
+    let answered = false;
+    if (firefox) document.addEventListener("zhihuman:present", () => {
+      answered = true;
+      showInstalled(true);
+    });
+    async function check() {
+      if (firefox) {
+        // The content script replies synchronously. Discard a stale marker
+        // when restoring a page after the extension was disabled.
+        answered = false;
+        document.dispatchEvent(new Event("zhihuman:check"));
+        showInstalled(answered);
+        return;
+      }
+      // The two IDs come from the same first-party store links as the buttons.
+      // Only request the packaged sentinel. This needs no new host permission.
+      const token = ++probe;
+      // Edge users can also install from the Chrome Web Store.
+      for (const opt of current === "Edge" ? [browser, browsers.Chrome] : [browser]) {
+        const id = opt.store?.match(/\/([a-p]{32})\/?$/)?.[1];
+        if (!id) continue;
+        try {
+          const response = await fetch("chrome-extension://" + id + "/installed.txt",
+            { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+          if (response.ok && (await response.text()).trim() === "zhihuman-installed") {
+            if (probe === token) showInstalled(true);
+            return;
+          }
+        } catch { /* Unavailable or disabled. */ }
+      }
+      if (probe === token) showInstalled(false);
+    }
+    check();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+    window.addEventListener("pageshow", e => { if (e.persisted) check(); });
+  }
   find("[data-zip]")?.addEventListener("click", showZip);
   const why = find(".academic-note a");
   if (current !== "Chrome") {

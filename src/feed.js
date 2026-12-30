@@ -41,12 +41,14 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // Post records, only while `posts()` says the reader shares them. `platform` is this feed's name in the records.
   // What the model found is kept here, per page and card, until that page says what it shows about the post: a
   // few numbers and a fingerprint, never the text. Nothing is kept for private windows.
-  const facts = new Map(); // port -> Map(key -> { s, c, sents, fp })
+  const facts = new Map(); // port -> Map(key -> { s, c, sents, fp, minute })
   const sharesPosts = (port) => port.sender?.tab?.incognito === false && !!posts?.();
   function noteFacts(job, result) {
     const to = recipients(job).filter(({ port }) => ports.has(port) && sharesPosts(port));
     if (!to.length) return;
-    const fact = { s: result.pct, c: job.chars, sents: result.sents, fp: textFingerprint(job.chunks.join("")) };
+    // Count the completion minute, even if page metadata arrives later.
+    // Host-only and ephemeral. Never add this to a record or a content-script message.
+    const fact = { minute: Math.floor(Date.now()/60000)*60000, s: result.pct, c: job.chars, sents: result.sents, fp: textFingerprint(job.chunks.join("")) };
     for (const { port, key } of to) {
       const mine = facts.get(port) ?? new Map();
       facts.set(port, mine); mine.delete(key); mine.set(key, fact);
@@ -367,7 +369,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         if (fact) facts.get(port).delete(m.key);
         try {
           const record = fact && sharesPosts(port) && namesKey(m.page, m.key) ? hostRecord(m.page, fact) : null;
-          if (record) onPost?.(record);
+          if (record) onPost?.(record, fact.minute);
         } catch { /* optional local storage */ }
         return;
       }

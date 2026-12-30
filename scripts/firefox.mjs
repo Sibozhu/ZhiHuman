@@ -25,6 +25,17 @@ export function toFirefoxManifest(chromeManifest, reporting = false) {
     if (CHROME_ONLY_KEYS.includes(key) || key === "background") continue;
     mf[key] = value;
   }
+  // A Firefox installation has a random extension origin. Signal presence
+  // on the top-level landing page only, without exposing a resource URL.
+  if (mf.web_accessible_resources) {
+    mf.web_accessible_resources = mf.web_accessible_resources.filter(
+      entry => !(entry.resources?.length === 1 && entry.resources[0] === "installed.txt"));
+    if (!mf.web_accessible_resources.length) delete mf.web_accessible_resources;
+  }
+  (mf.content_scripts ??= []).push({
+    matches: ["https://zhihuman.web.app/", "https://zhihuman.web.app/?*", "https://zhihuman.web.app/index.html", "https://zhihuman.web.app/index.html?*"],
+    js: ["home-presence.js"], run_at: "document_end",
+  });
   mf.permissions = (source.permissions ?? []).filter((p) => !CHROME_ONLY_PERMISSIONS.has(p));
   // Loaded as a document: Firefox has no extension service worker. The model host is bundled into it.
   mf.background = { scripts: ["background.js"] };

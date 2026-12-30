@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.9.0", date: "2026-12-30", kind: "feature", items: [
+    { text: "官网认出已启用的人乎时，首页会显示「欢迎回来，老朋友。」和更新记录入口。" },
+    { text: "开启相应分享后，使用统计和帖子分享会分别汇总北京时间每分钟的次数，了解大家常在哪些时段使用人乎。单条帖子不标注检测时刻。" },
+  ] },
   { version: "1.8.1", date: "2026-12-21", kind: "feature", items: [
     { text: "在设置的「哔哩哔哩」下，可以隐藏分数前的「字幕」。默认显示，检测范围和 B 站的「含 AI」标注保持不变。", chromium: true },
     { text: "修复使用统计满一批后，后续检测可能漏记的问题。新记录会另存到下一批，发送频率和分享设置保持不变。" },
@@ -71,7 +75,7 @@ export const CHANGELOG = [
   { version: "0.24.0", date: "2026-12-17", kind: "feature", items: [
     { text: "「今日检测」移到侧边栏顶部，有结果时收成一行。点开可查看近 7 天或 28 天的 AI 信号分布，按知乎、B 站、豆瓣分别看。" },
     { text: "每个时段有 20 次全文检测后显示分布。新版从现在起在本机按天、平台和信号档位记次数，不上传这份汇总。原有检测足迹保留。" },
-    { text: "使用统计和帖子信息的选项仍在设置里。有待发记录时，展开「查看并删除待发记录」即可查看或删除。" },
+    { text: "使用统计和帖子信息的选项仍在设置里。" },
   ] },
   { version: "0.23.0", date: "2026-12-16", kind: "feature", items: [
     { text: "Chrome 版默认开启使用统计，只发送检测次数、字数和分数分布等汇总，附一个随机编号用来去重和限流，不含账号、正文和网址。侧边栏会用一张卡片说明，点「关闭」或在设置里都能关掉。「分享检测过的帖子信息」默认关闭，侧边栏会单独问一次，同意后才发送。" },

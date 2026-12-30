@@ -1,3 +1,4 @@
+import { tick, validMinutes, freezeMinutes, restoreMinutes } from "./report_minutes.js";
 import { attemptInfo } from "./report_attempt.js";
 import { firefoxConsent } from "./firefox-consent.js";
 import { POST_QUEUE, readPost, savePost, newPostQueue, migratePosts, postSender, postDeadline, withoutPosts, carried, leaveOld, addPost } from "./post_outbox.js";
@@ -314,6 +315,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       a.platforms[i]++;
       a.platforms[i+1]+=score;
     }
+    if (segmented) tick(a,time);
     if (calendar && trackVersion) mergeVersions(a, [version]);
     a.detections++; a.chars += chars; a.scores[score]++;
     if(adaptive) arm(q,time);
@@ -327,11 +329,13 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   }
   // One record per post in a batch: a later result for the same post takes the place of the earlier one. `build`
   // says which version, model and thresholds made the score; the batch lists each build once.
-  function post(record, build) {
+  function post(record, build, completedAt) {
     if (!url || !posting() || !validBuilds([build]) || !validRecord(record, now()) || Object.hasOwn(record, "b")) return;
     const q = independent ? readPost() || newPostQueue(now()) : read();
     if (!q) return;
-    addPost(q, record, build, now());
+    const time = now();
+    // A replacement score or a later click is not a second shared post.
+    if (addPost(q, record, build, time) && independent && google) tick(q.pending,completedAt ?? time);
     if (independent) savePost(q); else save(q);
   }
   // The reader expanded or clicked a post whose record is waiting here.
@@ -350,7 +354,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "minutes" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -467,6 +471,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         const {detections,manual,activeDays,chars,scores}=q.pending;
         q.batch={schema:4,id:crypto.randomUUID(),install:q.install,detections,manual,activeDays,chars,scores};
         // Never relabel a retry, including a pre-upgrade batch with no client.
+        if (independent) freezeMinutes(q.pending, q.batch, detections);
         if (!pilot && validVersions(q.pending.versions, detections)) q.batch.versions = q.pending.versions;
         if (!pilot && knownClient(client)) q.batch.client = client;
         if (platformSharing() && validPairs(q.pending.platforms,detections)) q.batch.platforms=q.pending.platforms;
@@ -497,6 +502,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         Object.assign(q.pending, {posts,builds});
     }
     // Post records that no longer pass (a clock that was set back) are left behind; the counts still go.
+    if (!google || !independent || q.batch.schema!==4 || !validMinutes(q.batch.minutes,q.batch.detections)) delete q.batch.minutes;
     if (!google || pilot || !validVersions(q.batch.versions, q.batch.detections)) delete q.batch.versions;
     if (!google || pilot || !knownClient(q.batch.client)) delete q.batch.client;
     if (!platformSharing() || !validPairs(q.batch.platforms,q.batch.detections)) delete q.batch.platforms;
@@ -563,11 +569,12 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       // An older gateway rejects unknown fields before forwarding (400), or
       // the optional counters put a full batch over the body limit (413).
       // Keep the original id and schedule. A timeout never changes a retry.
-      if ((q.batch.userGap || q.batch.versions) && ((signed && (r.status === 400 || r.status === 413)) ||
+      if ((q.batch.minutes || q.batch.userGap || q.batch.versions) && ((signed && (r.status === 400 || r.status === 413)) ||
           reply?.error === "invalid" || reply?.error === "size")) {
         const saved = read();
         if (saved?.batch?.id === q.batch.id) {
-          if (saved.batch.userGap) delete saved.batch.userGap;
+          if (saved.batch.minutes) delete saved.batch.minutes;
+          else if (saved.batch.userGap) delete saved.batch.userGap;
           else delete saved.batch.versions;
           if (r.ok) { saved.heard = true; delete saved.unreached; }
           save(saved);
@@ -592,6 +599,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
           p.platforms ??= Array(8).fill(0);
           b.platforms.forEach((v,i)=>p.platforms[i]+=v);
         }
+        restoreMinutes(p,b.minutes);
         if(b.daily) p.daily = combineDays(bjDay(now()),b.daily,p.daily);
         b.scores.forEach((n,i)=>p.scores[i]+=n);
         if(relay)deferTimings(saved);

@@ -17,11 +17,18 @@ const state=()=>JSON.parse(values.get(QUEUE)??"null");
 const send=async (url,opts)=>{
   const batch=JSON.parse(opts.body);
   assert.equal(opts.credentials,"omit");
+  if (batch.minutes) {
+    const n=batch.minutes.reduce((sum,[minute,count])=>{
+      assert.ok(minute>=0 && minute<1440 && Number.isSafeInteger(minute) && count>0);
+      return sum+count;
+    },0);
+    assert.ok(n>=5 && n<=batch.detections);
+  }
   assert.equal(opts.redirect,url===gate?"error":"follow");
   if(url===gate) {
     assert.equal(batch.schema,4);
     assert.equal(typeof batch.lastDay,"number");
-    assert.deepEqual(Object.keys(batch).sort(),["client","versions","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(batch.userGap!=null?["userGap"]:[]),...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
+    assert.deepEqual(Object.keys(batch).sort(),["client","versions","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(batch.minutes?["minutes"]:[]),...(batch.userGap!=null?["userGap"]:[]),...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
   }
   sent.push({url,batch});
   if (handler) return handler(batch,opts);
@@ -145,7 +152,7 @@ for (const status of [400,413,503]) {
     }
     const expected={...first};
     delete expected.early;
-    if(status!==503){ if(expected.userGap) delete expected.userGap; else delete expected.versions; }
+    if(status!==503){ if(expected.minutes) delete expected.minutes; else if(expected.userGap) delete expected.userGap; else delete expected.versions; }
     assert.deepEqual(b,expected);
     return Response.json({id:b.id});
   },()=>time,"chrome",build);

@@ -1,3 +1,4 @@
+import { validMinutes, freezeMinutes } from "./report_minutes.js";
 import { attemptInfo } from "./report_attempt.js";
 import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
 const HOUR=3600000, DAY=24*HOUR, HORIZON=30*HOUR;
@@ -5,6 +6,7 @@ const LIMITS=MAX;
 const DID=["expanded","clicked"];
 export function withoutPosts(part, drop = null) {
   if (!part?.posts && !part?.builds) return;
+  delete part.clock; delete part.minutes;
   part.posts = drop && Array.isArray(part.posts) ? part.posts.filter((r) => !drop(r)) : [];
   if (part.posts.length) return;
   delete part.posts; delete part.builds;
@@ -30,6 +32,7 @@ export function carried(pending, time) {
 // the places of new ones (a batch holds at most LIMITS.posts) nor stand in the panel as if they were to be sent.
 export function leaveOld(pending, time) {
   if (!Array.isArray(pending?.posts) || pending.posts.every((r) => inWindow(r, time))) return false;
+  delete pending.clock; // Do not keep times for discarded records.
   const kept = pending.posts.filter((r) => inWindow(r, time));
   if (kept.length && Array.isArray(pending.builds)) Object.assign(pending, compact(pending.builds, kept));
   else withoutPosts(pending);
@@ -55,6 +58,7 @@ export function addPost(q, record, build, time) {
     else delete next.act;
   }
   if (at < 0) list.push(next); else list[at] = next;
+  return at < 0;
 }
 
 // A separate durable queue is necessary even when both switches are on.
@@ -76,7 +80,7 @@ export const newPostQueue = time => ({pending:{},next:time+postDelay()});
 const uuid = s => typeof s==="string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(s);
 
 function validPostBatch(b, time) {
-  return b.schema === 7 && Object.keys(b).sort().join() === "builds,id,install,posts,schema" &&
+  return b.schema === 7 && Object.keys(b).filter(k=>k!=="minutes").sort().join() === "builds,id,install,posts,schema" &&
     uuid(b.install) && uuid(b.id) && b.install!==b.id &&
     validBuilds(b.builds) && Array.isArray(b.posts) && b.posts.length>0 && b.posts.length<=MAX.posts &&
     b.posts.every(r=>validRecord(r,time,b.builds.length));
@@ -112,6 +116,10 @@ export function postSender(url, send, now, posting, ANSWERS) {
     const q = readPost(), time = now();
     if (!q) return;
     let changed = leaveOld(q.pending,time);
+    if (q.batch?.minutes !== undefined && !validMinutes(q.batch.minutes,q.batch.posts?.length)) {
+      delete q.batch.minutes;
+      changed = true;
+    }
     if (q.next>time+HORIZON) { q.next=time+HORIZON; changed=true; }
     if (q.batch && (!validPostBatch(q.batch,time) || !(q.frozen<=time && time-q.frozen<=7*DAY))) {
       delete q.batch;
@@ -122,13 +130,16 @@ export function postSender(url, send, now, posting, ANSWERS) {
     if (changed) savePost(q);
     if (time<q.next || postDeadline(q)==null) return;
     if (!q.batch) {
-      const part = carried(q.pending,time);
+      const pending=q.pending, part = carried(pending,time);
       q.pending={};
       if (!part) { savePost(q); return; }
       if (!uuid(q.install)) q.install=crypto.randomUUID();
       q.batch={schema:7,id:crypto.randomUUID(),install:q.install,...part};
       // The collector caps the entire UTF-8 body at 700,000 bytes.
       const encoder=new TextEncoder();
+      if (pending.posts?.length === part.posts.length) freezeMinutes(pending,q.batch,part.posts.length);
+      // Optional timing must never displace a record or force a second batch.
+      if (q.batch.minutes && encoder.encode(JSON.stringify(q.batch)).length>700000) delete q.batch.minutes;
       while (encoder.encode(JSON.stringify(q.batch)).length>700000) {
         const tail=q.batch.posts.splice(Math.floor(q.batch.posts.length*0.9));
         q.pending.posts=tail.concat(q.pending.posts || []);
@@ -167,6 +178,7 @@ export function postSender(url, send, now, posting, ANSWERS) {
         delete latest.attempt;
       } else {
         latest.lastReply=ANSWERS.includes(reply?.error)?reply.error:"network";
+        if (["size","invalid"].includes(latest.lastReply)) delete latest.batch.minutes;
         if (reply?.error==="limited" && Number.isSafeInteger(reply.retryAt))
           latest.next=Math.max(latest.next,Math.min(now()+HORIZON,reply.retryAt+30000));
         if (["quota","size","invalid"].includes(latest.lastReply))

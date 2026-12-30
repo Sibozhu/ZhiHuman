@@ -148,7 +148,7 @@ await test("privacy: 「一眼看懂」 comes first, 6–7 points of one sentenc
     [/申诉公示是公开的/, /帖子链接、摘录、分数、申诉次数、第一次申诉的日期和票数所有人都能看到/, /Cloudflare/, /Google/],
     [/Hugging Face/, /ModelScope/],
     // Exactly what the side panel can delete, and uninstalling for the rest (the details say how).
-    [/检测足迹、待发数据和模型可以在侧边栏删除，卸载扩展会删除全部/, /siboz1995@gmail\.com（不公开）/, /GitHub Issues（公开）/],
+    [/可在侧边栏删除检测足迹和模型，关闭相应分享可清空待发数据，卸载扩展会删除全部/, /siboz1995@gmail\.com（不公开）/, /GitHub Issues（公开）/],
   ];
   want.forEach((res, i) => { for (const re of res) assert.match(all[i], re, `point ${i + 1}: ${re}`); });
 });
@@ -188,6 +188,8 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   for(const rule of [/提前回传随使用统计默认开启/, /Cloudflare/, /50 次新检测/, /5～10 分钟/, /150 次/, /1～3 分钟/, /独立分享的版本中，帖子分享不影响提前回传/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
   assert.doesNotMatch(adaptive, /关掉提前回传|「允许提前回传一批」默认关闭/);
   for (const page of [POLICY, read("privacy/edge/index.html")]) {
+    assert.doesNotMatch(page, /查看并删除待发记录|逐条删除|逐条或全部删除|or delete pending records/i);
+    assert.match(page, /清除(?:本机)?待发帖子记录和独立编号/);
     for (const term of ["关闭使用统计后仍会分享","24～30 小时","回传诊断","不会自动发送"]) assert.ok(page.includes(term), term);
   }
   const pilot = POLICY.split('id="sync-pilot"')[1].split('id="usage"')[0];
