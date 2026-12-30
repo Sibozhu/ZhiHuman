@@ -784,3 +784,18 @@ html:has(#choose[open]){overflow:hidden}
  #stores .switch-store .down{display:none}
 }
 #choose{text-align:left} #choose .x:hover{background:var(--paper-3);border-radius:8px}
+
+/* Leave the greeting on the same centreline as the wordmark. */
+#stores .returning {
+  grid-column: 2; grid-row: 1; font: 700 clamp(18px, 1.6vw, 23px)/1.5 var(--serif);
+  color: var(--ink); letter-spacing: .04em; white-space: nowrap;
+}
+#stores .see-updates {
+  grid-column: 3; grid-row: 1; justify-self: start; padding: 12px 0;
+  font: 500 14px/1.4 var(--sans); color: var(--ink-2); white-space: nowrap;
+}
+#stores .see-updates:hover { color: var(--blue); text-decoration: underline; text-underline-offset: 4px }
+@media (max-width: 420px) {
+  #stores .returning { font-size: 16px; letter-spacing: 0 }
+  #stores .see-updates { font-size: 12px }
+}

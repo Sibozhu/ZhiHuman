@@ -1,6 +1,7 @@
 import { firefoxConsent } from "./firefox-consent.js";
 import { reportingClient } from "./reporting-client.js";
 import { record as recordLocal, SOURCES } from "./activity.js";
+import { COUNT_TIME, POST_TIME } from "./report_dates.js";
 import { QUEUE, SHARE, POSTS, PLATFORM_SHARE, EXTRA, POST_QUEUE, nextWake, posting, sharing, endpoint, outbox, forgetOld } from "./community.js";
 import { coverStore, OLD_KEY } from "./cover_store.js";
 import { BILI_SITES, BILI_SUBTITLE_PREFIX } from "./bilibili_sites.js";
@@ -26,11 +27,11 @@ import { ext } from "./ext.js";
 const MODEL = __MODEL__, VERSION = __VERSION__;
 const outgoing = outbox(endpoint, fetch, Date.now, endpoint ? (__FIREFOX__ ? "firefox" : reportingClient(navigator)) : undefined,
   {extensionVersion: VERSION, model: MODEL.name});
-function record(source, chars, pct, manual = false, full = false) {
+function record(source, chars, pct, manual = false, full = false, completedAt = Date.now()) {
   try {
     if (source === "clear") { outgoing.clear(); forgetCovers(); }
-    recordLocal(source, chars, new Date(), manual, full ? pct : null);
-    if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual, source);
+    recordLocal(source, chars, new Date(completedAt), manual, full ? pct : null);
+    if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual, source, completedAt);
     if (endpoint) schedulePulse();
   } catch { /* Statistics must not interrupt inference. */ }
 }
@@ -88,6 +89,7 @@ if (endpoint) {
       syncFeeds();
     }
     if ((!e.key || e.key === SHARE) && !sharing()) outgoing.clearCounts();
+    if ([COUNT_TIME, POST_TIME].includes(e.key) && !e.newValue) outgoing.stopTiming(e.key);
     if (e.key===PLATFORM_SHARE && e.newValue!=="1") outgoing.revokePlatforms();
     if (!e.key || [EXTRA,POSTS,SHARE].includes(e.key)) outgoing.stopExtra();
     if (!e.key || [SHARE,POSTS,QUEUE,POST_QUEUE,EXTRA].includes(e.key)) schedulePulse();
@@ -273,7 +275,7 @@ const feed = initFeed({
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
   thresholds: () => thresholds ?? {},
   onTiming: (rec) => timed("zhihu", rec),
-  onUsage: (chars, pct, full) => record(chars ? "zhihu" : "reuse", chars, pct, false, full),
+  onUsage: (chars, pct, full, completedAt) => record(chars ? "zhihu" : "reuse", chars, pct, false, full, completedAt),
   onStats: (tabId, s) => { if (tabId == null) return; if (s) stats.set(tabId, s); else stats.delete(tabId); broadcast({ t: "stats", tabId, stats: s }); },
 });
 
@@ -318,7 +320,7 @@ ext.runtime.onConnect.addListener((port) => {
 const biliFeed = initFeed({
   ...postRecords("bili"),
   name: "bili-feed", jobPrefix: "bili:", tabsUrl: BILI_SITES, staged: true, restDelayMs: 40, onTiming: (rec) => timed("bili", rec),
-  onUsage: (chars, pct, full) => record(chars ? "bili" : "reuse", chars, pct, false, full),
+  onUsage: (chars, pct, full, completedAt) => record(chars ? "bili" : "reuse", chars, pct, false, full, completedAt),
   gate: makeGate({
     onQueue: () => { if (!biliReason()) localWorker(); },
     onRead({ success, refused, error, accelerated, cautious }) {
@@ -354,7 +356,7 @@ const doubanFeed = initFeed({
   ...postRecords("douban"),
   name: "douban-feed", jobPrefix: "douban:", tabsUrl: DOUBAN_MATCHES,
   onTiming: (rec) => timed("douban", rec),
-  onUsage: (chars, pct, full) => record(chars ? "douban" : "reuse", chars, pct, false, full),
+  onUsage: (chars, pct, full, completedAt) => record(chars ? "douban" : "reuse", chars, pct, false, full, completedAt),
   // Let the page submit another visible review before starting the remainder.
   restDelayMs: 40,
   staged: (text, meta) => text.length > DOUBAN_PREVIEW_CHARS || (meta.competing && text.length > 2400),

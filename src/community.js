@@ -1,3 +1,4 @@
+import { COUNT_TIME, POST_TIME, allowedSince, addDated, datedRows, validDated, restoreDated } from "./report_dates.js";
 import { tick, validMinutes, freezeMinutes, restoreMinutes } from "./report_minutes.js";
 import { attemptInfo } from "./report_attempt.js";
 import { firefoxConsent } from "./firefox-consent.js";
@@ -106,6 +107,15 @@ function validPairs(p, n) {
     p.every((x,i) => Number.isSafeInteger(x) && x >= 0 && (!(i%2) || x <= 100*p[i-1])) &&
     p[0]+p[2]+p[4]+p[6] <= n;
 }
+export function discardTiming(key){
+  const name=key===POST_TIME?POST_QUEUE:QUEUE;
+  const q=JSON.parse(localStorage.getItem(name));
+  if(!q)return;
+  for(const p of [q.batch,q.pending,...(q.overflow||[])])if(p){delete p.dated;delete p.minuteDays;}
+  delete q.frozenDates;
+  delete q.times;
+  localStorage.setItem(name,JSON.stringify(q));
+}
 export function discardPlatforms() {
   try {
     const q = JSON.parse(localStorage.getItem(QUEUE));
@@ -169,6 +179,7 @@ export function discardPosts(keys = null, texts = null, keepSchedule = false) {
     const before = JSON.stringify(q);
     const keyOf = (r) => { try { return postKey(r); } catch { return null; } };
     const drop = keys || texts ? (r) => !!keys?.includes(keyOf(r)) || !!texts?.includes(JSON.stringify(r)) : null;
+    if(key===POST_QUEUE)delete q.frozenDates;
     withoutPosts(q.pending, drop); withoutPosts(q.batch, drop);
     if (!drop) { delete q.receivedPosts; delete q.receivedMore; }
     if (key===POST_QUEUE && q.batch && !q.batch.posts) {delete q.batch;delete q.attempt;}
@@ -271,9 +282,9 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     controller?.abort();
     localStorage.removeItem(QUEUE);
   }
-  function add(chars, score, manual = false, source) {
+  function add(chars, score, manual = false, source, completedAt = now()) {
     if (!canSend() || !Number.isSafeInteger(chars) || chars < 1 || !Number.isInteger(score) || score < 0 || score > 100) return;
-    const time = now(), today = day(new Date(time)), bj = bjDay(time);
+    const time = completedAt, today = day(new Date(time)), bj = bjDay(time);
     const q = read() ?? { next: time + FIRST, pending: empty() };
     // Keep the oldest segment in pending for the existing scheduler. Only
     // production counts can roll over; mixed legacy posts stay on the head.
@@ -285,7 +296,9 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     const seen = calendar ? (Array.isArray(q.seenBJ) ? q.seenBJ : [q.batch?.lastDay,a.lastDay]).filter(d => validDay(d) && Math.abs(bj-d)<=7) : [];
     const fresh = calendar ? !seen.includes(bj) : q.last !== today;
     if (chars > LIMITS.each) return;
-    if (a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars ||
+    const dated=segmented && time>=allowedSince(COUNT_TIME);
+    const separate=dated && a.clock && a.detections>=MIN_DETECTIONS && (q.overflow?.length||0)<MAX_PENDING-1;
+    if (separate || a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars ||
         (fresh && a.activeDays >= LIMITS.activeDays)) {
       if (!segmented || (q.overflow?.length || 0) >= MAX_PENDING-1) {
         if (!q.capped) { q.capped=true; save(q); }
@@ -315,7 +328,8 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       a.platforms[i]++;
       a.platforms[i+1]+=score;
     }
-    if (segmented) tick(a,time);
+    if (dated) addDated(a,time);
+    else if (segmented) tick(a,time);
     if (calendar && trackVersion) mergeVersions(a, [version]);
     a.detections++; a.chars += chars; a.scores[score]++;
     if(adaptive) arm(q,time);
@@ -335,7 +349,11 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     if (!q) return;
     const time = now();
     // A replacement score or a later click is not a second shared post.
-    if (addPost(q, record, build, time) && independent && google) tick(q.pending,completedAt ?? time);
+    if (addPost(q, record, build, time) && independent && google) {
+      const since=allowedSince(POST_TIME);
+      if(since===Infinity)tick(q.pending,completedAt ?? time);
+      else if(completedAt>=since)addDated(q.pending,completedAt);
+    }
     if (independent) savePost(q); else save(q);
   }
   // The reader expanded or clicked a post whose record is waiting here.
@@ -354,7 +372,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "minutes" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "minutes" && k !== "minuteDays" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -429,7 +447,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     if (posting()) try { migratePosts(now(), QUEUE); } catch { /* retry on wake */ }
     // Both retries are persisted before either network response. A failure
     // on one path cannot prevent the other from starting or acknowledging.
-    const results=await Promise.allSettled([flushCounts(), details.flush()]);
+    const results=await Promise.allSettled([flushCounts(), details.flush(), details.flushTimes()]);
     for (const r of results) if (r.status==="rejected") throw r.reason;
   }
   function revokeIfNeeded(){
@@ -479,6 +497,13 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         const daily = !pilot && calendarFor(q.pending,time);
         if (daily) {
           q.batch.daily = daily;
+          if(independent && allowedSince(COUNT_TIME)!==Infinity){
+            const rows=datedRows(q.pending,time,daily);
+            if(validDated(rows,detections,daily)){
+              q.batch.minuteDays=rows;
+              delete q.batch.minutes;
+            }
+          }
           // Only first credits after upgrade. The remaining gaps follow from
           // sorted dates. 31 means first contribution, 30 means 30 or more.
           const first=daily.find(r=>r[2])?.[0];
@@ -513,6 +538,8 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       if (rows) q.batch.daily=rows;
       else delete q.batch.daily;
     }
+    if (!google || !independent || q.batch.schema!==4 || allowedSince(COUNT_TIME)===Infinity ||
+        !q.batch.daily || q.batch.minutes || !validDated(q.batch.minuteDays,q.batch.detections,q.batch.daily)) delete q.batch.minuteDays;
     if (!independent || !Number.isInteger(q.batch.userGap) || q.batch.userGap<1 || q.batch.userGap>31 ||
         !q.batch.daily?.some(r=>r[2])) delete q.batch.userGap;
     if (google && q.batch.schema === 6 && !wellFormed(q.batch, time)) withoutPosts(q.batch);
@@ -569,11 +596,12 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       // An older gateway rejects unknown fields before forwarding (400), or
       // the optional counters put a full batch over the body limit (413).
       // Keep the original id and schedule. A timeout never changes a retry.
-      if ((q.batch.minutes || q.batch.userGap || q.batch.versions) && ((signed && (r.status === 400 || r.status === 413)) ||
+      if ((q.batch.minuteDays || q.batch.minutes || q.batch.userGap || q.batch.versions) && ((signed && (r.status === 400 || r.status === 413)) ||
           reply?.error === "invalid" || reply?.error === "size")) {
         const saved = read();
         if (saved?.batch?.id === q.batch.id) {
-          if (saved.batch.minutes) delete saved.batch.minutes;
+          if (saved.batch.minuteDays) delete saved.batch.minuteDays;
+          else if (saved.batch.minutes) delete saved.batch.minutes;
           else if (saved.batch.userGap) delete saved.batch.userGap;
           else delete saved.batch.versions;
           if (r.ok) { saved.heard = true; delete saved.unreached; }
@@ -600,6 +628,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
           b.platforms.forEach((v,i)=>p.platforms[i]+=v);
         }
         restoreMinutes(p,b.minutes);
+        if(allowedSince(COUNT_TIME)!==Infinity)restoreDated(p,b.minuteDays);
         if(b.daily) p.daily = combineDays(bjDay(now()),b.daily,p.daily);
         b.scores.forEach((n,i)=>p.scores[i]+=n);
         if(relay)deferTimings(saved);
@@ -655,5 +684,10 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     controller?.abort();
     discardPlatforms();
   }
-  return { add, flush, clear, clearCounts, post, act, revoke, stopExtra, revokePlatforms };
+  function stopTiming(key){
+    if(key===COUNT_TIME)controller?.abort();
+    else details.cancelTime();
+    discardTiming(key);
+  }
+  return { stopTiming, add, flush, clear, clearCounts, post, act, revoke, stopExtra, revokePlatforms };
 }

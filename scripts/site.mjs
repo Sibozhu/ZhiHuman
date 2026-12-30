@@ -22,7 +22,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LIST, TEXT } from "../src/appeal_rules.js";
-import { CHANGELOG, compareVersions } from "../src/changelog.js";
+import { quietRelease, CHANGELOG, compareVersions } from "../src/changelog.js";
 import { about, research, publicationDate, roadmap, updateLink, recommendLink, sampleLink, edgeListing, syncRoadmapDocs } from "./roadmap.mjs";
 
 const pulseUrl = process.env.PULSE_TEST==="1"?"http://127.0.0.1:8787/community.json":googleEndpoint(process.env.PULSE_DEPLOYMENT);
@@ -45,7 +45,7 @@ const GH = `https://github.com/${REPO}`;
 const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 // The newest version that has been published: the first release in the roadmap's updates. package.json runs ahead
 // of it between releases, and a link to a tag that does not exist yet is a 404.
-const RELEASED = roadmap.updates.find((u) => u.kind === "release")?.ref;
+const RELEASED = roadmap.quietRelease || roadmap.updates.find((u) => u.kind === "release")?.ref;
 if (!/^v\d+\.\d+\.\d+$/.test(RELEASED ?? "")) throw Error("site/roadmap.json: the first release in updates needs a ref like v0.21.0");
 // A page and its stylesheet or script are cached for an hour each. The address carries the file's hash, so a page
 // never meets the other release's file.
@@ -1090,7 +1090,7 @@ function changelogPage() {
   // Versions after the newest release (site/roadmap.json, the same source as the version on the home page) are
   // written but not out yet: they are listed, marked, until the release exists.
   const out = RELEASED.slice(1);
-  if (!CHANGELOG.some((e) => e.version === out)) throw Error(`src/changelog.js has no entry for the released ${RELEASED}`);
+  if (!quietRelease(out) && !CHANGELOG.some((e) => e.version === out)) throw Error(`src/changelog.js has no entry for the released ${RELEASED}`);
   const pending = (e) => compareVersions(e.version, out) > 0;
   return page({
     path: "changelog/", title: "更新记录 · 人乎（ZhiHuman）",
@@ -1098,7 +1098,7 @@ function changelogPage() {
     body: `
 <section class="wrap page-head guide-head">
   <h1>更新记录</h1>
-  <p class="lead">0.12.3 以来每个版本改了什么。更早的版本和安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
+  <p class="lead">0.12.3 以来的主要更新。更早的版本和安装包在 ${ext(`${GH}/releases`, "GitHub 的发布页")}。</p>
   <p class="muted">可在 ${ext(`${GH}/releases/latest`, "GitHub 下载最新发布版")}。各浏览器商店独立审核，在架版本可能不同。</p>
 </section>
 <section class="wrap prose guide-body">

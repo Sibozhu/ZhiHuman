@@ -110,7 +110,7 @@ Compare scores on reviews and community posts. A 摘要 badge means only the vis
 
 ## Platform and language progress
 
-[GitHub v1.9.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.9.0) · Welcome back　[Changelog](https://zhihuman.web.app/changelog/)
+[GitHub v1.10.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.10.0)　[Changelog](https://zhihuman.web.app/changelog/)
 
 Contribute to [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [Xiaohongshu](https://github.com/Sibozhu/ZhiHuman/issues/68) · [English evaluation](https://github.com/Sibozhu/ZhiHuman/issues/66)
 
@@ -141,7 +141,8 @@ If a score looks wrong, hover over the badge and choose **申诉** or [submit a 
 - The model runs locally. Chrome and Edge prefer WebGPU. The extension downloads and verifies the model from ModelScope and requests subtitles and PDFs from their original sites. Installed models normally update in the background.
 - Reading history under **今日检测** stays on your device. [Usage reporting](https://zhihuman.web.app/privacy/#stats) is on by default in the official Chrome and Edge builds. Reports include counts, character totals, score distributions, daily and platform summaries, random installation and batch IDs, and a browser category in supported versions. Builds with version reporting also include check counts by extension and model version. Reports exclude text and URLs. Heavy use can trigger one extra batch per 24 hours. Disable usage reporting in the side panel to clear queued totals.
 - **Post sharing is off by default.** If enabled separately, it may send post identifiers, titles, authors, engagement metrics, content fingerprints, scores and records of clicks or expansions. Independent sharing sends at most one batch per 24 hours and can stay on with usage reporting off. A legacy opt-in still turns off with usage reporting.
-- From 1.9.0, each enabled sharing option includes its own counts by Beijing minute of day for batches with at least five eligible samples. Posts count once per batch. Time bins carry no date or post identifier. Other data in the batch may still reveal patterns of use.
+- From 1.10.0, you can opt into dated Beijing minute counts separately for each scope. Dated totals are kept for 90 days. Post timing is sent separately at most once per 24 hours, with five or more records per day.
+- From 1.9.0, each enabled sharing option includes its own counts by Beijing minute of day for batches with at least five eligible samples. Posts count once per batch. By default, time bins carry no date or post identifier. Other data in the batch may still reveal patterns of use.
 - Builds supporting independent sharing let you copy diagnostics with one click under **使用统计与帖子信息** in settings. The local report includes runtime, model, controls and recent delivery and scheduling status. It excludes URLs, posts and identifiers.
 - The temporary Firefox ZIP, userscript, DSH Web and Mac app send neither report. The Firefox store build also requires [browser permission](https://zhihuman.web.app/privacy/#firefox).
 

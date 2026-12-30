@@ -1,10 +1,14 @@
 // The changelog: the version being released has an entry, and the right ones are announced.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CHANGELOG, UNANNOUNCED_SINCE, badgeFor, compareVersions, news, releaseNotes } from "../src/changelog.js";
+import { quietRelease, CHANGELOG, UNANNOUNCED_SINCE, badgeFor, compareVersions, news, releaseNotes } from "../src/changelog.js";
 
 const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
-assert.equal(CHANGELOG[0].version, version, `src/changelog.js has no entry for ${version} at the top`);
+if (quietRelease(version)) {
+  assert.equal(releaseNotes(version),"");
+  assert.equal(badgeFor(news(CHANGELOG[0].version,version).entries),"");
+  assert.ok(compareVersions(version,CHANGELOG[0].version)>0);
+} else assert.equal(CHANGELOG[0].version, version, `src/changelog.js has no entry for ${version} at the top`);
 for (let i = 0; i < CHANGELOG.length; i++) {
   const e = CHANGELOG[i];
   assert.match(e.version, /^\d+\.\d+\.\d+$/); assert.match(e.date, /^\d{4}-\d{2}-\d{2}$/);
