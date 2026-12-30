@@ -43,12 +43,12 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   // few numbers and a fingerprint, never the text. Nothing is kept for private windows.
   const facts = new Map(); // port -> Map(key -> { s, c, sents, fp, minute })
   const sharesPosts = (port) => port.sender?.tab?.incognito === false && !!posts?.();
-  function noteFacts(job, result) {
+  function noteFacts(job, result, completedAt) {
     const to = recipients(job).filter(({ port }) => ports.has(port) && sharesPosts(port));
     if (!to.length) return;
     // Count the completion minute, even if page metadata arrives later.
     // Host-only and ephemeral. Never add this to a record or a content-script message.
-    const fact = { minute: Math.floor(Date.now()/60000)*60000, s: result.pct, c: job.chars, sents: result.sents, fp: textFingerprint(job.chunks.join("")) };
+    const fact = { minute: completedAt, s: result.pct, c: job.chars, sents: result.sents, fp: textFingerprint(job.chunks.join("")) };
     for (const { port, key } of to) {
       const mine = facts.get(port) ?? new Map();
       facts.set(port, mine); mine.delete(key); mine.set(key, fact);
@@ -304,8 +304,9 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         const entry = { result: summarise(c.results.filter(Boolean)), flagged: c.readers && !zhihu ? [] : flaggedOf(c.chunks, c.results) };
         // A detection that counts: computed now and whole, for an ordinary window, not a reader's request for sentences.
         const counted = !c.quiet && !c.detail && !c.cancelling && c.results.filter(Boolean).length === c.chunks.length;
-        if (counted) onUsage?.(c.chars, entry.result.pct, c.full && !c.results.some(r => r.truncated));
-        if (counted) { try { noteFacts(c, entry.result); } catch { /* Statistics must not interrupt a result. */ } }
+        const completedAt = Date.now();
+        if (counted) onUsage?.(c.chars, entry.result.pct, c.full && !c.results.some(r => r.truncated), completedAt);
+        if (counted) { try { noteFacts(c, entry.result, completedAt); } catch { /* Statistics must not interrupt a result. */ } }
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
         const x = keptExcerpt(c.fact);

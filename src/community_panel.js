@@ -1,7 +1,8 @@
 import { firefoxConsent } from "./firefox-consent.js";
 import { mountReport } from "./report_diagnostics.js";
 import { p95 } from "./pulse_study.js";
-import { SHARE, PLATFORM_SHARE, discardPlatforms, POSTS, NOTICE, QUEUE, independent, standalone, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
+import { COUNT_TIME, POST_TIME, allowedSince } from "./report_dates.js";
+import { discardTiming, SHARE, PLATFORM_SHARE, discardPlatforms, POSTS, NOTICE, QUEUE, independent, standalone, cloud, sharing, choice, posting, postsChoice, discardPosts, endpoint, unreachable, EXTRA, pilot, gate, accelerated } from "./community.js";
 // Test builds with PULSE_SYNC=1 only: build.mjs drops every statement labelled PULSE_SYNC from any other build, and
 // this module with it.
 import { mountSyncNow } from "./sync_now.js";
@@ -16,6 +17,15 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
   // Post records exist only with the cloud collector; the loopback trial sends counts.
   if (!cloud) { el("posts-row").remove(); el("posts-ask").remove(); }
   const ask = el("posts-ask");
+  const timing=independent ? [[COUNT_TIME,"counts"],[POST_TIME,"posts"]] : [];
+  for(const [key,scope] of timing){
+    const toggle=el("time-"+scope);
+    toggle.onchange=()=>{
+      if(toggle.checked && (scope==="counts"?sharing():posting()))localStorage.setItem(key,String(Date.now()));
+      else {localStorage.removeItem(key);discardTiming(key);}
+      refresh();
+    };
+  }
   let extra, summary, help;
   // Existing explicit refusals survive the migration to one aggregate control.
   if (cloud && !pilot && localStorage.getItem(PLATFORM_SHARE)==="0") {
@@ -162,6 +172,15 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
         (legacy?"沿用旧版选择，关闭使用统计会同时关闭帖子分享。":"默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。");
     }
     posts.checked = sharingPosts;
+    for(const [key,scope] of timing){
+      const active=scope==="counts"?on:sharingPosts;
+      const toggle=el("time-"+scope);
+      el("time-"+scope+"-row").hidden=!active;
+      if(!active && allowedSince(key)!==Infinity){
+        localStorage.removeItem(key);discardTiming(key);
+      }
+      toggle.checked=active && allowedSince(key)!==Infinity;
+    }
   }
   // A click from the keyboard (detail 0) has no pointer that something could move under.
   el("note-ok").onclick = (e) => { if (e.detail) leave(); localStorage.setItem(NOTICE, "1"); if(pilot)decide(true);else refresh(); };
@@ -181,7 +200,7 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
     posts.onchange = () => decidePosts(posts.checked);
   }
   window.addEventListener("storage", e => {
-    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
+    if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, EXTRA, PLATFORM_SHARE, COUNT_TIME, POST_TIME].includes(e.key)) refresh();
   });
   if (firefoxConsent.active) {
     const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、插件和模型版本、活跃日间隔、检测次数、日期、分钟分布、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";

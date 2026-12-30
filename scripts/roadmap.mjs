@@ -65,7 +65,7 @@ function readmeProgress(language, github, site) {
       "[![" + text.alt + "](" + file + ")](" + file + ")", "",
     ];
   });
-  const latest = roadmap.updates.find(u => u.kind === "release");
+  const latest = roadmap.quietRelease ? {kind:"release",ref:roadmap.quietRelease} : roadmap.updates.find(u => u.kind === "release");
   const tasks = roadmap.tasks.map(task =>
     "[" + (zh ? task.name : task.englishName) + "](" + github + "/issues/" + task.issue + ")").join(" · ");
   return [
@@ -83,7 +83,7 @@ function readmeProgress(language, github, site) {
        : `**Research**　[Repository and citation](${research.repo}) · [Extension weights](${research.weights}) · [Public dataset](${research.dataset})`,
     "",
     zh ? "## 平台与语种进展" : "## Platform and language progress", "",
-    "[GitHub " + latest.ref + "](" + updateLink(latest, github).href + ") · " + latest[language].title +
+    "[GitHub " + latest.ref + "](" + updateLink(latest, github).href + ")" + (latest[language] ? " · " + latest[language].title : "") +
       "　[" + (zh ? "全部更新" : "Changelog") + "](" + site + "changelog/)", "",
     (zh ? "参与适配　" : "Contribute to ") + tasks +
       (zh ? " · [英文评测]" : " · [English evaluation]") + "(" + github + "/issues/" + roadmap.englishIssue + ")", "",

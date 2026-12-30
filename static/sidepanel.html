@@ -175,10 +175,18 @@
 <h3>使用统计与帖子信息</h3>
 <div class="sw"><label for="share-counts">分享使用统计</label><input type="checkbox" class="tog" id="share-counts" aria-describedby="share-counts-about" disabled></div>
 <p id="share-counts-about" class="hint">帮我们了解人乎用得怎么样：每天最多发一次汇总，含北京日期和次数、分钟分布、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+<div id="time-counts-row" hidden>
+<div class="sw"><label for="time-counts">按日期分享检测时段</label><input type="checkbox" class="tog" id="time-counts" aria-describedby="time-counts-info"></div>
+<p class="hint" id="time-counts-info">可选。开启后，满 5 次的统计批次还会带上北京日期与每分钟的次数，帮助分析使用高峰。可能看出你的使用时间。分日汇总保留 90 天，关闭即清除待发的分日时段。</p>
+</div>
 <p id="share-progress" class="hint" hidden></p>
 <div id="posts-row">
 <div class="sw"><label for="share-posts">分享检测过的帖子信息</label><input type="checkbox" class="tog" id="share-posts" aria-describedby="share-posts-about" disabled></div>
 <p id="share-posts-about" class="hint">愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过；不含正文，只留一个无法还原的指纹。默认关闭。<a class="link stats-what" target="_blank" rel="noopener">详情</a></p>
+</div>
+<div id="time-posts-row" hidden>
+<div class="sw"><label for="time-posts">按日期分享帖子检测时段</label><input type="checkbox" class="tog" id="time-posts" aria-describedby="time-posts-info"></div>
+<p class="hint" id="time-posts-info">可选。按北京日期汇总每分钟检测的分享条数，分析使用高峰。每天满 5 条才计入，每 24 小时最多另发一次。不带帖子编号，仍可能推知使用时间。分日汇总保留 90 天，关闭即清除待发时段。</p>
 </div>
 <div id="report-diagnostics" hidden>
   <button type="button" id="report-copy" aria-describedby="report-scope">

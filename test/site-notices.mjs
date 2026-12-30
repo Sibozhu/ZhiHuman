@@ -182,8 +182,10 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   for (const s of ["Google", "Cloudflare", "Hugging Face", "魔搭", "B 站", "豆瓣", "PDF 所在网站", "「反馈问题或建议」", "飞书", "版本、浏览器和运行方式"]) assert.ok(parties.includes(s), `parties: ${s}`);
   const panel = readFileSync(join(ROOT, "src", "sidepanel.js"), "utf8");
   assert.ok(panel.includes('"https://my.feishu.cn/share/base/form/') && /"版本": __VERSION__, "浏览器":[^\n]*"运行方式"/.test(panel), "what the page says of the form is what the panel does");
-  assert.deepEqual(ids, ["local", "stats", "firefox", "adaptive", "sync-pilot", "usage", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
-  assert.equal((POLICY.match(/<details\b/g) ?? []).length, 12);
+  assert.deepEqual(ids, ["local", "stats", "firefox", "adaptive", "sync-pilot", "usage", "dated-time", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
+  assert.equal((POLICY.match(/<details\b/g) ?? []).length, ids.length-1);
+  const dated=POLICY.split('id="dated-time"')[1].split('id="platforms"')[0];
+  for(const rule of [/分别允许/, /90 天/, /每 24 小时最多/, /满 5 条/, /不带帖子或安装编号/])assert.match(dated,rule);
   const adaptive = POLICY.split('id="adaptive"')[1].split('id="sync-pilot"')[0];
   for(const rule of [/提前回传随使用统计默认开启/, /Cloudflare/, /50 次新检测/, /5～10 分钟/, /150 次/, /1～3 分钟/, /独立分享的版本中，帖子分享不影响提前回传/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
   assert.doesNotMatch(adaptive, /关掉提前回传|「允许提前回传一批」默认关闭/);
@@ -397,7 +399,7 @@ try {
     for (const width of [1440, 390]) {
       const page = await open("privacy/", width);
       const state = await page.$$eval("main details", (ds) => ds.map((d) => ({ open: d.open, hidden: [...d.children].filter((c) => c.tagName !== "SUMMARY").every((c) => !c.checkVisibility()), summary: d.firstElementChild.tagName + " " + d.firstElementChild.textContent, h: d.firstElementChild.getBoundingClientRect().height })));
-      assert.equal(state.length, 12);
+      assert.equal(state.length, 13);
       for (const s of state) {
         assert.deepEqual([s.open, s.hidden, s.summary], [false, true, "SUMMARY 细节"]);
         assert.ok(s.h >= 44, `a 44 px target (${s.h})`);
@@ -409,7 +411,7 @@ try {
       const closed = await page.$eval("main", (m) => m.innerText.length);
       await page.$$eval("main details", (ds) => ds.forEach((d) => { d.open = true; }));
       const opened = await page.$eval("main", (m) => m.innerText.length);
-      assert.ok(closed < 2000 && opened <= 6000, `${width}: ${closed} characters shown, ${opened} with every 「细节」 open`);
+      assert.ok(closed < 2000 && opened <= 6500, `${width}: ${closed} characters shown, ${opened} with every 「细节」 open`);
       assert.equal(await fits(page), true, `${width}: no sideways scroll, opened`);
       await page.$$eval("main details", (ds) => ds.forEach((d) => { d.open = false; }));
       // Tab to the first 「细节」 and open it with Enter, close it with Space.

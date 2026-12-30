@@ -1,3 +1,4 @@
+import { POST_TIME, allowedSince, datedRows, restoreDated, validDated } from "./report_dates.js";
 import { validMinutes, freezeMinutes } from "./report_minutes.js";
 import { attemptInfo } from "./report_attempt.js";
 import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
@@ -6,7 +7,7 @@ const LIMITS=MAX;
 const DID=["expanded","clicked"];
 export function withoutPosts(part, drop = null) {
   if (!part?.posts && !part?.builds) return;
-  delete part.clock; delete part.minutes;
+  delete part.dated; delete part.clock; delete part.minutes;
   part.posts = drop && Array.isArray(part.posts) ? part.posts.filter((r) => !drop(r)) : [];
   if (part.posts.length) return;
   delete part.posts; delete part.builds;
@@ -32,7 +33,7 @@ export function carried(pending, time) {
 // the places of new ones (a batch holds at most LIMITS.posts) nor stand in the panel as if they were to be sent.
 export function leaveOld(pending, time) {
   if (!Array.isArray(pending?.posts) || pending.posts.every((r) => inWindow(r, time))) return false;
-  delete pending.clock; // Do not keep times for discarded records.
+  delete pending.dated; delete pending.clock; // Do not keep times for discarded records.
   const kept = pending.posts.filter((r) => inWindow(r, time));
   if (kept.length && Array.isArray(pending.builds)) Object.assign(pending, compact(pending.builds, kept));
   else withoutPosts(pending);
@@ -64,7 +65,22 @@ export function addPost(q, record, build, time) {
 // A separate durable queue is necessary even when both switches are on.
 // No shared install key, aggregate counters, model version histogram or relay.
 export const POST_QUEUE = "outbox-posts-v1";
-export const postDeadline = q => q?.batch || q?.pending?.posts?.length ? q.next : null;
+const baseDeadline = q => q?.batch || q?.pending?.posts?.length ? q.next : null;
+export function postDeadline(q){
+  const posts=baseDeadline(q), at=q?.times?.next;
+  return Number.isFinite(at) && allowedSince(POST_TIME)!==Infinity ? Math.min(posts??Infinity,at) : posts;
+}
+function later(time){return time+HOUR+Math.floor(Math.random()*4*HOUR);}
+function creditTimes(q,time){
+  const t=q.times??={};
+  // The same save that clears the post batch credits a detached histogram.
+  // No IDs, titles or installation keys travel on this route.
+  restoreDated(t,q.frozenDates);
+  const days=datedRows(t,time);
+  delete t.dated;
+  restoreDated(t,days);
+  t.next=Math.max(t.next||0,t.after||0,later(time));
+}
 const postDelay = () => DAY + 30000 + Math.floor(Math.random()*(6*3600000-30000));
 export function readPost() {
   try {
@@ -109,8 +125,54 @@ export function migratePosts(time, QUEUE) {
 }
 
 export function postSender(url, send, now, posting, ANSWERS) {
-  let controller;
-  function cancel() { controller?.abort(); }
+  let controller,timeController;
+  function cancelTime(){timeController?.abort();}
+  function cancel() { controller?.abort();cancelTime(); }
+  async function flushTimes(){
+    if(!url||timeController||!posting()||allowedSince(POST_TIME)===Infinity)return;
+    const q=readPost(), time=now(), t=q?.times;
+    if(!t||!Number.isFinite(t.next)||t.next>time)return;
+    if(t.batch && (!(t.frozen<=time&&time-t.frozen<=7*DAY)||
+       t.batch.schema!==8||!uuid(t.batch.id)||Object.keys(t.batch).sort().join()!=="id,minuteDays,schema"||
+       !validDated(t.batch.minuteDays,4000,null,5)))delete t.batch;
+    // Avoid simultaneous sends, including after an offline browser wakes.
+    if(q.batch||baseDeadline(q)!=null&&q.next<=time+60000){
+      t.next=later(time);savePost(q);return;
+    }
+    if(!t.batch){
+      const rows=datedRows(t,time);
+      delete t.dated;
+      const ready=[];
+      for(const row of rows){
+        if(validDated([row],4000,null,5))ready.push(row);
+        else if(row[1].reduce((s,x)=>s+x[1],0)<5)restoreDated(t,[row]);
+      }
+      if(!validDated(ready,4000,null,5)){
+        if(t.dated)t.next=time+DAY;else delete t.next;
+        savePost(q);return;
+      }
+      t.batch={schema:8,id:crypto.randomUUID(),minuteDays:ready};
+      t.frozen=time;
+    }
+    const id=t.batch.id;
+    t.after=t.next=time+DAY+Math.floor(Math.random()*HOUR);
+    savePost(q);
+    timeController=new AbortController();
+    try{
+      const r=await send(url,{method:"POST",credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store",
+        headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify(t.batch),
+        signal:AbortSignal.any([timeController.signal,AbortSignal.timeout(90000)])});
+      const reply=r.ok?await r.json():null;
+      const latest=readPost();
+      if(!posting()||allowedSince(POST_TIME)===Infinity||latest?.times?.batch?.id!==id)return;
+      if(reply?.id===id||["conflict","invalid","size"].includes(reply?.error)){
+        delete latest.times.batch; delete latest.times.frozen;
+        if(!latest.times.dated)delete latest.times.next;
+        savePost(latest);
+      }
+    }catch{ /* Only this independent slot retries, with the same id. */ }
+    finally{timeController=null;}
+  }
   async function flush() {
     if (!url || !posting() || controller) return;
     const q = readPost(), time = now();
@@ -122,13 +184,13 @@ export function postSender(url, send, now, posting, ANSWERS) {
     }
     if (q.next>time+HORIZON) { q.next=time+HORIZON; changed=true; }
     if (q.batch && (!validPostBatch(q.batch,time) || !(q.frozen<=time && time-q.frozen<=7*DAY))) {
-      delete q.batch;
+      delete q.batch; delete q.frozenDates;
       delete q.attempt;
       q.lastReply="expired";
       changed=true;
     }
     if (changed) savePost(q);
-    if (time<q.next || postDeadline(q)==null) return;
+    if (time<q.next || baseDeadline(q)==null) return;
     if (!q.batch) {
       const pending=q.pending, part = carried(pending,time);
       q.pending={};
@@ -147,6 +209,12 @@ export function postSender(url, send, now, posting, ANSWERS) {
       if (q.pending.posts) {
         q.pending=compact(part.builds,q.pending.posts);
         Object.assign(q.batch,compact(part.builds,q.batch.posts));
+      }
+      if(allowedSince(POST_TIME)!==Infinity && !q.pending.posts && !q.batch.minutes &&
+         pending.posts.length===part.posts.length){
+        const days=datedRows(pending,time);
+        const n=days.reduce((s,r)=>s+r[1].reduce((v,x)=>v+x[1],0),0);
+        if(n===q.batch.posts.length)q.frozenDates=days;
       }
       q.frozen=time;
     }
@@ -174,6 +242,10 @@ export function postSender(url, send, now, posting, ANSWERS) {
         latest.next=now()+postDelay();
         latest.lastReply=ok?"ok":"conflict";
         if (ok) { latest.lastSuccess=now(); latest.receivedPosts=reply.received; }
+        if(ok && latest.frozenDates && allowedSince(POST_TIME)!==Infinity &&
+           reply.received===q.batch.posts.length && latest.batch.posts.length===q.batch.posts.length)
+          creditTimes(latest,now());
+        delete latest.frozenDates;
         delete latest.batch;
         delete latest.attempt;
       } else {
@@ -196,5 +268,5 @@ export function postSender(url, send, now, posting, ANSWERS) {
       throw error;
     } finally { controller=null; }
   }
-  return {flush,cancel};
+  return {flush,flushTimes,cancel,cancelTime};
 }
