@@ -50,7 +50,7 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
   if (independent) mountReport(extension, model, diagnostics);
   const about = el("share-posts-about");
   if (independent) {
-    ask.querySelector("p").firstChild.textContent += "每 24 小时最多单独发一批，关闭使用统计后仍会分享。";
+    ask.querySelector("p").firstChild.textContent += "另按北京分钟汇总次数，不逐帖标时。每 24 小时最多单独发一批，关闭使用统计后仍会分享。";
   }
   // The card that says the counts are on was on screen in this panel. The question about posts is then left for
   // the next time the panel opens: the two are never shown together, and never one in the place of the other.
@@ -158,7 +158,7 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
     posts.disabled = !independent && !on;
     if (independent) {
       const legacy=sharingPosts && !standalone();
-      about.firstChild.textContent="分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。" +
+      about.firstChild.textContent="分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。另按北京分钟汇总次数，不逐帖标时。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。" +
         (legacy?"沿用旧版选择，关闭使用统计会同时关闭帖子分享。":"默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。");
     }
     posts.checked = sharingPosts;
@@ -184,7 +184,7 @@ export function mountCommunity({ privacy = "", extension, model, diagnostics } =
     if (!e.key || [SHARE, POSTS, NOTICE, QUEUE, EXTRA, PLATFORM_SHARE].includes(e.key)) refresh();
   });
   if (firefoxConsent.active) {
-    const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、插件和模型版本、活跃日间隔、检测次数、日期、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";
+    const text = "经 Firefox 允许后，每天最多发两批，含浏览器类别、插件和模型版本、活跃日间隔、检测次数、日期、分钟分布、字数、分数分布和随机编号。分平台统计还需浏览活动授权。";
     el("share-counts-about").firstChild.textContent=text;
     el("stats-note").querySelector("p").firstChild.textContent=text;
     firefoxConsent.watch(() => { refresh(); });

@@ -23,7 +23,9 @@ check(ff.browser_specific_settings?.gecko?.strict_min_version === "128.0", "mini
 check(/^[^@\s]+@[^@\s]+$/.test(ff.browser_specific_settings?.gecko?.id ?? ""), "gecko id is set: " + ff.browser_specific_settings?.gecko?.id);
 check(ff.permissions.join() === chromeManifest.permissions.filter((p) => p !== "sidePanel" && p !== "offscreen").join(), "keeps every permission except sidePanel and offscreen: " + ff.permissions.join());
 check(ff.host_permissions.join() === chromeManifest.host_permissions.join(), "host permissions carry over");
-check(ff.content_scripts.length === chromeManifest.content_scripts.length && ff.content_scripts[0].world === "MAIN", "content scripts carry over, including the MAIN-world page helper");
+check(ff.content_scripts.length === chromeManifest.content_scripts.length + 1 && ff.content_scripts[0].world === "MAIN", "content scripts carry over, including the MAIN-world page helper");
+check(!ff.web_accessible_resources && ff.content_scripts.at(-1).js[0] === "home-presence.js", "Firefox signals presence only on the homepage");
+check(ff.content_scripts.at(-1).matches.every(p => /^https:\/\/zhihuman\.web\.app\/(index\.html)?(\?\*)?$/.test(p)), "no script on admin, appeals or other paths");
 check(ff.action.default_title === chromeManifest.action.default_title, "the toolbar button carries over");
 check(chromeManifest.background.service_worker === "background.js" && chromeManifest.side_panel, "the Chrome manifest is left alone");
 process.exit(bad ? 1 : 0);

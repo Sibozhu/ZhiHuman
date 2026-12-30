@@ -9,6 +9,10 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 export const CHANGELOG = [
+  { version: "1.9.0", date: "2026-12-30", kind: "feature", items: [
+    { text: "官网认出已启用的人乎时，首页会显示「欢迎回来，老朋友。」和更新记录入口。" },
+    { text: "开启相应分享后，使用统计和帖子分享会分别汇总北京时间每分钟的次数，了解大家常在哪些时段使用人乎。单条帖子不标注检测时刻。" },
+  ] },
   { version: "1.8.1", date: "2026-12-21", kind: "feature", items: [
     { text: "在设置的「哔哩哔哩」下，可以隐藏分数前的「字幕」。默认显示，检测范围和 B 站的「含 AI」标注保持不变。", chromium: true },
     { text: "修复使用统计满一批后，后续检测可能漏记的问题。新记录会另存到下一批，发送频率和分享设置保持不变。" },

@@ -244,7 +244,7 @@ function timed(site, rec) {
 // here it gets the build that scored it: this version, the model and the three thresholds in use.
 const postRecords = (platform) => ({
   platform, posts: () => !!endpoint && posting(), onAct: outgoing.act,
-  onPost: (r) => { if (thresholds) outgoing.post(r, { v: VERSION, model: MODEL.name, th: [thresholds.ai, thresholds.token, thresholds.strong] }); schedulePulse(); },
+  onPost: (r, minute) => { if (thresholds) outgoing.post(r, { v: VERSION, model: MODEL.name, th: [thresholds.ai, thresholds.token, thresholds.strong] }, minute); schedulePulse(); },
 });
 // 「有人申诉」 beside a score: the public list of appealed posts, looked up here (src/appeals_store.js). Each feed
 // says which post a card is; 知乎 and B 站 cards are named by their key, 豆瓣 reviews by their address.

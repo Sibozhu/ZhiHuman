@@ -148,7 +148,7 @@ await test("privacy: 「一眼看懂」 comes first, 6–7 points of one sentenc
     [/申诉公示是公开的/, /帖子链接、摘录、分数、申诉次数、第一次申诉的日期和票数所有人都能看到/, /Cloudflare/, /Google/],
     [/Hugging Face/, /ModelScope/],
     // Exactly what the side panel can delete, and uninstalling for the rest (the details say how).
-    [/检测足迹、待发数据和模型可以在侧边栏删除，卸载扩展会删除全部/, /siboz1995@gmail\.com（不公开）/, /GitHub Issues（公开）/],
+    [/可在侧边栏删除检测足迹和模型，关闭相应分享可清空待发数据，卸载扩展会删除全部/, /siboz1995@gmail\.com（不公开）/, /GitHub Issues（公开）/],
   ];
   want.forEach((res, i) => { for (const re of res) assert.match(all[i], re, `point ${i + 1}: ${re}`); });
 });

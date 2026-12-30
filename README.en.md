@@ -110,7 +110,7 @@ Compare scores on reviews and community posts. A 摘要 badge means only the vis
 
 ## Platform and language progress
 
-[GitHub v1.8.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.8.1) · Optional subtitle label on Bilibili　[Changelog](https://zhihuman.web.app/changelog/)
+[GitHub v1.9.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.9.0) · Welcome back　[Changelog](https://zhihuman.web.app/changelog/)
 
 Contribute to [Juejin](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [Xiaohongshu](https://github.com/Sibozhu/ZhiHuman/issues/68) · [English evaluation](https://github.com/Sibozhu/ZhiHuman/issues/66)
 

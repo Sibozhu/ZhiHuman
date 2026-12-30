@@ -105,6 +105,8 @@ for (const site of ["zhihu", "bilibili", "douban"]) {
 if (BROWSER === "firefox") {
   writeFileSync(`${OUT}/manifest.json`, JSON.stringify(toFirefoxManifest(JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8")), AMO), null, 2));
   rmSync(`${OUT}/offscreen.html`, { force: true });
+  rmSync(OUT + "/installed.txt");
+  copyFileSync("src/home-presence.js", OUT + "/home-presence.js");
 }
 for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES"]) {
   cpSync(name, `${OUT}/${name}`, { recursive: true });
