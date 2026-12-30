@@ -56,7 +56,7 @@ const shot = async (panel, name) => { if (shots) await panel.screenshot({ path: 
 const TIMING = /上次|下次|待发 ?\d|满 ?\d|\d+ ?次|\d+ ?条|小时|分钟|送达/;
 const quiet = async (panel) => {
   const words = await panel.evaluate(() => ["#share-counts-about", "#share-posts-about", "#share-progress", "#stats-note", "#posts-ask"].map((s) => document.querySelector(s)?.textContent ?? "").join(" | "));
-  assert.equal(TIMING.test(words.replaceAll("每 24 小时","")), false, words);
+  assert.equal(TIMING.test(words.replaceAll("每 24 小时","").replaceAll("分钟分布","").replaceAll("按北京分钟汇总次数","")), false, words);
 };
 const noPostList = async panel => {
   assert.equal(await panel.$("#waiting, #waiting-title, #waiting-list, #waiting-clear, #settings .post"), null);
@@ -378,7 +378,7 @@ try {
     await panel.setViewport({width:360,height:760});
     // The second place where post records are agreed to says what the question says: the reader's own acts, the
     // fingerprint, and what it is for.
-    assert.equal(await text(panel, "#share-posts-about"), "分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。详情");
+    assert.equal(await text(panel, "#share-posts-about"), "分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。另按北京分钟汇总次数，不逐帖标时。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。详情");
     assert.equal(/公开帖子|不含你的账号|不带安装编号/.test(await text(panel, "#community")), false);
     // No status line while nothing is wrong: nothing about when the first batch leaves or how much is waiting.
     assert.deepEqual([await visible(panel, "#share-progress"), await text(panel, "#share-progress")], [false, ""]);
@@ -419,7 +419,7 @@ try {
     await reopen(panel);
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, true]);
     assert.equal(await panel.$eval("#posts-ask h2", e => e.textContent), "也分享检测过的帖子信息？");
-    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。每 24 小时最多单独发一批，关闭使用统计后仍会分享。详情"]);
+    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。另按北京分钟汇总次数，不逐帖标时。每 24 小时最多单独发一批，关闭使用统计后仍会分享。详情"]);
     await quiet(panel);
     assert.equal(/公开帖子|不含你的账号/.test(await text(panel, "#posts-ask")), false);
     assert.deepEqual(await panel.$$eval("#posts-ask button", els => els.map(e => [e.textContent, e.className])), [["分享帖子信息", ""], ["不用", ""]], "neither answer is the highlighted one");
