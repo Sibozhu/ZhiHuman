@@ -23,6 +23,7 @@ const send=async(url,o)=>{
     assert.deepEqual(Object.keys(b).filter(k=>k!=="minutes").sort(),["builds","id","install","posts","schema"]);
   } else if(b.schema===4) {
     assert.equal(url,gate);
+    assert.equal(b.scope,"full");
     assert(!b.posts && !b.builds);
     assert.ok(b.detections>=5 && b.detections<=api.LIMITS.detections);
     assert.ok(b.chars<=api.LIMITS.chars && b.activeDays<=api.LIMITS.activeDays);
@@ -135,11 +136,12 @@ assert.equal(p().install,install);
 values.set(POSTS,"0");box.revoke();
 assert(!p() && !next());
 // Legacy "yes" is still dependent on usage. A restart after copying the
-// pending records does not duplicate them. A frozen mixed id stays intact.
+// pending records does not duplicate them. A frozen mixed id is retired, never repacked.
 values.clear();
 values.set(POSTS,"1");
 add(5);
 const old=q();
+delete old.wholeOnly;
 delete old.pending.byDate;
 delete old.pending.clock; // pre-1.9.0 legacy mixed batch
 Object.assign(old.pending,{builds:[build],posts:[post(6)]});
@@ -152,8 +154,10 @@ await box.flush();
 assert.equal(p().pending.posts.length,1);
 assert(!q().pending.posts);
 await advance(next());
-assert.equal(sent.at(-1).id,frozen.id);
-assert.equal(sent.at(-1).schema,6);
+assert(!sent.some(b => b.id===frozen.id));
+assert.equal(sent.at(-1).schema,7);
+assert.deepEqual(sent.at(-1).posts.map(r=>r.id),["6"]);
+assert.equal(q().pending.detections,0);
 values.set(SHARE,"0");
 assert(!api.posting());
 await box.flush();
@@ -467,7 +471,7 @@ for (const partial of [false,true]) {
   assert.equal(detached.schema,8);
   assert.deepEqual(detached.minuteDays,[[day,[[1439,5]]]]);
   assert.notEqual(detached.id,detail.id);
-  assert.deepEqual(Object.keys(detached).sort(),["id","minuteDays","schema"]);
+  assert.deepEqual(Object.keys(detached).sort(),["id","minuteDays","schema","scope"]);
   assert(p().times.next>=time+DAY);
   handle=null;
   await advance(p().times.next);
@@ -478,3 +482,29 @@ for (const partial of [false,true]) {
   assert.equal(q().pending.detections,6);
 }
 console.log("PASS cross-year clocks, separate receipts, truncation, no duplicated minutes, withdrawal");
+
+{
+// Old aggregate queues have no scope, including their overflow and retry.
+// Confirmed schedules and IDs survive. Keep only provable whole pending posts.
+values.clear(); sent.length=0;
+values.set(POSTS,"independent");
+const install=crypto.randomUUID(), nextDue=time+hour;
+const pending={detections:50,chars:9999,scores:[50]};
+values.set(QUEUE,JSON.stringify({pending,overflow:[pending],install,next:nextDue,confirmed:time,
+  batch:{...pending,id:crypto.randomUUID(),install,schema:4},frozen:time,earlyAvailable:true}));
+const partial={...post(11),scope:"head",s:99};
+values.set(POST_QUEUE,JSON.stringify({pending:{posts:[partial,post(12)],builds:[build],clock:[[0,2]]},
+  batch:{posts:[partial,post(14)],builds:[build],id:crypto.randomUUID(),install,schema:7},
+  next:nextDue,frozen:time,times:{next:nextDue,dated:{}}}));
+box=launch();
+box.post({...post(12),scope:"excerpt",s:100},build);
+box.post({...post(13),x:{truncated:true}},build);
+add(5);
+assert.deepEqual([q().pending.detections,q().overflow,q().batch,q().next,q().install],[5,undefined,undefined,nextDue,install]);
+await advance(nextDue);
+const clean=sent.find(b=>b.schema===4), shared=sent.find(b=>b.schema===7);
+assert.deepEqual([sent.length,clean.scope,clean.detections,clean.scores[33],clean.chars],[2,"full",5,5,1650]);
+assert.deepEqual(shared.posts.map(r=>[r.id,r.s]),[["12",30]]);
+assert(!shared.minutes && !p().times && api.standalone());
+console.log("PASS mixed retry, overflow, clocks and partial replacements do not leak across upgrade");
+}

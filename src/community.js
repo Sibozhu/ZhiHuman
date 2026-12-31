@@ -1,3 +1,4 @@
+import { wholePost } from "./report_scope.js";
 import { COUNT_TIME, POST_TIME, allowedSince, addDated, datedRows, validDated, restoreDated } from "./report_dates.js";
 import { tick, validMinutes, freezeMinutes, restoreMinutes } from "./report_minutes.js";
 import { attemptInfo } from "./report_attempt.js";
@@ -315,8 +316,24 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   const details=postSender(url, send, now, posting, ANSWERS);
   let controller, viaGate=false, mixed=false;
   const canSend = () => url && sharing();
-  const read = () => JSON.parse(localStorage.getItem(QUEUE) || "null");
-  const save = q => localStorage.setItem(QUEUE, JSON.stringify(q));
+  const save = q => {
+    q.wholeOnly = true; // Storage marker only, never a new field on the wire.
+    localStorage.setItem(QUEUE, JSON.stringify(q));
+  };
+  function read() {
+    const old = JSON.parse(localStorage.getItem(QUEUE) || "null");
+    if (!old || old.wholeOnly === true) return old;
+    // A histogram has no per-check scope. Do not resend a frozen mixed ID,
+    // reuse its day credits, or relabel its pending/overflow counts as full.
+    // Keep the installation and acknowledgement schedule across the upgrade.
+    if (independent && posting() && old.pending?.posts?.length) migratePosts(now(), QUEUE);
+    const q = { next: Math.max(old.regularAt || 0, old.next || now() + FIRST), pending: empty() };
+    for (const key of ["install","confirmed","lastSuccess","earlyAvailable","suppressed"]) {
+      if (Object.hasOwn(old,key)) q[key] = old[key];
+    }
+    save(q);
+    return q;
+  }
   // The times in the queue come from this computer's clock. If the clock was wrong when they were written and has
   // been put right since, they can lie months ahead: nothing would be sent, and a waiting batch would outlive the
   // collector's memory of it and be counted twice. Bring them back to what a correct clock could have written.
@@ -404,7 +421,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // One record per post in a batch: a later result for the same post takes the place of the earlier one. `build`
   // says which version, model and thresholds made the score; the batch lists each build once.
   function post(record, build, completedAt) {
-    if (!url || !posting() || !validBuilds([build]) || !validRecord(record, now()) || Object.hasOwn(record, "b")) return;
+    if (!url || !posting() || !wholePost(record) || !validBuilds([build]) || !validRecord(record, now()) || Object.hasOwn(record, "b")) return;
     const q = independent ? readPost() || newPostQueue(now()) : read();
     if (!q) return;
     const time = now();
@@ -432,12 +449,13 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "datedStats" && k !== "minutes" && k !== "minuteDays" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
+    if ("scope" in batch && (batch.scope !== "full" || batch.schema !== 4)) return false;
+    const keys = Object.keys(batch).filter(k => k !== "scope" && k !== "datedStats" && k !== "minutes" && k !== "minuteDays" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
     return batch.posts.length >= 1 && batch.posts.length <= Math.min(batch.detections, LIMITS.posts) &&
-      batch.posts.every((r) => validRecord(r, time, batch.builds.length) && !seen.has(postKey(r)) && !!seen.add(postKey(r)));
+      batch.posts.every((r) => wholePost(r) && validRecord(r, time, batch.builds.length) && !seen.has(postKey(r)) && !!seen.add(postKey(r)));
   }
   // `posts`: how many post records the collector says it stored of the body it confirmed (it may keep fewer than it
   // was sent: a list of posts not to record, a daily allowance), or the number sent when it gives none. null when it
@@ -549,7 +567,10 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         const {detections,manual,activeDays,chars,scores}=q.pending;
         q.batch={schema:4,id:crypto.randomUUID(),install:q.install,detections,manual,activeDays,chars,scores};
         // Never relabel a retry, including a pre-upgrade batch with no client.
-        if (independent) freezeMinutes(q.pending, q.batch, detections);
+        if (independent) {
+          q.batch.scope = "full";
+          freezeMinutes(q.pending, q.batch, detections);
+        }
         if (!pilot && validVersions(q.pending.versions, detections)) q.batch.versions = q.pending.versions;
         if (!pilot && knownClient(client)) q.batch.client = client;
         if (platformSharing() && validPairs(q.pending.platforms,detections)) q.batch.platforms=q.pending.platforms;

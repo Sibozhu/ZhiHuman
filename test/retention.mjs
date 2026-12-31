@@ -237,7 +237,7 @@ try {
     localStorage.setItem("bili-known", JSON.stringify({ v: version, all: { "bili:BV1old411c7mD": { result: { pct: 9 }, at: Date.now() } } }));
     localStorage.setItem("bili-feed", "1"); localStorage.setItem("feed", "0");
     const scores = Array(101).fill(0); scores[50] = 5;
-    localStorage.setItem("outbox-v3", JSON.stringify({ next: Date.now() - 1000, last: today, pending: { detections: 5, manual: 0, chars: 1500, activeDays: 1, scores } }));
+    localStorage.setItem("outbox-v3", JSON.stringify({ wholeOnly: true, next: Date.now() - 1000, last: today, pending: { detections: 5, manual: 0, chars: 1500, activeDays: 1, scores } }));
     const db = await new Promise((res, rej) => {
       const r = indexedDB.open("zh-covers", 1);
       r.onupgradeneeded = () => { r.result.createObjectStore("entries"); r.result.createObjectStore("meta"); };

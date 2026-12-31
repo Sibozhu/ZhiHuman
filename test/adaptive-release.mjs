@@ -28,7 +28,7 @@ const send=async (url,opts)=>{
   if(url===gate) {
     assert.equal(batch.schema,4);
     assert.equal(typeof batch.lastDay,"number");
-    assert.deepEqual(Object.keys(batch).sort(),["client","versions","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(batch.minutes?["minutes"]:[]),...(batch.userGap!=null?["userGap"]:[]),...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
+    assert.deepEqual(Object.keys(batch).sort(),["scope","client","versions","id","install","schema","activeDays","manual","chars","scores","lastDay","daily","detections",...(batch.minutes?["minutes"]:[]),...(batch.userGap!=null?["userGap"]:[]),...(values.get(next.PLATFORM_SHARE)==="1"?["platforms"]:[]),...(batch.early?["early"]:[])].sort());
   }
   sent.push({url,batch});
   if (handler) return handler(batch,opts);

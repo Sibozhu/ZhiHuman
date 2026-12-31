@@ -1,6 +1,7 @@
 // The model host's end of the badges on list pages: content scripts send texts
 // over a port, this scores them one at a time on the shared worker and sends back a small summary per card.
 // One instance per site: `name` is the port's name, `jobPrefix` marks its jobs on the worker.
+import { wholePost } from "./report_scope.js";
 import { Sha256 } from "./sha256.js";
 import { makeChunks } from "./chunk.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
@@ -44,7 +45,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
   const facts = new Map(); // port -> Map(key -> { s, c, sents, fp, minute })
   const sharesPosts = (port) => port.sender?.tab?.incognito === false && !!posts?.();
   function noteFacts(job, result, completedAt) {
-    const to = recipients(job).filter(({ port }) => ports.has(port) && sharesPosts(port));
+    const to = recipients(job).filter(({ port, full }) => full && ports.has(port) && sharesPosts(port));
     if (!to.length) return;
     // Count the completion minute, even if page metadata arrives later.
     // Host-only and ephemeral. Never add this to a record or a content-script message.
@@ -305,8 +306,9 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         // A detection that counts: computed now and whole, for an ordinary window, not a reader's request for sentences.
         const counted = !c.quiet && !c.detail && !c.cancelling && c.results.filter(Boolean).length === c.chunks.length;
         const completedAt = Date.now();
-        if (counted) onUsage?.(c.chars, entry.result.pct, c.full && !c.results.some(r => r.truncated), completedAt);
-        if (counted) { try { noteFacts(c, entry.result, completedAt); } catch { /* Statistics must not interrupt a result. */ } }
+        const full = counted && recipients(c).some(r => r.full) && !c.results.some(r => r.truncated);
+        if (counted) onUsage?.(c.chars, entry.result.pct, full, completedAt);
+        if (full) { try { noteFacts(c, entry.result, completedAt); } catch { /* Statistics must not interrupt a result. */ } }
         paused.delete(c.cacheKey);
         cache.set(c.cacheKey, entry);
         const x = keptExcerpt(c.fact);
@@ -370,7 +372,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         if (fact) facts.get(port).delete(m.key);
         try {
           const record = fact && sharesPosts(port) && namesKey(m.page, m.key) ? hostRecord(m.page, fact) : null;
-          if (record) onPost?.(record, fact.minute);
+          if (wholePost(record)) onPost?.(record, fact.minute);
         } catch { /* optional local storage */ }
         return;
       }
@@ -412,6 +414,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         return;
       }
       if ((m?.type !== "score" && m?.type !== "detail") || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
+      if (m.type === "score") facts.get(port)?.delete(m.key);
       const detail = m.type === "detail"; // the reader asked for this card's sentences: answered ahead of the queue
       if (!isEnabled()) { send(port, { type: "hold", key: m.key }); return; } // never leave a request unanswered
       // Every post is scored, whatever any list says about it.
@@ -428,7 +431,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
       const num = (x) => (Number.isFinite(x) && x >= 0 && x < 36e5 ? Math.round(x) : null);
       const pageTiming = m.timing && typeof m.timing === "object"
         ? { lineMs: num(m.timing.lineMs), slotMs: num(m.timing.slotMs), readMs: num(m.timing.readMs), beforeMs: num(m.timing.beforeMs) } : null;
-      const reader = { port, key: m.key, queuedAt: performance.now(), timing: pageTiming, load, quiet, meta, fact: factOf(text, m.sc) };
+      const reader = { port, key: m.key, full: m.sc === "full" && (meta.scope == null || meta.scope === "full"), queuedAt: performance.now(), timing: pageTiming, load, quiet, meta, fact: factOf(text, m.sc) };
       const share = (scoreIdentity || zhihu) && !detail;
       const cacheKey = zhihu ? `${quiet}|${m.key}|${digest(chunks)}` : share ? `${quiet}|${scoreIdentity(chunks, meta, textType)}` : `${m.key}|${used}`;
       if (cache.has(cacheKey)) {
@@ -460,7 +463,7 @@ export function initFeed({ name = "zhihu-feed", jobPrefix = "feed:", tabsUrl = "
         return;
       }
       const split = !detail && chunks.length > 1 && (typeof staged === "function" ? staged(text, meta) : staged);
-      const job = { ...reader, full: m.sc === "full", chars, chunks, cacheKey, used, textType, split, detail, readers: share ? [reader] : null };
+      const job = { ...reader, chars, chunks, cacheKey, used, textType, split, detail, readers: share ? [reader] : null };
       const saved = share ? paused.get(cacheKey) : null;
       if (saved) {
         paused.delete(cacheKey);

@@ -1,3 +1,4 @@
+import { wholePost } from "./report_scope.js";
 import { POST_TIME, allowedSince, datedRows, restoreDated, validDated } from "./report_dates.js";
 import { validMinutes, freezeMinutes } from "./report_minutes.js";
 import { attemptInfo } from "./report_attempt.js";
@@ -25,7 +26,7 @@ function compact(builds, posts) {
 export function carried(pending, time) {
   const builds = pending.builds ?? [], seen = new Set();
   if (!validBuilds(builds) || !Array.isArray(pending.posts)) return null;
-  const posts = pending.posts.filter((r) => validRecord(r, time, builds.length) && inWindow(r, time) && !seen.has(postKey(r)) && !!seen.add(postKey(r)))
+  const posts = pending.posts.filter((r) => wholePost(r) && validRecord(r, time, builds.length) && inWindow(r, time) && !seen.has(postKey(r)) && !!seen.add(postKey(r)))
     .slice(0, Math.min(LIMITS.posts, pending.detections ?? LIMITS.posts));
   return posts.length ? compact(builds, posts) : null;
 }
@@ -87,11 +88,25 @@ export function readPost() {
     const q = JSON.parse(localStorage.getItem(POST_QUEUE));
     if (q && q.pending && typeof q.pending==="object" && !Array.isArray(q.pending) &&
         (q.pending.posts==null || Array.isArray(q.pending.posts)) &&
-        (q.pending.builds==null || Array.isArray(q.pending.builds)) && Number.isFinite(q.next)) return q;
+        (q.pending.builds==null || Array.isArray(q.pending.builds)) && Number.isFinite(q.next)) {
+      if (q.wholeOnly !== true) {
+        // Old standalone clocks cannot be tied back to the retained posts.
+        // Never edit an already-attempted mixed batch under the same ID.
+        delete q.times;
+        delete q.frozenDates;
+        if (q.batch && !q.batch.posts?.every(wholePost)) {
+          delete q.batch; delete q.attempt; delete q.frozen;
+        }
+        const kept = q.pending.posts?.filter(wholePost);
+        q.pending = kept?.length && validBuilds(q.pending.builds) ? compact(q.pending.builds, kept) : {};
+        savePost(q);
+      }
+      return q;
+    }
   } catch { /* A corrupt post queue must not block aggregate delivery. */ }
   return null;
 }
-export const savePost = q => localStorage.setItem(POST_QUEUE, JSON.stringify(q));
+export const savePost = q => localStorage.setItem(POST_QUEUE, JSON.stringify({ ...q, wholeOnly:true }));
 export const newPostQueue = time => ({pending:{},next:time+postDelay()});
 const uuid = s => typeof s==="string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(s);
 
@@ -99,7 +114,7 @@ function validPostBatch(b, time) {
   return b.schema === 7 && Object.keys(b).filter(k=>k!=="minutes").sort().join() === "builds,id,install,posts,schema" &&
     uuid(b.install) && uuid(b.id) && b.install!==b.id &&
     validBuilds(b.builds) && Array.isArray(b.posts) && b.posts.length>0 && b.posts.length<=MAX.posts &&
-    b.posts.every(r=>validRecord(r,time,b.builds.length));
+    b.posts.every(r=>wholePost(r)&&validRecord(r,time,b.builds.length));
 }
 
 // Already transmitted mixed batches keep their original receipt and direct
@@ -133,7 +148,7 @@ export function postSender(url, send, now, posting, ANSWERS) {
     const q=readPost(), time=now(), t=q?.times;
     if(!t||!Number.isFinite(t.next)||t.next>time)return;
     if(t.batch && (!(t.frozen<=time&&time-t.frozen<=7*DAY)||
-       t.batch.schema!==8||!uuid(t.batch.id)||Object.keys(t.batch).sort().join()!=="id,minuteDays,schema"||
+       t.batch.schema!==8||!uuid(t.batch.id)||t.batch.scope!=="full"||Object.keys(t.batch).sort().join()!=="id,minuteDays,schema,scope"||
        !validDated(t.batch.minuteDays,4000,null,5)))delete t.batch;
     // Avoid simultaneous sends, including after an offline browser wakes.
     if(q.batch||baseDeadline(q)!=null&&q.next<=time+60000){
@@ -151,7 +166,7 @@ export function postSender(url, send, now, posting, ANSWERS) {
         if(t.dated)t.next=time+DAY;else delete t.next;
         savePost(q);return;
       }
-      t.batch={schema:8,id:crypto.randomUUID(),minuteDays:ready};
+      t.batch={schema:8,scope:"full",id:crypto.randomUUID(),minuteDays:ready};
       t.frozen=time;
     }
     const id=t.batch.id;
