@@ -107,6 +107,59 @@ function validPairs(p, n) {
     p.every((x,i) => Number.isSafeInteger(x) && x >= 0 && (!(i%2) || x <= 100*p[i-1])) &&
     p[0]+p[2]+p[4]+p[6] <= n;
 }
+// Same dates, same batch, no new identifiers. Keep only marginal counts
+// per Beijing day. Never split an old total in proportion to today's counts.
+function addDayTotals(p,day,chars,scores,platforms,versions){
+  if(!p.daily?.some(([d])=>d===day))return;
+  const map=p.byDate??={};
+  for(const key of Object.keys(map))if(!p.daily.some(([d])=>String(d)===key))delete map[key];
+  const r=map[day]??={chars:0,scores:Array(101).fill(0),detections:0};
+  if(versions?.length)mergeVersions(r,versions);
+  if(platforms?.length){
+    r.platforms??=Array(8).fill(0);
+    platforms.forEach((v,i)=>r.platforms[i]+=v);
+  }
+  if(typeof scores==="number"){r.scores[scores]++;r.detections++;}
+  else scores.forEach((v,i)=>{r.scores[i]+=v;r.detections+=v;});
+  r.chars+=chars;
+}
+function dateRows(p,b){
+  if(!p.byDate||b.daily.length<2)return;
+  const rows=[];
+  for(const [day,n] of b.daily){
+    const r=p.byDate[day];
+    if(r?.detections!==n)return;
+    const v=(b.versions||[]).map(a=>r.versions?.find(x=>x.extensionVersion===a.extensionVersion&&x.modelVersion===a.modelVersion)?.count||0);
+    rows.push([r.chars,r.scores,b.platforms?r.platforms||Array(8).fill(0):[],v]);
+  }
+  return rows;
+}
+function validDateRows(b){
+  if(!Array.isArray(b.datedStats)||!b.daily||b.daily.length<2||b.daily.length!==b.datedStats.length)return false;
+  const scores=b.scores.slice(),sites=b.platforms?.slice()||[],versions=(b.versions||[]).map(r=>r.count);
+  const take=(left,a)=>Array.isArray(a)&&left.length===a.length&&a.every((n,i)=>Number.isSafeInteger(n)&&n>=0&&(left[i]-=n)>=0);
+  let chars=b.chars;
+  for(const [i,row] of b.datedStats.entries()){
+    if(!Array.isArray(row)||row.length!==4)return false;
+    const [c,s,p,v]=row,n=b.daily[i][1];
+    if(!Number.isSafeInteger(c)||c<n||c>n*LIMITS.each||(chars-=c)<0||
+       !take(scores,s)||s.reduce((n,x)=>n+x,0)!==n||
+       !take(sites,p)||(p.length&&!validPairs(p,n))||!take(versions,v)||v.reduce((n,x)=>n+x,0)>n)return false;
+  }
+  return !chars&&![...scores,...sites,...versions].some(Boolean);
+}
+// An early attempt explicitly declined before ingestion rejoins pending counts.
+function restoreDateRows(p,b){
+  for(const [i,[day,n]] of (b.daily||[]).entries()){
+    if(n===b.detections)addDayTotals(p,day,b.chars,b.scores,b.platforms,b.versions);
+    else if(b.datedStats){
+      const [chars,scores,sites,v]=b.datedStats[i];
+      const versions=v.map((count,j)=>({...b.versions[j],count})).filter(r=>r.count);
+      addDayTotals(p,day,chars,scores,sites,versions);
+    }
+  }
+}
+
 export function discardTiming(key){
   const name=key===POST_TIME?POST_QUEUE:QUEUE;
   const q=JSON.parse(localStorage.getItem(name));
@@ -121,7 +174,11 @@ export function discardPlatforms() {
     const q = JSON.parse(localStorage.getItem(QUEUE));
     const parts = [...pendingCounts(q),q?.batch];
     if (!parts.some(part => part && Object.hasOwn(part,"platforms"))) return;
-    for (const part of parts) delete part?.platforms;
+    for (const part of parts) {
+      delete part?.platforms;
+      for(const r of Object.values(part?.byDate||{}))delete r.platforms;
+      for(const row of part?.datedStats||[])row[2]=[];
+    }
     localStorage.setItem(QUEUE,JSON.stringify(q));
   } catch { localStorage.removeItem(QUEUE); }
 }
@@ -322,12 +379,15 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       if (!q.partialBJ.includes(bj)) a.daily = combineDays(bj,a.daily,[[bj,1,Number(fresh)]]);
     }
     // Only the new observation is tagged. Do not backfill a pending batch from local history.
+    let site;
     if (google && platformSharing() && source) {
       if (!validPairs(a.platforms,a.detections)) a.platforms=Array(8).fill(0);
       const i = source==="zhihu"?0:source==="bili"?2:source==="douban"?4:6;
+      if(segmented){site=Array(8).fill(0);site[i]=1;site[i+1]=score;}
       a.platforms[i]++;
       a.platforms[i+1]+=score;
     }
+    if(segmented&&calendar)addDayTotals(a,bj,chars,score,site,trackVersion?[version]:[]);
     if (dated) addDated(a,time);
     else if (segmented) tick(a,time);
     if (calendar && trackVersion) mergeVersions(a, [version]);
@@ -372,7 +432,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // What the collector accepts. Anything else in the queue was written by another version: start over.
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "minutes" && k !== "minuteDays" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
+    const keys = Object.keys(batch).filter(k => k !== "datedStats" && k !== "minutes" && k !== "minuteDays" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -497,6 +557,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         const daily = !pilot && calendarFor(q.pending,time);
         if (daily) {
           q.batch.daily = daily;
+          if(independent&&daily.length>1)q.batch.datedStats=dateRows(q.pending,q.batch);
           if(independent && allowedSince(COUNT_TIME)!==Infinity){
             const rows=datedRows(q.pending,time,daily);
             if(validDated(rows,detections,daily)){
@@ -540,6 +601,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     }
     if (!google || !independent || q.batch.schema!==4 || allowedSince(COUNT_TIME)===Infinity ||
         !q.batch.daily || q.batch.minutes || !validDated(q.batch.minuteDays,q.batch.detections,q.batch.daily)) delete q.batch.minuteDays;
+    if (!independent || !google || q.batch.schema!==4 || !validDateRows(q.batch)) delete q.batch.datedStats;
     if (!independent || !Number.isInteger(q.batch.userGap) || q.batch.userGap<1 || q.batch.userGap>31 ||
         !q.batch.daily?.some(r=>r[2])) delete q.batch.userGap;
     if (google && q.batch.schema === 6 && !wellFormed(q.batch, time)) withoutPosts(q.batch);
@@ -596,11 +658,12 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       // An older gateway rejects unknown fields before forwarding (400), or
       // the optional counters put a full batch over the body limit (413).
       // Keep the original id and schedule. A timeout never changes a retry.
-      if ((q.batch.minuteDays || q.batch.minutes || q.batch.userGap || q.batch.versions) && ((signed && (r.status === 400 || r.status === 413)) ||
+      if ((q.batch.datedStats || q.batch.minuteDays || q.batch.minutes || q.batch.userGap || q.batch.versions) && ((signed && (r.status === 400 || r.status === 413)) ||
           reply?.error === "invalid" || reply?.error === "size")) {
         const saved = read();
         if (saved?.batch?.id === q.batch.id) {
-          if (saved.batch.minuteDays) delete saved.batch.minuteDays;
+          if (saved.batch.datedStats) delete saved.batch.datedStats;
+          else if (saved.batch.minuteDays) delete saved.batch.minuteDays;
           else if (saved.batch.minutes) delete saved.batch.minutes;
           else if (saved.batch.userGap) delete saved.batch.userGap;
           else delete saved.batch.versions;
@@ -630,6 +693,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         restoreMinutes(p,b.minutes);
         if(allowedSince(COUNT_TIME)!==Infinity)restoreDated(p,b.minuteDays);
         if(b.daily) p.daily = combineDays(bjDay(now()),b.daily,p.daily);
+        restoreDateRows(p,b);
         b.scores.forEach((n,i)=>p.scores[i]+=n);
         if(relay)deferTimings(saved);
         saved.next=saved.regularAt;

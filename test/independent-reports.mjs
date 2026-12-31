@@ -140,6 +140,7 @@ values.clear();
 values.set(POSTS,"1");
 add(5);
 const old=q();
+delete old.pending.byDate;
 delete old.pending.clock; // pre-1.9.0 legacy mixed batch
 Object.assign(old.pending,{builds:[build],posts:[post(6)]});
 const frozen={schema:6,install:crypto.randomUUID(),id:crypto.randomUUID(),...old.pending,posts:[post(7)]};
@@ -303,6 +304,10 @@ assert.equal(second.manual,25);
 assert.deepEqual(second.versions,[{extensionVersion:"1.8.1",modelVersion:"0.9",count:55}]);
 assert.deepEqual(second.platforms,[25,1250,0,0,30,300,0,0]);
 assert.deepEqual(second.daily,[[beijing(start),25,0],[beijing(time),30,1]]);
+assert.deepEqual(second.datedStats.map(([c,s,p,v])=>[c,s[10],s[50],p,v]),[
+  [7500,0,25,[25,1250,0,0,0,0,0,0],[25]],
+  [6900,30,0,[0,0,0,0,30,300,0,0],[30]]
+]);
 assert.equal(second.activeDays,1);
 assert.equal(second.userGap,1);
 assert.notEqual(second.id,sent[0].id);
