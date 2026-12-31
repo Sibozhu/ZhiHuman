@@ -1,5 +1,5 @@
-// Explicitly enabled, one switch per existing sharing scope. The grant time
-// prevents late metadata from dating a result produced before consent.
+// Keep the start set by an earlier version or by the corresponding sharing
+// switch. Late metadata cannot date a result produced before that start.
 export const COUNT_TIME = "dated-counts-v1", POST_TIME = "dated-posts-v1";
 export function allowedSince(key) {
   try { const t=Number(localStorage.getItem(key)); return Number.isSafeInteger(t)&&t>0?t:Infinity; }

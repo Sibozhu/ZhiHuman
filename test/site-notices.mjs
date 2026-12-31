@@ -185,7 +185,7 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   assert.deepEqual(ids, ["local", "stats", "firefox", "adaptive", "sync-pilot", "usage", "dated-time", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
   assert.equal((POLICY.match(/<details\b/g) ?? []).length, ids.length-1);
   const dated=POLICY.split('id="dated-time"')[1].split('id="platforms"')[0];
-  for(const rule of [/分别允许/, /90 天/, /每 24 小时最多/, /满 5 条/, /不带帖子或安装编号/])assert.match(dated,rule);
+  for(const rule of [/随对应分享开关启停/, /升级保留原有选择/, /不补录历史/, /90 天/, /每 24 小时最多/, /满 5 条/, /不带帖子或安装编号/])assert.match(dated,rule);
   const adaptive = POLICY.split('id="adaptive"')[1].split('id="sync-pilot"')[0];
   for(const rule of [/提前回传随使用统计默认开启/, /Cloudflare/, /50 次新检测/, /5～10 分钟/, /150 次/, /1～3 分钟/, /独立分享的版本中，帖子分享不影响提前回传/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
   assert.doesNotMatch(adaptive, /关掉提前回传|「允许提前回传一批」默认关闭/);

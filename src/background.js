@@ -106,7 +106,7 @@ const mark = (before) => (marking = marking.then(before).then(markNews).catch((e
 // reports "install" each time the add-on is loaded again, with its storage kept: a record already there stays.
 // Only the first welcome tab can claim this once. No persisted permission to
 // start downloads on restart, manual navigation, update or Firefox reload.
-let firstWelcome;
+let firstWelcome, initialSettings;
 // The install tab only makes the request. Finish handing it to the model host
 // even if the reader closes that tab before the host has been created.
 let prepareInstall = async (upgrade = false) => {
@@ -122,12 +122,20 @@ let prepareInstall = async (upgrade = false) => {
 };
 export function useLocalHost(prepare) { prepareInstall = prepare; }
 ext.runtime.onMessage.addListener((m, sender, respond) => {
-  if (m?.type !== "first-download" || sender.url !== ext.runtime.getURL("welcome.html")) return;
-  const tab = firstWelcome;
+  const settings = m?.type === "initial-settings";
+  if ((!settings && m?.type !== "first-download") || sender.url !== ext.runtime.getURL("welcome.html")) return;
+  // Only the install tab may claim each action once. A paused or bundled
+  // model must not prevent the tab from initializing sharing defaults.
+  const tab = settings ? initialSettings : firstWelcome;
   if (!tab) { respond(false); return; }
   tab.then(id => {
-    const ok = id != null && sender.tab?.id === id && tab === firstWelcome;
+    const ok = id != null && sender.tab?.id === id && tab === (settings ? initialSettings : firstWelcome);
     if (!ok) { respond(false); return; }
+    if (settings) {
+      initialSettings = null;
+      respond(true);
+      return;
+    }
     firstWelcome = null;
     if (!m.automatic) { respond(false); return; }
     prepareInstall().then(respond, () => respond(false));
@@ -142,7 +150,7 @@ ext.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
   }
   if (reason === "install") {
     const fresh = getSeen();
-    firstWelcome = ext.tabs.create({ url: ext.runtime.getURL("welcome.html") })
+    initialSettings = firstWelcome = ext.tabs.create({ url: ext.runtime.getURL("welcome.html") })
       .then(async tab => (await fresh) === null ? tab.id : null, () => null);
   }
   mark(reason === "install" ? async () => { if ((await getSeen()) === null) await setSeen(VERSION); } : undefined);
