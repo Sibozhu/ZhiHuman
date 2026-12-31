@@ -310,6 +310,7 @@ try {
     const put = (detections) => panel.evaluate((n) => {
       const scores = Array(101).fill(0); scores[50] = n;
       const q = JSON.parse(localStorage.getItem("outbox-cloud-v4") || "null") ?? { next: Date.now() + 86400000 };
+      q.wholeOnly = true;
       q.pending = { detections: n, manual: 0, chars: 300 * n, activeDays: 1, scores };
       localStorage.setItem("outbox-cloud-v4", JSON.stringify(q));
       dispatchEvent(new StorageEvent("storage", { key: "outbox-cloud-v4" }));

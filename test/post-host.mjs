@@ -48,6 +48,29 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   ok("only confirmed full results without truncation contribute a local bin, even with sharing off");
 }
 
+{ // A finished job can still cover only a prefix. Neither half is enough alone.
+  const h = setup({ name: "zhihu-feed", platform: "zhihu" }), p = h.connect();
+  for (const [i, [sc, page, cut]] of [
+    ["head", {}], ["excerpt", {}], [undefined, {}], ["full", {}, true],
+    ["full", {scope:"head"}], ["full", {scope:"excerpt"}],
+    ["full", {x:{truncated:true}}], ["full", {total:9000}]
+  ].entries()) {
+    const key = "answer:" + i;
+    p.say({type:"score", key, paragraphs:short("甲"+i), sc});
+    await tick(); h.work(cut);
+    p.say({type:"post",key,page:zhihuPage(i,page)});
+    assert.equal(h.records.length,0, "unconfirmed or partial result " + i);
+  }
+  const key="answer:10";
+  p.say({type:"score",key,paragraphs:short("首"),sc:"head"}); await h.finish();
+  p.say({type:"post",key,page:zhihuPage(10,{scope:"head"})});
+  p.say({type:"score",key,paragraphs:long("全"),sc:"full"}); await h.finish();
+  p.say({type:"post",key,page:zhihuPage(10)});
+  assert.deepEqual(h.records.map(r=>[r.id,r.scope]),[["10","full"]]);
+  assert.equal(p.results().filter(r=>!r.partial).length,10);
+  ok("prefix and truncated outputs stay local, a subsequent whole score can be shared");
+}
+
 { // The record itself.
   const fact = { s: 37, c: 500, sents: 9, fp: "ab".repeat(12) }, now = Date.UTC(2026, 11, 15, 12);
   assert.deepEqual(hostRecord(zhihuPage(1), fact, now), { ...zhihuPage(1), s: 37, c: 500, sents: 9, fp: "ab".repeat(12), day: Math.floor(now / DAY) });
@@ -73,7 +96,7 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   const h = setup({ name: "zhihu-feed", platform: "zhihu" }), p = h.connect(), secret = h.connect(true);
   assert.deepEqual([p.sent[0].type, p.sent[0].posts, secret.sent[0].posts], ["hello", true, false], "a private window is never told to send");
   const text = short("a");
-  p.say({ type: "score", key: "answer:1", paragraphs: text, meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:1", paragraphs: text, meta: {} }); await h.finish();
   assert.deepEqual(p.results().map((m) => [m.key, !!m.partial, !!m.cached, m.result.pct]), [["answer:1", false, false, 20]]);
   assert.deepEqual(h.records, [], "nothing until the page says what it shows");
   p.say({ type: "post", key: "answer:1", page: zhihuPage(1, { s: 99, text: "正文" }) });
@@ -83,42 +106,42 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   p.say({ type: "post", key: "answer:1", page: zhihuPage(1) });
   assert.equal(h.records.length, 1, "one record per result");
   // Asked again: the host has the result already. No new detection, no record.
-  p.say({ type: "score", key: "answer:1", paragraphs: text, meta: {} }); await tick();
+  p.say({ type: "score", sc: "full", key: "answer:1", paragraphs: text, meta: {} }); await tick();
   assert.equal(p.results().at(-1).cached, true);
   p.say({ type: "post", key: "answer:1", page: zhihuPage(1) });
   assert.equal(h.records.length, 1, "a cache hit makes no record");
   // The same words spaced and split differently are another detection with the same fingerprint; other words are not.
   const respaced = [` ${text[0].slice(0, 300)}  `, `${text[0].slice(300)}　`];
-  p.say({ type: "score", key: "answer:2", paragraphs: respaced, meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:2", paragraphs: respaced, meta: {} }); await h.finish();
   p.say({ type: "post", key: "answer:2", page: zhihuPage(2) });
-  p.say({ type: "score", key: "answer:3", paragraphs: short("b"), meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:3", paragraphs: short("b"), meta: {} }); await h.finish();
   p.say({ type: "post", key: "answer:3", page: zhihuPage(3) });
   assert.deepEqual(h.records.map((r) => r.id), ["1", "2", "3"]);
   assert.equal(h.records[1].fp, expected.fp); assert.notEqual(h.records[2].fp, expected.fp);
   // A long text: its first part is shown early, and only the whole result makes a record, about the whole text.
   const whole = long("c");
-  p.say({ type: "score", key: "answer:4", paragraphs: whole, meta: {} }); await tick(); h.work(); await tick();
+  p.say({ type: "score", sc: "full", key: "answer:4", paragraphs: whole, meta: {} }); await tick(); h.work(); await tick();
   assert.equal(p.results().at(-1).partial, true);
   p.say({ type: "post", key: "answer:4", page: zhihuPage(4) });
   assert.equal(h.records.length, 3, "a first-part result makes no record");
   await h.finish();
   assert.deepEqual([p.results().at(-1).key, !!p.results().at(-1).partial], ["answer:4", false]);
-  p.say({ type: "post", key: "answer:4", page: zhihuPage(4, { scope: "head", total: 99999 }) });
-  assert.deepEqual([h.records.length, h.records[3].c, h.records[3].fp, h.records[3].total, h.records[3].sents], [4, countTextChars(whole.join("\n")), fp(whole), 99999, 6]);
+  p.say({ type: "post", key: "answer:4", page: zhihuPage(4) });
+  assert.deepEqual([h.records.length, h.records[3].c, h.records[3].fp, h.records[3].total, h.records[3].sents], [4, countTextChars(whole.join("\n")), fp(whole), undefined, 6]);
   // The page must be talking about the post it asked to have scored, on this platform.
-  p.say({ type: "score", key: "answer:5", paragraphs: short("d"), meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:5", paragraphs: short("d"), meta: {} }); await h.finish();
   p.say({ type: "post", key: "answer:5", page: zhihuPage(6) });
   p.say({ type: "post", key: "answer:5", page: zhihuPage(5) });
-  p.say({ type: "score", key: "answer:6", paragraphs: short("e"), meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:6", paragraphs: short("e"), meta: {} }); await h.finish();
   p.say({ type: "post", key: "answer:6", page: { p: "douban", t: "movie", id: "6", scope: "full", where: "list" } });
-  p.say({ type: "score", key: "answer:7", paragraphs: short("f"), meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:7", paragraphs: short("f"), meta: {} }); await h.finish();
   p.say({ type: "post", key: "answer:7", page: zhihuPage(7, { title: "长".repeat(121) }) });
   p.say({ type: "post", key: "answer:8", page: zhihuPage(8) });
   p.say({ type: "post", key: 5, page: zhihuPage(5) }); p.say({ type: "post" });
   assert.equal(h.records.length, 4, "another post, another platform, a page part the contract refuses, a key never scored: no record, and the facts are used up");
   // A private window: scored, shown, never recorded, never counted.
   const counted = h.usage.length;
-  secret.say({ type: "score", key: "answer:9", paragraphs: short("g"), meta: {} }); await h.finish();
+  secret.say({ type: "score", sc: "full", key: "answer:9", paragraphs: short("g"), meta: {} }); await h.finish();
   assert.equal(secret.results().length, 1);
   secret.say({ type: "post", key: "answer:9", page: zhihuPage(9) });
   assert.deepEqual([h.records.length, h.usage.length], [4, counted]);
@@ -129,7 +152,7 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   assert.equal(h.records.length, 4);
   // Two tabs showing the same answer share one detection; each may say what it shows (the queue keeps one per post).
   const tab = h.connect(), same = short("i");
-  p.say({ type: "score", key: "answer:11", paragraphs: same, meta: {} }); tab.say({ type: "score", key: "answer:11", paragraphs: same, meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:11", paragraphs: same, meta: {} }); tab.say({ type: "score", sc: "full", key: "answer:11", paragraphs: same, meta: {} }); await h.finish();
   p.say({ type: "post", key: "answer:11", page: zhihuPage(11) }); tab.say({ type: "post", key: "answer:11", page: zhihuPage(11, { where: "page" }) });
   assert.deepEqual(h.records.slice(4).map((r) => [r.id, r.where]), [["11", "list"], ["11", "page"]]);
   // What the reader did afterwards.
@@ -142,8 +165,8 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   // The reader stops sharing: pages are told, and a result that was waiting for its page part is forgotten. Two
   // results wait. The page part of the first arrives while sharing is off, which uses its facts up either way;
   // nothing is said about the second until sharing is on again, so only the forgetting stands between it and a record.
-  p.say({ type: "score", key: "answer:12", paragraphs: short("j"), meta: {} }); await h.finish();
-  p.say({ type: "score", key: "answer:15", paragraphs: short("m"), meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:12", paragraphs: short("j"), meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:15", paragraphs: short("m"), meta: {} }); await h.finish();
   h.share(false);
   assert.deepEqual([p.sent.at(-1).type, p.sent.at(-1).posts], ["enabled", false]);
   p.say({ type: "post", key: "answer:12", page: zhihuPage(12) });
@@ -153,9 +176,9 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   p.say({ type: "post", key: "answer:12", page: zhihuPage(12) });
   p.say({ type: "post", key: "answer:15", page: zhihuPage(15) });
   assert.equal(h.records.length, 6, "what was scored before the reader stopped sharing makes no record after sharing is on again");
-  p.say({ type: "score", key: "answer:13", paragraphs: short("k"), meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:13", paragraphs: short("k"), meta: {} }); await h.finish();
   h.share(false);
-  p.say({ type: "score", key: "answer:14", paragraphs: short("l"), meta: {} }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "answer:14", paragraphs: short("l"), meta: {} }); await h.finish();
   p.say({ type: "post", key: "answer:14", page: zhihuPage(14) });
   assert.deepEqual([h.records.length, h.acts.length], [6, 1], "nothing while off, nothing afterwards for what was scored before or while it was off");
   p.close(); tab.close(); secret.close();
@@ -166,15 +189,15 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   const BV = "BV1xx411c7mD", page = (more = {}) => ({ p: "bili", t: "video", id: BV, title: "在家做面包", n: { view: 120000, like: 0 }, x: { subtitle: "asr" }, scope: "full", where: "list", ...more });
   const h = setup({ name: "bili-feed", platform: "bili", remember: { load: () => ({}), put: () => {}, clear: () => {}, statusTtlMs: 1e9 } });
   const reader = h.connect(), rider = h.connect(), text = short("v");
-  reader.say({ type: "score", key: `bili:${BV}`, paragraphs: text, meta: {} }); await tick();
-  rider.say({ type: "score", key: `bili:${BV}`, paragraphs: text, meta: {} }); await h.finish();
+  reader.say({ type: "score", sc: "full", key: `bili:${BV}`, paragraphs: text, meta: {} }); await tick();
+  rider.say({ type: "score", sc: "full", key: `bili:${BV}`, paragraphs: text, meta: {} }); await h.finish();
   assert.equal(h.posted.length, 1, "scored once");
   assert.deepEqual([reader.results().length, rider.results().length], [1, 1]);
   rider.say({ type: "post", key: `bili:${BV}`, page: page({ title: "别的标题" }) });
   assert.deepEqual(h.records, []);
   reader.say({ type: "post", key: `bili:${BV}`, page: page({ where: "page" }) });
   assert.deepEqual(h.records, [{ ...page({ where: "page" }), s: 20, c: countTextChars(text.join("\n")), sents: 2, fp: fp(text), day: today() }]);
-  reader.say({ type: "score", key: "bili:BV1xx411c7mE", paragraphs: short("w"), meta: {} }); await h.finish();
+  reader.say({ type: "score", sc: "full", key: "bili:BV1xx411c7mE", paragraphs: short("w"), meta: {} }); await h.finish();
   reader.say({ type: "post", key: "bili:BV1xx411c7mE", page: page() });
   assert.equal(h.records.length, 1, "the record must name the video that was scored");
   reader.say({ type: "post-act", post: `bili:video:${BV}`, act: "clicked" });
@@ -186,16 +209,16 @@ const zhihuPage = (id, more = {}) => ({ p: "zhihu", t: "answer", id: String(id),
   const page = (id, more = {}) => ({ p: "douban", t: "movie", id: String(id), title: "一部慢电影", author: { id: "viewer_a", name: "看电影的人" }, n: { like: 1203, comment: 0 }, x: { stars: 4, subject: "6078003" }, scope: "full", where: "list", ...more });
   const h = setup({ name: "douban-feed", platform: "douban", staged: false, scoreIdentity: (chunks, meta) => JSON.stringify([meta.scope, chunks]) });
   const p = h.connect(), secret = h.connect(true), text = long("r");
-  p.say({ type: "score", key: "card-1", paragraphs: text, meta: { scope: "full" } }); await h.finish();
+  p.say({ type: "score", sc: "full", key: "card-1", paragraphs: text, meta: { scope: "full" } }); await h.finish();
   p.say({ type: "post", key: "card-1", page: page(101, { act: "folded" }) });
   assert.deepEqual(h.records, [{ ...page(101, { act: "folded" }), s: 20, c: countTextChars(text.join("\n")), sents: 6, fp: fp(text), day: today() }]);
   // The review's own page, opened next: the same text, already scored.
-  p.say({ type: "score", key: "page-1", paragraphs: text, meta: { scope: "full" } }); await tick();
+  p.say({ type: "score", sc: "full", key: "page-1", paragraphs: text, meta: { scope: "full" } }); await tick();
   assert.equal(p.results().at(-1).cached, true);
   p.say({ type: "post", key: "page-1", page: page(101, { where: "page" }) });
-  secret.say({ type: "score", key: "card-2", paragraphs: short("s"), meta: { scope: "full" } }); await h.finish();
+  secret.say({ type: "score", sc: "full", key: "card-2", paragraphs: short("s"), meta: { scope: "full" } }); await h.finish();
   secret.say({ type: "post", key: "card-2", page: page(102) });
-  p.say({ type: "score", key: "card-3", paragraphs: short("t"), meta: { scope: "excerpt" } }); await h.finish();
+  p.say({ type: "score", sc: "excerpt", key: "card-3", paragraphs: short("t"), meta: { scope: "excerpt" } }); await h.finish();
   p.say({ type: "post", key: "card-3", page: zhihuPage(3) });
   assert.equal(h.records.length, 1);
   ok("douban: a record for the detection, none for its reuse, a private window or another platform's post");

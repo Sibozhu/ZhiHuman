@@ -418,7 +418,7 @@ for (const [status, answer] of Object.entries(proxies)) {
 {
   const posts = () => queue().pending.posts;
   // The yes given to the comparison experiment of an earlier build is not a yes to this, and nothing of that
-  // experiment stays: not its keys, not its reports, and a batch that carried reports goes as plain counts.
+  // experiment stays: not its keys, not its reports, and a batch with untraceable coverage stays out of analytics.
   mem.clear(); mem.set(SHARE, "1"); mem.set("post-comparison-v1", "1"); mem.set("automatic-detail-v1", "1");
   const old = { schema: 5, id: "0f8fad5b-d9cb-469f-a165-70867728950e", install: "7c9e6679-7425-40de-944b-e07fc1f90ae7", detections: 5, manual: 0, activeDays: 1, chars: 1500,
     scores: Array(101).fill(0).map((_, i) => (i === 50 ? 5 : 0)), samples: [{ type: "answer", id: "12345", action: "collapsed", score: 10, topic: "科技", likes: 3 }] };
@@ -428,7 +428,9 @@ for (const [status, answer] of Object.entries(proxies)) {
   const c0 = collector(), box0 = store.outbox(URL_, c0.send, now);
   await box0.flush();
   assert.deepEqual([mem.has("post-comparison-v1"), mem.has("automatic-detail-v1")], [false, false]);
-  assert.deepEqual([c0.calls.length, c0.calls[0].schema, c0.calls[0].id, c0.calls[0].samples], [1, 4, old.id, undefined], "the waiting batch keeps its id and goes without the reports");
+  assert.equal(c0.calls.length, 0, "the old aggregate cannot establish whole coverage");
+  assert.equal(queue().install, old.install);
+  assert.equal(queue().pending.detections, 0);
   // Read as JSON, key by key: the queue's own numbers (its random times, its ids) can hold any run of digits.
   {
     const left = JSON.parse(mem.get(QUEUE)), keys = [], values = [];

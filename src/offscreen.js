@@ -31,7 +31,7 @@ function record(source, chars, pct, manual = false, full = false, completedAt = 
   try {
     if (source === "clear") { outgoing.clear(); forgetCovers(); }
     recordLocal(source, chars, new Date(completedAt), manual, full ? pct : null);
-    if (Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual, source, completedAt);
+    if (full === true && Object.hasOwn(SOURCES, source)) outgoing.add(chars, pct, manual, source, completedAt);
     if (endpoint) schedulePulse();
   } catch { /* Statistics must not interrupt inference. */ }
 }

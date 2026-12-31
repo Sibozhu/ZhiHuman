@@ -742,17 +742,17 @@ try {
     await panel.evaluate((q) => { localStorage.setItem("share-cloud-v4", "1"); localStorage.setItem("share-posts-v1", "1"); localStorage.setItem("stats-notice-v2", "1"); localStorage.setItem("outbox-posts-v1",JSON.stringify({next:q.next,pending:{builds:q.pending.builds,posts:q.pending.posts}}));
       delete q.pending.builds;delete q.pending.posts;
       localStorage.setItem("outbox-cloud-v4", JSON.stringify(q)); },
-      { next: Date.now() + 3600000, pending: { detections: 9, manual: 0, chars: 2700, activeDays: 1, scores: Array(101).fill(0), builds: [made], posts: all } });
+      { wholeOnly:true, next: Date.now() + 3600000, pending: { detections: 9, manual: 0, chars: 2700, activeDays: 1, scores: Array(101).fill(0), builds: [made], posts: all } });
     const worker = await (await browser.waitForTarget(t => t.type() === "service_worker" && t.url().endsWith("/background.js"))).worker();
     await worker.evaluate(() => chrome.runtime.sendMessage({ type: "pulse-due" }).catch(() => {}));
     await pause(300);
-    assert.deepEqual(await waitingPosts(), all, "the model host's check of the queue keeps every record with a day in the window");
+    assert.deepEqual(await waitingPosts(), [good(1),good(2)], "upgrade keeps only records with a confirmed full scope");
     await reopen(panel);
     await panel.click("#btn-settings");
     assert.deepEqual([await visible(panel, "#community"), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled]))],
       [true, [[true, false], [true, false]]], "both switches work regardless of queue contents");
     await noPostList(panel);
-    assert.deepEqual(await waitingPosts(), all);
+    assert.deepEqual(await waitingPosts(), [good(1),good(2)]);
     await panel.click("#share-posts");
     assert.equal(await store(panel, "outbox-posts-v1"), null, "turning sharing off clears the independent queue");
     assert.equal((await queue(panel)).pending.detections, 9, "usage counts stay intact");
@@ -845,6 +845,21 @@ try {
       const later = await queue(panel);
       assert.deepEqual([later.pending.posts, later.pending.detections], [undefined, 3], "reused results are neither detections nor records");
       await again.close();
+      // Real engine port. Partial and older unlabelled completions still update
+      // local activity. Neither can influence any field of the outgoing queue.
+      const total=await panel.evaluate(()=>JSON.parse(localStorage.getItem("activity-v1")).total);
+      await panel.evaluate(()=>{
+        const engine=chrome.runtime.connect({name:"engine"});
+        window.engineTest=engine;
+        for(const full of [false,undefined])engine.postMessage({t:"activity",source:"zhihu",chars:900,pct:99,full});
+      });
+      await panel.waitForFunction(n=>JSON.parse(localStorage.getItem("activity-v1")).total===n+2, {timeout:5000}, total);
+      assert.deepEqual((await queue(panel)).pending,later.pending,"a prefix must not affect counts, characters, bins, versions or minutes");
+      await panel.evaluate(()=>window.engineTest.postMessage({t:"activity",source:"zhihu",chars:330,pct:0,full:true}));
+      await panel.waitForFunction(()=>JSON.parse(localStorage.getItem("outbox-cloud-v4")).pending.detections===4,{timeout:5000});
+      const after=(await queue(panel)).pending;
+      assert.deepEqual([after.chars-later.pending.chars,after.scores[0]-later.pending.scores[0]],[330,1]);
+      await panel.evaluate(()=>window.engineTest.disconnect());
     });
     const postQueue=async panel=>JSON.parse(await store(panel,"outbox-posts-v1"));
     // The reader agreed first and reads afterwards.
