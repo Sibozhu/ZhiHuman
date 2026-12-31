@@ -1,7 +1,9 @@
 import { firefoxConsent } from "./firefox-consent.js";
 import { DOWNLOAD_STATE, downloadState, manualReason } from "./first-download.js";
 import { ext } from "./ext.js";
-import { statsPrivacyPath, endpoint, pilot, gate, sharing, SHARE } from "./community.js";
+import { statsPrivacyPath, endpoint, pilot, gate, independent, sharing, SHARE, NOTICE } from "./community.js";
+import { COUNT_TIME } from "./report_dates.js";
+import { setDatedSharing, usageText } from "./sharing_settings.js";
 import { modelStatus } from "./modelstore.js";
 import { BILI_SITES, grantedSites } from "./bilibili_sites.js";
 import { COLUMN_ORIGINS } from "./zhihu_column.js";
@@ -142,6 +144,10 @@ function privacy() {
   $("privacy").hidden = $("privacy").previousElementSibling.hidden = false;
   $("privacy").querySelector("span").textContent = active ? "使用统计已开启" : "使用统计已关闭";
   $("stats-note").hidden = false;
+  if (independent && active) {
+    $("stats-note").firstChild.textContent = "使用统计已开启，" + usageText(true, firefoxConsent.active) + "不想分享，可以在侧边栏关闭。";
+    return;
+  }
   if (firefoxConsent.active) {
     $("stats-note").firstChild.textContent = active ? "经 Firefox 允许，使用统计包含浏览器类别、插件和模型版本、活跃日间隔、检测次数、日期、分钟分布、字数、分数分布和随机编号。可在侧边栏关闭。帖子分享需单独开启。" : "未分享使用统计。可以在侧边栏设置中开启，需 Firefox 允许。";
     return;
@@ -153,10 +159,19 @@ function privacy() {
 const defaultNote = $("stats-note").firstChild.textContent;
 $("stats-what").href = new URL(statsPrivacyPath(navigator.userAgent) + "#stats", __SITE__).href;
 $("privacy").addEventListener("click", () => $("details").showModal());
+async function initializeSharing() {
+  if (!independent || !await ext.runtime.sendMessage({type:"initial-settings"})) return;
+  if (firefoxConsent.active && !await firefoxConsent.read()) return;
+  if (sharing() && localStorage.getItem(SHARE) === null && localStorage.getItem(NOTICE) === null) {
+    setDatedSharing(COUNT_TIME, true);
+    privacy();
+  }
+}
+initializeSharing().catch(() => {}); // No install proof or storage: keep existing defaults.
 if (firefoxConsent.active) firefoxConsent.watch(privacy);
 privacy();
 window.addEventListener("storage", e => {
   if (e.key === DOWNLOAD_STATE) explain(e.newValue || "removed");
-  if (e.key === SHARE || !e.key) privacy();
+  if (e.key === SHARE || e.key === COUNT_TIME || !e.key) privacy();
   if (["feed", "bili-feed", "douban-feed"].includes(e.key) || !e.key) readAccess();
 });

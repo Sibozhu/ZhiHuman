@@ -26,6 +26,7 @@ async function open(dir, run) {
   try {
     const id = await browser.installExtension(dir);
     const welcome = await (await browser.waitForTarget(t => t.url() === `chrome-extension://${id}/welcome.html`)).asPage();
+    if (dir === join(temp, "store")) await welcome.waitForFunction(() => Number(localStorage.getItem("dated-counts-v1")) > 0);
     const note = await welcome.$eval("#stats-note", e => e.hidden ? null : e.textContent);
     if (note) {
       await welcome.setViewport({ width: 360, height: 760 });
@@ -56,7 +57,7 @@ const shot = async (panel, name) => { if (shots) await panel.screenshot({ path: 
 const TIMING = /上次|下次|待发 ?\d|满 ?\d|\d+ ?次|\d+ ?条|小时|分钟|送达/;
 const quiet = async (panel) => {
   const words = await panel.evaluate(() => ["#share-counts-about", "#share-posts-about", "#share-progress", "#stats-note", "#posts-ask"].map((s) => document.querySelector(s)?.textContent ?? "").join(" | "));
-  assert.equal(TIMING.test(words.replaceAll("每 24 小时","").replaceAll("分钟分布","").replaceAll("按北京分钟汇总次数","")), false, words);
+  assert.equal(TIMING.test(words.replaceAll("每 24 小时","").replaceAll("分钟分布","").replaceAll("按北京日期和分钟","")), false, words);
 };
 const noPostList = async panel => {
   assert.equal(await panel.$("#waiting, #waiting-title, #waiting-list, #waiting-clear, #settings .post"), null);
@@ -300,11 +301,44 @@ try {
   }
   console.log("ok - packaging and the store check refuse a build of this version that did not have the counts on by default");
 
+  // Existing installs can have counts enabled implicitly, independent post sharing,
+  // or a legacy coupled opt-in. Rendering either page must never rewrite a preference.
+  await open(release, async panel => {
+    const keys = ["share-cloud-v4", "share-posts-v1", "dated-counts-v1", "dated-posts-v1", "stats-notice-v2"];
+    const since = String(Date.now() - 86400000);
+    for (const [counts, posts, ct, pt, expected] of [
+      [null, "0", null, null, [true, false]],
+      ["0", "0", null, null, [false, false]],
+      ["1", "1", since, null, [true, true]],
+      ["0", "independent", null, since, [false, true]],
+      ["1", "independent", null, since, [true, true]],
+      ["1", "independent", since, since, [true, true]],
+    ]) {
+      const before = [counts, posts, ct, pt, "1"];
+      await panel.evaluate((keys, values) => keys.forEach((k,i) => {
+        if (values[i] == null) localStorage.removeItem(k);
+        else localStorage.setItem(k, values[i]);
+      }), keys, before);
+      await panel.goto(new URL("welcome.html", panel.url()).href);
+      await panel.waitForFunction(() => !document.getElementById("privacy").hidden);
+      await panel.goto(new URL("sidepanel.html", panel.url()).href);
+      await panel.waitForFunction(() => !document.getElementById("share-counts").disabled);
+      assert.deepEqual(await panel.$$eval("#community .tog", els => els.map(e => e.checked)), expected);
+      assert.deepEqual(await panel.evaluate(ks => ks.map(k => localStorage.getItem(k)), keys), before);
+      assert.deepEqual(await panel.$$eval("#stats-note, #posts-ask", els => els.map(e => e.hidden)), [true, true]);
+      if (expected[0] && !ct) assert.match(await text(panel, "#share-counts-about"), /分钟分布不带日期/);
+      if (expected[1] && !pt) assert.match(await text(panel, "#share-posts-about"), /分钟分布不带日期/);
+    }
+    await panel.evaluate(() => document.getElementById("share-counts").click());
+    assert.deepEqual(await panel.evaluate(ks => ks.map(k => localStorage.getItem(k)), keys), ["0","independent",null,since,"1"]);
+  });
+  console.log("ok - silent upgrade: old switches, timing boundaries and notice survive reopening both pages");
+
   // 2a. Nobody chose anything: the counts are on, and the panel says so once, first thing, with a way out right
   // there. The question about posts is a separate matter and is not on screen with it: it comes the next time the
   // panel opens. "知道了", then "不用".
   await open(release, async (panel, note) => {
-    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、分钟分布、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。不想分享，可以在侧边栏关闭。详情");
+    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，分日时段保留 90 天。不想分享，可以在侧边栏关闭。详情");
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [true, false], "one card at a time");
     const tops = () => panel.evaluate(() => ["header", "#stats-note", "#btn-page", "#note-off"].map(s => document.querySelector(s).getBoundingClientRect()).map((r, i) => i === 3 ? r.bottom : r.top));
     const [head, card, main, end] = await tops();
@@ -317,7 +351,7 @@ try {
     assert.equal(await panel.$eval("#stats-note h2", e => e.textContent), "使用统计已开启");
     // What is sent and what for, in one sentence (the store asks for both on the card itself); the rest is on the
     // privacy page behind 「详情」.
-    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、分钟分布、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。不想分享，点「关闭」就好。详情");
+    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，分日时段保留 90 天。不想分享，点「关闭」就好。详情");
     assert.equal(/匿名/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "a batch with an installation number is not called anonymous");
     assert.deepEqual(await panel.$$eval("#stats-note button", els => els.map(e => e.textContent)), ["知道了", "关闭"]);
     assert.deepEqual(await panel.$$eval("a.stats-what", els => els.map(e => [e.parentElement.closest("[id]").id, e.textContent, /privacy\/#stats$/.test(e.href)])),
@@ -346,7 +380,7 @@ try {
     assert.equal(await store(panel, "share-posts-v1"), null);
     assert.match(await text(panel, "#community"), /分享使用统计\s*帮我们了解人乎用得怎么样：.*分享检测过的帖子信息\s*分享标题、.*默认关闭。.*详情/s);
     assert.equal(/基础统计/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "one name for the counts");
-    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含北京日期和次数、分钟分布、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。详情");
+    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，分日时段保留 90 天。详情");
     await panel.setViewport({width:320,height:760});
     await panel.evaluate(()=>{
       Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.copied=s;}}});
@@ -378,7 +412,7 @@ try {
     await panel.setViewport({width:360,height:760});
     // The second place where post records are agreed to says what the question says: the reader's own acts, the
     // fingerprint, and what it is for.
-    assert.equal(await text(panel, "#share-posts-about"), "分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。另按北京分钟汇总次数，不逐帖标时。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。详情");
+    assert.equal(await text(panel, "#share-posts-about"), "分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。按北京日期和分钟另发汇总，不逐帖标时，分日时段保留 90 天。默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。详情");
     assert.equal(/公开帖子|不含你的账号|不带安装编号/.test(await text(panel, "#community")), false);
     // No status line while nothing is wrong: nothing about when the first batch leaves or how much is waiting.
     assert.deepEqual([await visible(panel, "#share-progress"), await text(panel, "#share-progress")], [false, ""]);
@@ -402,8 +436,17 @@ try {
     }
     // The title and the switch itself do switch it.
     const flips = async (sel, sw) => { const was = await panel.$eval(sw, e => e.checked); await panel.click(sel); return [was, await panel.$eval(sw, e => e.checked)]; };
-    assert.deepEqual([await flips("label[for=share-posts]", "#share-posts"), await flips("#share-posts", "#share-posts"), await flips("label[for=share-counts]", "#share-counts"), await flips("#share-counts", "#share-counts")],
-      [[false, true], [true, false], [true, false], [false, true]]);
+    assert.deepEqual(await panel.$$eval('#community input[type="checkbox"]', els => els.map(e => e.id)), ["share-counts", "share-posts"]);
+    const dated = () => panel.evaluate(() => ["dated-counts-v1","dated-posts-v1"].map(k => Number(localStorage.getItem(k)) > 0));
+    assert.deepEqual(await dated(), [true, false]);
+    assert.deepEqual(await flips("label[for=share-posts]", "#share-posts"), [false, true]);
+    assert.deepEqual(await dated(), [true, true]);
+    assert.deepEqual(await flips("#share-posts", "#share-posts"), [true, false]);
+    assert.deepEqual(await dated(), [true, false]);
+    assert.deepEqual(await flips("label[for=share-counts]", "#share-counts"), [true, false]);
+    assert.deepEqual(await dated(), [false, false]);
+    assert.deepEqual(await flips("#share-counts", "#share-counts"), [false, true]);
+    assert.deepEqual(await dated(), [true, false]);
     await panel.evaluate(() => { for (const k of ["share-cloud-v4", "share-posts-v1", "outbox-cloud-v4"]) localStorage.removeItem(k); dispatchEvent(new StorageEvent("storage", {})); });
     assert.deepEqual([await stored(panel), await panel.$$eval("#share-counts, #share-posts", els => els.map(e => [e.checked, e.disabled]))], [[null, null, null, null], [[true, false], [false, false]]]);
     await panel.click("#btn-back");
@@ -419,7 +462,7 @@ try {
     await reopen(panel);
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, true]);
     assert.equal(await panel.$eval("#posts-ask h2", e => e.textContent), "也分享检测过的帖子信息？");
-    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。另按北京分钟汇总次数，不逐帖标时。每 24 小时最多单独发一批，关闭使用统计后仍会分享。详情"]);
+    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。按北京日期和分钟另发汇总，不逐帖标时，分日时段保留 90 天。每 24 小时最多单独发一批，关闭使用统计后仍会分享。详情"]);
     await quiet(panel);
     assert.equal(/公开帖子|不含你的账号/.test(await text(panel, "#posts-ask")), false);
     assert.deepEqual(await panel.$$eval("#posts-ask button", els => els.map(e => [e.textContent, e.className])), [["分享帖子信息", ""], ["不用", ""]], "neither answer is the highlighted one");

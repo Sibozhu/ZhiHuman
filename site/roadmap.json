@@ -44,7 +44,7 @@
     }
   ],
   "edgeStore": { "id": "bihdgkdhgfdmdonaigiopfidkcfbhgpo", "published": true },
-  "quietRelease": "v1.11.0",
+  "quietRelease": "v1.11.1",
   "updates": [
     {
       "kind": "release",
