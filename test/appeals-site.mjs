@@ -48,7 +48,7 @@ buildAt(mirror, {});
 
 await test("the website builds its pages, the board's three pages and the files installed copies fetch", () => {
   for (const f of ["index.html", "404.html", "allowlist/index.html", "allowlist/schema.json", "allowlist.json", "review/claim.html", "review/new/index.html", "submit/index.html",
-    "privacy/index.html", "assets/site.css", "assets/theme.js", "assets/grain.svg", "assets/appeals.js", "assets/submit.js", "assets/icon.svg", "assets/zhihu-question.png"]) {
+    "privacy/index.html", "assets/site.css", "assets/board.css", "assets/theme.js", "assets/grain.svg", "assets/appeals.js", "assets/submit.js", "assets/icon.svg", "assets/zhihu-question.png"]) {
     assert.ok(existsSync(join(site, f)), f);
   }
   // The old extension keeps the newer of its packed list and this one: empty, dated the day the allowlist ended.
@@ -147,7 +147,8 @@ await test("fixed text: titles, the board's rules word for word, red line 1 on a
   const boardHtml = read(site, "allowlist/index.html");
   assert.ok(boardHtml.includes(`<h1>${T.boardTitle}</h1>`) && boardHtml.includes(escHtml(T.lede)));
   for (const r of T.rules) assert.ok(boardHtml.includes(`<li>${escHtml(r)}</li>`), r);
-  for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<span><b data-stat="${k}"></b>${T.stats[k]}</span>`), k);
+  for (const k of ["claims", "votes", "today"]) assert.ok(boardHtml.includes(`<b data-stat="${k}"></b>`), k);
+  for (const label of ["条申诉", "票", "今日新增", "投完自动下一条"]) assert.ok(boardHtml.includes(label));
   assert.ok(boardHtml.includes('id="how"') && boardHtml.includes('href="../review/new/"'));
   // Both of the extension's entries (decision 21): beside a list card's score and in the side panel.
   assert.ok(boardHtml.includes(`把指针停在列表卡片的检测标记上点「申诉」，或在侧边栏的检测结果下方点「${escHtml(T.appealButton)}」`), "how to appeal names the card (its chip on hover) and the side panel");
@@ -1070,26 +1071,27 @@ await test("board: confirmed zero totals, empty list and independent failures ar
   await clean(page);
 });
 
-await test("the board: fewest votes first, the order remembered, no excerpts, ten pages at most, find by link", async () => {
+await test("the board: newest first, the order remembered, visible public previews only, ten pages at most, find by link", async () => {
   const s = new StandIn();
-  for (let i = 0; i < 230; i++) s.seed("zhihu:answer:" + (100000 + i), { h: i % 7, a: (i * 3) % 5, nsub: 1 + (i % 3), xw: { text: "列表不应显示的摘录" + i + WEB_TEXT, at: s.clock } });
+  for (let i = 0; i < 230; i++) s.seed("zhihu:answer:" + (100000 + i), { h: i % 7, a: (i * 3) % 5, nsub: 1 + (i % 3), xw: { text: "目录预览文字" + i + WEB_TEXT, at: s.clock } });
   s.seed("douban:www:31415", { t0: "book", h: 0, a: 0, at: Date.UTC(2026, 11, 25), listExtra: { title: "<b>不该出现</b>" } });
   const page = await tab(s);
   await go(page, "/allowlist/");
   await until(page, () => document.querySelectorAll(".claims li").length === 20);
   assert.equal(await page.title(), T.boardPageTitle);
-  assert.equal(gets(page, "list")[0].query.get("sort"), "few");
+  assert.equal(gets(page, "list")[0].query.get("sort"), "new");
   assert.equal(gets(page, "list")[0].query.get("page"), "1");
   await untilText(page, (230 + 1).toLocaleString("zh-CN"));
-  assert.deepEqual(await page.$$eval("[data-sort]", (bs) => bs.map((b) => [b.textContent, b.getAttribute("aria-pressed")])), [[T.sorts.few, "true"], [T.sorts.new, "false"], [T.sorts.most, "false"]]);
+  await untilText(page, "目录预览文字");
+  assert.ok(claimReads(page).length < 10, "no fan-out across the page");
+  assert.equal(gets(page, "claim").length, 0);
+  assert.equal(await page.$eval("[data-order]", el => el.value), "new");
   const firstItem = await page.$eval(".claims li a", (a) => ({ href: a.getAttribute("href"), text: a.innerText }));
-  assert.equal(firstItem.href, "/review/douban/www/31415", "0 votes and newest first");
-  for (const want of ["豆瓣 · 书评", R.fill(T.listCount, { n: 1 }), R.fill(T.tally, { h: 0, a: 0 }), "2026-12-25"]) assert.ok(firstItem.text.includes(want), want);
-  const body = await text(page);
-  assert.ok(!body.includes("列表不应显示的摘录") && !body.includes(WEB_TEXT) && !body.includes("不该出现"), "no excerpts on the list");
-  // Order: switch and remember.
-  await clickText(page, "[data-sort]", T.sorts.most);
-  await until(page, () => document.querySelector('[data-sort="most"]').getAttribute("aria-pressed") === "true" && document.querySelectorAll(".claims li").length === 20);
+  assert.equal(firstItem.href, "/review/douban/www/31415");
+  for (const want of ["豆瓣 · 书评", "2026-12-25"]) assert.ok(firstItem.text.includes(want), want);
+  assert.ok(!(await text(page)).includes("不该出现"), "untrusted fields on the list are ignored");
+  await page.select("[data-order]", "most");
+  await until(page, () => document.querySelector("[data-order]").value === "most" && document.querySelectorAll(".claims li").length === 20);
   assert.equal(gets(page, "list").at(-1).query.get("sort"), "most");
   assert.equal(await page.evaluate((k) => localStorage.getItem(k), R.STORAGE.sort), "most");
   const again = await tab(s, { profile: page.profile });
@@ -1108,6 +1110,7 @@ await test("the board: fewest votes first, the order remembered, no excerpts, te
   assert.deepEqual(gets(again, "list").map((e) => e.query.get("page")), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
   // Find by link: the shared parser, straight to the appeal page, nothing asked.
   const asked = gets(again).length;
+  await click(again, ".lookup");
   await again.type("#find-url", "nonsense");
   await again.keyboard.press("Enter");
   await untilText(again, R.ERRORS.url);
@@ -1120,6 +1123,105 @@ await test("the board: fewest votes first, the order remembered, no excerpts, te
   assert.equal(cloudflare(page).length + cloudflare(again).length, 0);
   await clean(page);
   await clean(again);
+});
+
+await test("reading pane: the current case owns the vote, only confirmed votes can advance", async () => {
+  const s = new StandIn();
+  s.seed("zhihu:answer:123", { h: 8, a: 1, xe: { text: EXT_TEXT, s: 82, sc: "head", m: BUILD.m, v: BUILD.x, at: s.clock } });
+  s.seed("douban:www:321", { t0: "book", xw: { text: WEB_TEXT, at: s.clock } });
+  s.seed("zhihu:article:88", { xw: { text: "不可公开的摘录", at: s.clock }, xh: ["web"] });
+  const page = await tab(s);
+  await go(page, "/allowlist/");
+  await untilText(page, "82%");
+  await untilText(page, "仅开头");
+  await untilText(page, "摘录已暂时隐藏");
+  await untilText(page, WEB_TEXT.slice(0, 12));
+  const previews = claimReads(page).length;
+  await page.keyboard.press("/");
+  await page.type("#find-url", WEB_TEXT.slice(0, 8));
+  await until(page, () => !!document.querySelector("button.match"));
+  await click(page, "button.match");
+  await until(page, () => !!document.querySelector(".reader-body [data-part=web]"));
+  assert.equal(claimReads(page).length, previews, "a freshly read preview is consumed once");
+  await page.keyboard.press("k");
+  await untilText(page, "82%");
+  assert.ok(!(await text(page)).includes("不可公开的摘录"));
+  assert.equal(await shownOn(page, ".tally"), false);
+  await click(page, "[data-reveal]");
+  assert.equal(await shownOn(page, ".tally"), true);
+  await click(page, ".pick");
+  await untilText(page, T.consent);
+  await click(page, '[data-step="1"]');
+  await untilText(page, WEB_TEXT);
+  assert.equal(await page.$(".consent"), null);
+  assert.equal(await page.$(".reader-score"), null);
+  assert.equal(cloudflare(page).length + posts(page).length, 0);
+  await page.keyboard.press("k");
+  await untilText(page, "82%");
+  let release;
+  s.held.set("vote", new Promise(resolve => { release = resolve; }));
+  await click(page, ".pick");
+  await agree(page);
+  await until(page, () => !!document.querySelector(".tally[data-pending]"));
+  await click(page, '[data-step="1"]');
+  assert.equal(await shownOn(page, "[data-stay]"), false);
+  assert.ok((await text(page)).includes("82%"));
+  release();
+  s.held.delete("vote");
+  await until(page, () => !document.querySelector("[data-stay]").hidden);
+  assert.equal(posts(page, "vote").length, 1);
+  assert.equal(await shownOn(page, ".tally"), true);
+  await click(page, "[data-stay]");
+  await click(page, "[data-withdraw]");
+  await voted(page);
+  assert.equal(await shownOn(page, "[data-stay]"), false);
+  s.voteError = "busy";
+  await click(page, ".pick");
+  await untilText(page, T.voteUndone);
+  assert.equal(await shownOn(page, "[data-stay]"), false);
+  s.voteError = null;
+  await click(page, '[data-pick="a"]');
+  await until(page, () => !document.querySelector("[data-stay]").hidden);
+  await until(page, () => document.querySelector(".reader-head h2")?.textContent.includes("豆瓣"));
+  assert.equal(await shownOn(page, ".tally"), false);
+  await click(page, '[data-site="zhihu"]');
+  await untilText(page, "82%");
+  assert.equal(await shownOn(page, ".tally"), true);
+  await click(page, "[data-auto]");
+  await click(page, "[data-change]");
+  await voted(page);
+  assert.equal(await shownOn(page, "[data-stay]"), false);
+  assert.equal(new URL(page.url()).pathname, "/allowlist/");
+  await clean(page);
+});
+
+await test("compact directory, swiping, lookup shortcuts and no endpoint fan-out when Firestore fails", async () => {
+  const s = new StandIn();
+  s.firestore = "429";
+  s.seed("zhihu:answer:7", { xw: { text: WEB_TEXT, at: s.clock } });
+  s.seed("zhihu:article:8", { xw: { text: "<i>按原样显示的文字</i>", at: s.clock } });
+  const page = await tab(s, { width: 390, height: 844 });
+  await go(page, "/allowlist/");
+  await untilText(page, WEB_TEXT);
+  assert.equal(gets(page, "claim").length, 1);
+  await click(page, "[data-directory]");
+  await click(page, ".claims li:nth-child(2) a");
+  await untilText(page, "<i>按原样显示的文字</i>");
+  assert.equal(await page.$(".reader-body i"), null);
+  await page.$eval("blockquote", el => {
+    for (const name of ["touchstart", "touchend"]) {
+      const t = new Touch({identifier: 1, target: el, clientX: name === "touchstart" ? 75 : 245, clientY: 150});
+      el.dispatchEvent(new TouchEvent(name, {bubbles: true, touches: name === "touchstart" ? [t] : [], changedTouches: [t]}));
+    }
+  });
+  await untilText(page, WEB_TEXT);
+  await page.keyboard.press("/");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(gets(page, "claim").length, 3);
+  await page.keyboard.press("Escape");
+  assert.equal(await shownOn(page, "#find-url"), false);
+  assert.equal(posts(page).length + cloudflare(page).length, 0);
+  await clean(page);
 });
 
 await test("the board when paused, and an old extension's allowlist/#<entry> link", async () => {
@@ -1407,7 +1509,7 @@ await test("320, 390 and 1440 wide, light and dark: nothing wider than the scree
         const w = document.documentElement.clientWidth, out = [];
         for (const el of document.querySelectorAll("body *")) {
           const r = el.getBoundingClientRect();
-          if (r.width && r.height && (r.right > w + 0.5 || r.left < -0.5) && !el.closest(".sr")) out.push(el.tagName.toLowerCase() + "." + el.className + " " + Math.round(r.left) + "–" + Math.round(r.right));
+          if (r.width && r.height && (r.right > w + 0.5 || r.left < -0.5) && !el.closest(".sr") && !(el.closest(".claims") && getComputedStyle(el.closest(".board-list")).overflowX === "auto")) out.push(el.tagName.toLowerCase() + "." + el.className + " " + Math.round(r.left) + "–" + Math.round(r.right));
         }
         return { w, scroll: document.documentElement.scrollWidth, out: out.slice(0, 6) };
       });
