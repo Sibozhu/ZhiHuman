@@ -44,7 +44,7 @@ try {
     assert.equal(response.status,200);
     await write(board ? 0 : 123);
     const page = await browser.newPage(), errors = [];
-    let reads=0, fallback=0, lists=0, broken=false;
+    let reads=0, claimReads=0, fallback=0, lists=0, broken=false;
     page.on("pageerror", e=>errors.push(e.message));
     page.on("console", msg=>{ if (msg.type()==="error") console.log(msg.text().slice(0,480)); });
     await page.setRequestInterception(true);
@@ -54,6 +54,13 @@ try {
       const headers={"Access-Control-Allow-Origin":"*"};
       const json = value => req.respond({headers,contentType:"application/json",body:JSON.stringify(value)});
       if (u.hostname==="firestore.googleapis.com") {
+        if (u.pathname.includes("/documents/claims/")) {
+          claimReads++;
+          const name = decodeURIComponent(u.pathname.slice(4));
+          const fields = Object.fromEntries(Object.entries({at: Date.now(), nsub: 1, h: 0, a: 0, n: 0})
+            .map(([k, v]) => [k, {integerValue: String(v)}]));
+          return json({name, fields: {...fields, status:{stringValue:"open"}, vis:{booleanValue:true}}});
+        }
         reads++;
         if (broken) return json({fields:{}});
         return json(await (await fetch(url)).json());
@@ -88,9 +95,13 @@ try {
       await write(1);
       await until(1);
       await page.waitForSelector("[data-list] li",{timeout:5000});
+      await page.waitForSelector(".reader-body .pick",{timeout:5000});
+      assert.equal(claimReads,1);
       await write(0);
       await until(0);
       assert.equal(lists,1);
+      assert.equal(await page.$(".reader-body .pick"),null);
+      assert.equal(await page.$("[data-list] li"),null);
       assert.equal(await page.$eval("[data-status]",e=>e.textContent),"暂无申诉。");
     } else {
       await write(234);

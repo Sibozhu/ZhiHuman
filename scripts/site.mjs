@@ -184,7 +184,7 @@ ${path === "404" || !robots ? '<meta name="robots" content="noindex">' + (canoni
 <meta name="theme-color" content="#ffffff">${live && (!path || path === "allowlist/") ? '\n<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>' : ""}
 <script src="${up}assets/theme.js?v=${stamp("theme.js")}"></script>
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path ? "" : `\n<link rel="stylesheet" href="assets/examples.css?v=${examplesV}">\n<style>${homeStyles}</style>`}
+<link rel="stylesheet" href="${up}assets/site.css?v=${CSS_V}">${path === "allowlist/" ? `\n<link rel="stylesheet" href="${up}assets/board.css?v=${stamp("board.css")}">` : ""}${path ? "" : `\n<link rel="stylesheet" href="assets/examples.css?v=${examplesV}">\n<style>${homeStyles}</style>`}
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
@@ -930,27 +930,55 @@ function boardPage() {
     description: TEXT.lede,
     scripts: feedScript("../") + appealsScript("../"),
     body: `
-<section class="wrap page-head appeals-head">
-  <h1>${esc(TEXT.boardTitle)}</h1>
-  <p class="lead">${esc(TEXT.lede)}</p>
-  <div class="aux" data-totals hidden aria-busy="true" aria-label="申诉统计">${["claims", "votes", "today"].map((k) => `
-    <span><b data-stat="${k}"></b>${esc(TEXT.stats[k])}</span>`).join("")}
-  </div>
-  <p class="fine" data-count-error role="status"></p>
-  <div class="cta"><a class="btn primary" href="../review/new/">${esc(TEXT.submitButton)} ${arrow}</a><a class="btn" href="#how">怎么提交申诉</a></div>
-</section>
 <section class="wrap board" id="appeals" data-page="board" ${appealsData()}>
-  <form class="find" data-find novalidate>
-    <label for="find-url">${esc(TEXT.findLabel)}</label>
-    <div class="find-row"><input id="find-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="贴一个知乎、B 站或豆瓣的帖子链接"><button class="btn" type="submit">查找</button></div>
+  <div class="board-title">
+    <h1>${esc(TEXT.boardTitle)}</h1>
+    <div class="board-numbers" data-totals hidden aria-busy="true" aria-label="申诉统计">
+      <span><b data-stat="claims"></b> 条申诉</span>
+      <span><b data-stat="votes"></b> 票</span>
+      <span>今日新增 <b data-stat="today"></b> 条</span>
+    </div>
+    <div class="board-actions">
+      <button type="button" class="lookup" aria-expanded="false" aria-controls="find-claim" aria-label="查找申诉">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><span>查找申诉</span>
+      </button>
+      <a class="btn primary" href="../review/new/"><span aria-hidden="true">＋</span>${esc(TEXT.submitButton)}</a>
+    </div>
+  </div>
+  <p class="board-intro">挑一条申诉，看看你是否认同人乎的判断。 <a href="#rules">了解规则</a></p>
+  <p class="fine" data-count-error role="status"></p>
+  <form class="find" id="find-claim" data-find novalidate hidden>
+    <label for="find-url">查找申诉</label>
+    <div class="find-row"><input id="find-url" type="text" autocomplete="off" spellcheck="false" placeholder="粘贴帖子链接，或搜索已读取的目录摘录"><button class="btn" type="submit">查找</button></div>
     <p class="field-note" data-find-note role="status"></p>
   </form>
-  <div class="sorts" role="group" aria-label="排序">${LIST.sorts.map((s) => `<button type="button" data-sort="${s}" aria-pressed="${s === LIST.sort}">${esc(TEXT.sorts[s])}</button>`).join("")}</div>
+  <div class="board-tools" hidden>
+    <div class="board-sites" role="group" aria-label="按平台筛选已加载的申诉"></div>
+    <select aria-label="申诉排序" data-order>${LIST.sorts.map((s) => `<option value="${s}">${esc(s === "new" ? "最新申诉" : TEXT.sorts[s])}</option>`).join("")}</select>
+  </div>
   <p class="board-status" data-status role="status"></p>
-  <ol class="claims" data-list></ol>
-  <div class="board-more"><button type="button" class="btn" data-more hidden>${esc(TEXT.more)}</button></div>
+  <div class="board-spread" hidden>
+    <aside class="board-list" aria-label="申诉摘录">
+      <ol class="claims" data-list></ol>
+    </aside>
+    <section class="board-pane" aria-label="阅读申诉">
+      <div class="reader-nav">
+        <button type="button" data-directory aria-expanded="false">☰ 目录</button>
+        <span class="reader-pos" aria-live="polite"></span>
+        <button type="button" data-stay hidden>4 秒后下一条 · 停留</button>
+        <button type="button" role="switch" aria-checked="true" data-auto>投完自动下一条</button>
+        <button type="button" data-step="-1" aria-label="上一条" title="上一条（← 或 K）">←</button>
+        <button type="button" data-step="1" aria-label="下一条" title="下一条（→ 或 J）">→</button>
+      </div>
+      <div class="reader-body"></div>
+      <div class="reader-foot"><span class="reader-tip"><kbd>←</kbd> <kbd>→</kbd> 切换申诉</span><span class="swipe-tip">左右滑动切换</span>
+      </div>
+    </section>
+  </div>
+  <div class="board-more"><button type="button" class="btn small" data-more hidden>${esc(TEXT.more)}</button></div>
   <p class="fine" data-last hidden>${esc(TEXT.lastPage)}</p>
-  <p class="fine" data-paging hidden>${esc(TEXT.listNote)}</p>
+  <p class="fine" data-paging hidden>平台筛选和条数仅限已加载的申诉。${esc(TEXT.listNote)}</p>
+  <div class="reader-note"><span>${esc(TEXT.disclaimer)}</span> <a href="#how">怎么提交申诉</a></div>
   <noscript><p class="empty">申诉列表需要浏览器允许运行脚本。</p></noscript>
 </section>
 <section class="wrap prose appeals-how" id="how">
@@ -1153,6 +1181,7 @@ export function buildSite(out) {
   writeFileSync(join(out, "allowlist.json"), JSON.stringify(EMPTY_ALLOWLIST));
   // Installed copies and the hosting checks still ask for the schema of the old list.
   copyFileSync(join(ROOT, "allowlist", "schema.json"), join(out, "allowlist", "schema.json"));
+  copyFileSync(join(ROOT, "site", "board.css"), join(out, "assets", "board.css"));
   copyFileSync(join(ROOT, "site", "site.css"), join(out, "assets", "site.css"));
   copyFileSync(join(ROOT, "site", "grain.svg"), join(out, "assets", "grain.svg"));
   writeFileSync(join(out, "assets", "appeals.js"), APPEALS_JS);

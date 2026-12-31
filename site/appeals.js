@@ -91,9 +91,9 @@ function appeals() {
     return ask(null, body);
   }
   // A Firestore REST document, read directly (owner's decision 8/9): { status, json? }.
-  async function readDoc(url) {
+  async function readDoc(url, signal) {
     try {
-      const r = await fetch(url, QUIET);
+      const r = await fetch(url, { ...QUIET, signal });
       return r.status === 200 ? { status: 200, json: await r.json() } : { status: r.status };
     } catch (e) { return { status: 0 }; }
   }
@@ -261,13 +261,261 @@ function appeals() {
   // The board: /allowlist/.
 
   function board() {
+    // Older cached HTML has no reading pane. Offer a fresh load without an automatic reload loop.
+    if (!$(".board-spread")) {
+      const link = h("a", { href: "/allowlist/?view=reader" }, "打开新版申诉公示");
+      $("[data-status]")?.replaceChildren(link);
+      return;
+    }
     const list = $("[data-list]"), status = $("[data-status]"), more = $("[data-more]"), last = $("[data-last]");
-    const buttons = Array.from(root.querySelectorAll("[data-sort]"));
-    let sort = R.LIST.sorts.indexOf(load(R.STORAGE.sort)) >= 0 ? load(R.STORAGE.sort) : R.LIST.sort, pageNo = 0, loading = false, run = 0;
-
-    const totals = document.querySelector("[data-totals]"), warning = document.querySelector("[data-count-error]");
-    const sorts = $(".sorts"), paging = $("[data-paging]");
+    // Reuse the detail reader. Only a deliberately opened claim can use the endpoint fallback.
+    // Previews use public, visible Firestore documents, two at a time, never persisted.
+    const spread = $(".board-spread"), pane = $(".reader-body"), directory = $("[data-directory]");
+    const position = $(".reader-pos"), sites = $(".board-sites"), order = $("[data-order]");
+    const prev = $('[data-step="-1"]'), forward = $('[data-step="1"]'), toggle = $("[data-auto]"), stay = $("[data-stay]");
+    const autoKey = "zh-appeals-auto-next";
+    toggle.setAttribute("aria-checked", String(load(autoKey) !== "off"));
+    const rows = new Map(), visible = new Set(), reads = new Map();
+    const locked = () => !!reader?.busy();
+    let current = null, reader = null, filter = "", timer = 0, previewCount = 0, continueFrom = null;
+    const savedOrder = load(R.STORAGE.sort);
+    let sort = R.LIST.sorts.includes(savedOrder) ? savedOrder : "new", pageNo = 0, loading = false, run = 0;
+    const totals = $("[data-totals]"), warning = $("[data-count-error]");
+    const sorts = $(".board-tools"), paging = $("[data-paging]");
     const keys = ["claims", "votes", "today"];
+    const observer = window.IntersectionObserver && new IntersectionObserver(entries => {
+      for (const e of entries) {
+        const row = rows.get(e.target.dataset.key);
+        if (!row || row.li !== e.target) continue;
+        if (e.isIntersecting) visible.add(row);
+        else visible.delete(row);
+      }
+      pump();
+    }, { root: $(".board-list") });
+
+    // A visible preview can supply the first read of its pane. Consume it once, never
+    // reuse it for a refresh or a second visit, and forget it when leaving this tab.
+    function documentFor(key) {
+      const row = rows.get(key);
+      if (row?.fresh) {
+        const { value, expires } = row.fresh;
+        row.fresh = null;
+        if (expires > Date.now()) return Promise.resolve(value);
+      }
+      if (!reads.has(key)) {
+        const p = readDoc(R.claimDocUrl(key), AbortSignal.timeout?.(5000)).then(doc => {
+          const c = doc.status === 200 && R.claimFromDoc(doc.json);
+          return c && c.key === key ? c : null;
+        }).finally(() => { if (reads.get(key) === p) reads.delete(key); });
+        reads.set(key, p);
+      }
+      return reads.get(key);
+    }
+    function preview(row, c) {
+      const hidden = c.xh || [];
+      const part = (!hidden.includes("ext") && c.xe) || (!hidden.includes("web") && c.xw);
+      say(row.preview, part ? Array.from(part.text).slice(0, 88).join("") : hidden.length ? "摘录已暂时隐藏" : "没有公开摘录，可查看原文");
+      row.loaded = true;
+      if (!find.hidden && input.value) matches();
+    }
+    function pump() {
+      if (document.hidden || !reader) return;
+      for (const row of visible) {
+        if (previewCount >= 2) return;
+        if (row === current || row.li.hidden || row.loaded || row.pending) continue;
+        row.pending = true;
+        previewCount++;
+        documentFor(row.key).then(c => {
+          if (rows.get(row.key) !== row || row === current || row.loaded) return;
+          if (c) {
+            preview(row, c);
+            if (!document.hidden && !c.xh) row.fresh = { value: c, expires: Date.now() + R.LIMITS.refocusMs };
+          } else {
+            row.loaded = true;
+            say(row.preview, "选择后查看申诉");
+          }
+        }).finally(() => { previewCount--; row.pending = false; pump(); });
+      }
+    }
+    function stop() {
+      clearTimeout(timer);
+      stay.hidden = true;
+    }
+    function closeReader() {
+      stop();
+      reader?.dispose();
+      reader = current = continueFrom = null;
+      pane.replaceChildren();
+    }
+    function clearRows() {
+      closeReader();
+      observer?.disconnect();
+      visible.clear();
+      rows.clear();
+      say($("[data-find-note]"), "");
+      reads.clear();
+      list.replaceChildren();
+      spread.hidden = true;
+      directory.setAttribute("aria-expanded", "false");
+    }
+    function selection() { return Array.from(rows.values()).filter(row => !row.li.hidden); }
+    function updateNav() {
+      const all = selection(), index = all.indexOf(current);
+      prev.disabled = index <= 0;
+      forward.disabled = index < 0 || (index === all.length - 1 && (more.hidden || loading));
+      position.replaceChildren(h("b", null, String(index + 1).padStart(2, "0")), " / " + all.length);
+    }
+    function afterVote() {
+      stop();
+      if (locked() || $(".report-form:not([hidden])") || toggle.getAttribute("aria-checked") !== "true" || document.hidden) return;
+      const all = selection(), next = all[all.indexOf(current) + 1];
+      if (!next) return;
+      stay.hidden = false;
+      function tick(seconds) {
+        if (seconds > 0) {
+          say(stay, seconds + " 秒后下一条 · 停留");
+          timer = setTimeout(() => tick(seconds - 1), 1000);
+          return;
+        }
+        stop();
+        if (!document.hidden && !next.li.hidden && rows.get(next.key) === next) openRow(next, true);
+      }
+      tick(4);
+    }
+    function openRow(row, scroll = false) {
+      if (!row || locked()) return;
+      const opened = directory.getAttribute("aria-expanded") === "true";
+      if (current) current.link.removeAttribute("aria-current");
+      closeReader();
+      directory.setAttribute("aria-expanded", "false");
+      current = row;
+      row.link.setAttribute("aria-current", "true");
+      updateNav();
+      const rail = $(".board-list"), rect = rail.getBoundingClientRect(), box = row.li.getBoundingClientRect();
+      if (box.top < rect.top || box.bottom > rect.bottom) rail.scrollTop += box.top - rect.top - 10;
+      if (box.left < rect.left || box.right > rect.right) rail.scrollLeft += box.left - rect.left;
+      if (scroll && (opened || $(".board-pane").getBoundingClientRect().top < document.querySelector(".top").offsetHeight)) {
+        $(".board-pane").scrollIntoView({ block: "start", behavior: "instant" });
+      }
+      const host = h("div", { class: "inline-claim" }, h("p", { class: "muted", role: "status" }, "正在读取摘录…"));
+      pane.replaceChildren(host);
+      reader = claimPage(null, {
+        key: row.key, host, documentFor, stop, afterVote,
+        update(c) { preview(row, c); },
+        unavailable(state) {
+          if (state === "paused") return paused();
+          row.loaded = true;
+          say(row.preview, state === "error" ? "暂时无法读取" : "申诉已不可见");
+          if (!find.hidden) matches();
+        },
+      });
+      pump();
+    }
+    function step(delta) {
+      if (locked()) return;
+      stop();
+      const all = selection(), index = all.indexOf(current), next = all[index + delta];
+      if (next) openRow(next, true);
+      else if (delta > 0 && !more.hidden && !loading) { continueFrom = current; loadMore(); }
+    }
+    function renderTabs() {
+      const all = Array.from(rows.values());
+      const partial = !more.hidden || !last.hidden;
+      sites.replaceChildren(...["", "zhihu", "douban", "bili"].map(p => {
+        const count = all.filter(r => !p || r.p === p).length;
+        return h("button", { type: "button", "data-site": p, "aria-pressed": String(p === filter), onclick: () => {
+          if (locked() || filter === p) return;
+          continueFrom = null;
+          filter = p;
+          renderTabs();
+          applyFilter();
+          $('.board-sites [data-site="' + p + '"]').focus({ preventScroll: true });
+        } }, p ? R.PLATFORMS[p].name : partial ? "已加载" : "全部", h("small", null, number(count)));
+      }));
+    }
+    function applyFilter() {
+      for (const row of rows.values()) row.li.hidden = !!filter && row.p !== filter;
+      const shown = selection();
+      spread.hidden = !shown.length;
+      if (!shown.length) {
+        if (current) current.link.removeAttribute("aria-current");
+        closeReader();
+        return say(status, more.hidden ? "没有这个平台的申诉。" : "已加载的申诉中没有这个平台，可以加载更多。");
+      }
+      say(status, "");
+      if (!shown.includes(current)) openRow(shown[0]);
+      else updateNav();
+      pump();
+    }
+    function item(raw) {
+      if (!raw || typeof raw !== "object") return null;
+      const o = { n: raw.h + raw.a };
+      for (const k of ["key", "p", "t", "id", "t0", "at", "nsub", "h", "a"]) if (Object.hasOwn(raw, k)) o[k] = raw[k];
+      return R.publicClaim(o);
+    }
+    function addRow(c) {
+      if (rows.has(c.key)) return;
+      const line = h("span", { class: "row-excerpt" }, "读取摘录…");
+      const link = h("a", { href: R.reviewPath(c.key), onclick: ev => {
+        if (ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault();
+        openRow(row, true);
+      } }, h("span", { class: "row-title" }, h("b", null, R.postLabel(c)), h("time", null, R.dayOf(c.at))), line);
+      const li = h("li", { "data-key": c.key }, link);
+      const row = { key: c.key, p: c.p, li, link, preview: line };
+      rows.set(c.key, row);
+      list.append(li);
+      if (observer) observer.observe(li);
+      else say(line, "选择后查看申诉");
+    }
+    for (const button of [prev, forward]) button.addEventListener("click", () => step(Number(button.dataset.step)));
+    stay.addEventListener("click", stop);
+    toggle.addEventListener("click", () => {
+      const enabled = toggle.getAttribute("aria-checked") !== "true";
+      toggle.setAttribute("aria-checked", String(enabled));
+      save(autoKey, enabled ? "on" : "off");
+      stop();
+    });
+    directory.addEventListener("click", () => {
+      stop();
+      const open = directory.getAttribute("aria-expanded") !== "true";
+      directory.setAttribute("aria-expanded", String(open));
+      if (open) $(".board-list").scrollIntoView({ block: "start", behavior: "instant" });
+    });
+    document.addEventListener("visibilitychange", () => {
+      stop();
+      if (document.hidden) {
+        for (const row of rows.values()) row.fresh = null;
+        return;
+      }
+      reader?.refresh();
+      pump();
+    });
+    document.addEventListener("keydown", ev => {
+      stop();
+      if (ev.defaultPrevented || ev.isComposing || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey ||
+          locked() || !current || ev.target.closest("input,textarea,select,[contenteditable],.appearance,.report-form,.consent") ||
+          window.getSelection()?.toString() || spread.getBoundingClientRect().bottom < 90) return;
+      const key = ev.key.toLowerCase();
+      if (!["arrowleft", "arrowright", "j", "k"].includes(key)) return;
+      ev.preventDefault();
+      step(key === "arrowleft" || key === "k" ? -1 : 1);
+    });
+    let touch;
+    pane.addEventListener("touchstart", ev => {
+      const t = ev.touches[0];
+      touch = ev.touches.length === 1 && !ev.target.closest("button,a,summary,input,label") &&
+        t.clientX > 18 && t.clientX < innerWidth - 18 ? t : null;
+    }, { passive: true });
+    pane.addEventListener("touchcancel", () => { touch = null; });
+    pane.addEventListener("touchend", ev => {
+      const from = touch; touch = null;
+      if (!from || window.getSelection()?.toString()) return;
+      const t = ev.changedTouches[0], dx = t.clientX - from.clientX;
+      if (Math.abs(dx) >= 60 && Math.abs(dx) > 2 * Math.abs(t.clientY - from.clientY)) step(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    document.addEventListener("pointerdown", ev => { if (!stay.contains(ev.target)) stop(); });
+
     function retry(node, action) {
       node.append(" ", h("button", { type: "button", class: "linkish", onclick: action }, "重试"));
     }
@@ -286,31 +534,23 @@ function appeals() {
         retry(warning, counts);
       }
       if (s.paused === true) paused();
+      else if (s.ok && s.claims === 0 && current) {
+        run++;
+        clearRows();
+        sorts.hidden = more.hidden = paging.hidden = last.hidden = true;
+        say(status, "暂无申诉。");
+      }
     }
     function paused() {
       run++; // A list request can still be in flight when the state response arrives.
       loading = false;
       sorts.hidden = paging.hidden = true;
-      list.textContent = "";
+      clearRows();
       more.hidden = true;
       last.hidden = true;
       say(status, T.paused);
     }
-    function item(raw) {
-      // A list item is a claim without excerpts: the same check, with its total. Unknown fields are not taken.
-      if (!raw || typeof raw !== "object") return null;
-      const o = { n: raw.h + raw.a };
-      for (const k of ["key", "p", "t", "id", "t0", "at", "nsub", "h", "a"]) if (Object.prototype.hasOwnProperty.call(raw, k)) o[k] = raw[k];
-      const c = R.publicClaim(o);
-      if (!c) return null;
-      return h("li", null, h("a", { href: R.reviewPath(c.key) },
-        h("span", { class: "kind" }, R.postLabel(c)),
-        h("span", { class: "meta" },
-          h("span", null, R.fill(T.listCount, { n: c.nsub })),
-          h("span", null, R.fill(T.tally, { h: c.h, a: c.a })),
-          h("span", null, R.dayOf(c.at)))));
-    }
-    async function next() {
+    async function loadMore() {
       if (loading || pageNo >= R.LIMITS.pages) return;
       loading = true;
       more.disabled = true;
@@ -321,66 +561,115 @@ function appeals() {
       loading = false;
       more.disabled = false;
       if (!r.ok) {
+        continueFrom = null;
+        updateNav();
         if (r.error === "paused") return paused();
         if (r.error === "network") {
           say(status, "申诉列表暂时无法读取。");
-          retry(status, next);
+          retry(status, loadMore);
         } else say(status, R.errorText(r.error, "list"));
         if (r.error === "stale") {
-          status.append(" ", h("button", { type: "button", class: "linkish", onclick: () => restart() }, "回到第一页"));
+          status.append(" ", h("button", { type: "button", class: "linkish", onclick: () => { if (!locked()) restart(); } }, "回到第一页"));
         }
         return;
       }
-      const rows = Array.isArray(r.items) ? r.items.map(item).filter(Boolean) : null;
-      if (!rows || (r.items.length && !rows.length)) {
+      const items = Array.isArray(r.items) ? r.items.map(item).filter(Boolean) : null;
+      if (!items || (r.items.length && !items.length)) {
+        continueFrom = null;
+        updateNav();
         say(status, "申诉列表数据异常。");
-        retry(status, next);
+        retry(status, loadMore);
         return;
       }
       pageNo = want;
-      list.append(...rows);
-      const empty = !list.children.length && !r.more;
+      items.forEach(addRow);
+      const empty = !rows.size && !r.more;
       say(status, empty ? "暂无申诉。" : "");
       sorts.hidden = empty;
       more.hidden = r.more !== true || pageNo >= R.LIMITS.pages;
       last.hidden = pageNo < R.LIMITS.pages;
       paging.hidden = empty || (pageNo === 1 && more.hidden);
+      if (!empty) {
+        renderTabs();
+        applyFilter();
+        if (continueFrom === current && current) {
+          const all = selection();
+          openRow(all[all.indexOf(current) + 1], true);
+        }
+      }
+      continueFrom = null;
     }
     function restart() {
       run++;
       loading = false;
       pageNo = 0;
       paging.hidden = true;
-      list.textContent = "";
-      more.hidden = true;
-      last.hidden = true;
-      for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.sort === sort));
-      next();
+      clearRows();
+      more.hidden = last.hidden = true;
+      order.value = sort;
+      loadMore();
     }
-    for (const b of buttons) b.addEventListener("click", () => {
-      if (b.dataset.sort === sort) return;
-      sort = b.dataset.sort;
+    order.addEventListener("change", () => {
+      if (locked()) { order.value = sort; return; }
+      sort = order.value;
       save(R.STORAGE.sort, sort);
       restart();
     });
-    more.addEventListener("click", next);
+    more.addEventListener("click", loadMore);
 
     // Find by link: the shared parser makes the key, and the appeal page says itself whether there is an appeal.
     const find = $("[data-find]"), input = $("#find-url"), note = $("[data-find-note]");
+    const lookup = $(".lookup");
+    function showFind(open) {
+      find.hidden = !open;
+      if (!open) { input.value = ""; say(note, ""); }
+      lookup.setAttribute("aria-expanded", String(open));
+      (open ? input : lookup).focus();
+    }
+    lookup.addEventListener("click", () => showFind(find.hidden));
+    document.addEventListener("keydown", ev => {
+      if (ev.key === "Escape" && !find.hidden) showFind(false);
+      if (ev.key === "/" && !ev.isComposing && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.target.closest("input,textarea,select,[contenteditable]")) {
+        ev.preventDefault();
+        showFind(true);
+      }
+    });
     find.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const post = R.postFromUrl(input.value), key = post && R.appealKey(post);
+      if (!key && $("button.match")) return $("button.match").click();
       if (!key) return say(note, R.ERRORS.url);
       location.assign(R.reviewPath(key));
     });
-    input.addEventListener("input", () => say(note, ""));
+    // Keyword lookup stays in this tab. It only examines public previews already read.
+    input.addEventListener("input", matches);
+    function matches() {
+      say(note, "");
+      const q = input.value.trim().toLowerCase();
+      if (!q || /^https?:/i.test(q)) return;
+      for (const row of rows.values()) {
+        if (row.loaded && row.preview.textContent.toLowerCase().includes(q)) {
+          note.append(h("button", { type: "button", class: "match", onclick: () => {
+            if (locked() || rows.get(row.key) !== row) return;
+            filter = "";
+            renderTabs();
+            for (const item of rows.values()) item.li.hidden = false;
+            spread.hidden = false;
+            say(status, "");
+            showFind(false);
+            openRow(row, true);
+          } }, R.PLATFORMS[row.p].name + " · " + row.preview.textContent));
+        }
+      }
+      if (!note.children.length) say(note, "已读取的目录摘录中没有匹配。也可以粘贴帖子链接查找。");
+    }
 
     let midnight, previous;
     function original() {
       clearTimeout(midnight);
       sorts.hidden = false;
       counts();
-      restart();
+      if (!current) restart();
     }
     if (!window.followTotals) return original();
 
@@ -404,8 +693,11 @@ function appeals() {
         pageNo = 0;
         loading = false;
         sorts.hidden = more.hidden = paging.hidden = last.hidden = true;
-        list.textContent = "";
+        clearRows();
         say(status, "暂无申诉。");
+      } else if (before && current && before.claims < s.claims) {
+        say(status, "申诉列表有更新。");
+        status.append(h("button", { type: "button", class: "linkish", onclick: () => { if (!locked()) restart(); } }, "刷新列表"));
       } else if (!before || before.paused || before.claims !== s.claims) {
         sorts.hidden = false;
         restart();
@@ -418,11 +710,17 @@ function appeals() {
 
   // `after` (a submit just made on this page, drawn here without loading the page again): { merged, stored, claim }
   // with the endpoint's answer; its claim, when it brings one, is drawn at once and read again behind it.
-  function claimPage(after) {
+  function claimPage(after, pane) {
+    const root = pane ? pane.host : document.getElementById("appeals");
+    const $ = (selector, from = root) => from.querySelector(selector);
+    let reveal, revealed = false;
+    let tallyNode, barH, barA, mineNode, pickButtons, voteStatus, voteSpot, tsVote;
+    let reporting = false, revision = 0;
+    const busy = () => voting || reporting;
     if (/^\/review\/?$/.test(location.pathname)) { location.replace("/allowlist/"); return; }
-    const key = R.keyFromPath(location.pathname);
+    const key = pane ? pane.key : R.keyFromPath(location.pathname);
     if (!key) return show(h("h1", { class: "state" }, T.badAddress));
-    const first = after ? mergedLine(after.merged, after.stored) : mergedNotice();
+    const first = pane ? null : after ? mergedLine(after.merged, after.stored) : mergedNotice();
     let claim = null, lastRead = 0, reading = null, voting = false, sent = null;
     // An endpoint deployed before votes could bring a token answers such a vote `invalid`: then the old way, a pass.
     let tokenVotes = true;
@@ -442,9 +740,14 @@ function appeals() {
       if (to) { to.tabIndex = -1; to.focus(); }
     });
     // Fresh numbers without a timer: when the tab comes back to the front (at most every 15 s) and on the button.
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && Date.now() - lastRead >= R.LIMITS.refocusMs) read(false);
-    });
+    function refresh() {
+      if (!busy() && document.visibilityState === "visible" && Date.now() - lastRead >= R.LIMITS.refocusMs) read(false);
+    }
+    if (pane) return {
+      refresh, busy,
+      dispose() { if (asking && root.contains(asking.box)) asking.end(false); },
+    };
+    document.addEventListener("visibilitychange", refresh);
 
     function show() {
       root.textContent = "";
@@ -463,12 +766,18 @@ function appeals() {
     // Firestore first (claims/<key> is readable while it is open, and pub/board says whether the board is paused);
     // anything but a readable open claim asks the endpoint, which also tells hidden, deleted and missing apart.
     async function fetchClaim() {
-      const both = await Promise.all([readDoc(R.claimDocUrl(key)), readDoc(R.boardDocUrl())]);
-      const doc = both[0], boardDoc = both[1];
-      if (boardDoc.status === 200 && R.boardFromDoc(boardDoc.json).paused) return { state: "paused" };
-      if (doc.status === 200) {
-        const c = R.claimFromDoc(doc.json);
-        if (c && c.key === key) return { state: "open", claim: c };
+      if (pane) {
+        // The board already checks pause on list and on each live update.
+        const c = await pane.documentFor(key);
+        if (!root.isConnected) return { state: "cancelled" };
+        if (c) return { state: "open", claim: c };
+      } else {
+        const [doc, boardDoc] = await Promise.all([readDoc(R.claimDocUrl(key)), readDoc(R.boardDocUrl())]);
+        if (boardDoc.status === 200 && R.boardFromDoc(boardDoc.json).paused) return { state: "paused" };
+        if (doc.status === 200) {
+          const c = R.claimFromDoc(doc.json);
+          if (c && c.key === key) return { state: "open", claim: c };
+        }
       }
       const a = await ask({ op: "claim", key: key });
       if (!a.ok) return a.error === "paused" ? { state: "paused" } : { state: "error", error: a.error };
@@ -483,10 +792,15 @@ function appeals() {
     async function read(whole, quiet) {
       if (reading) return reading;
       lastRead = Date.now();
+      const beforeWrite = revision;
       reading = fetchClaim();
       const r = await reading;
       reading = null;
-      if (quiet && r.state === "error") return;
+      if (!root.isConnected || (quiet && r.state === "error") || (pane && (busy() || beforeWrite !== revision))) return;
+      if (pane && r.state === "open") {
+        pane.update(r.claim);
+        if (claim && JSON.stringify([claim.xe, claim.xw, claim.xh]) !== JSON.stringify([r.claim.xe, r.claim.xw, r.claim.xh])) whole = true;
+      }
       if (r.state === "open" && !whole && claim) {
         claim = r.claim;
         return drawVotes();
@@ -499,6 +813,7 @@ function appeals() {
       drawState(r, whole ? first : null);
     }
     function drawState(r, notice) {
+      if (pane) { pane.stop(); pane.unavailable(r.state); }
       if (r.state === "paused") return show(notice, h("h1", { class: "state" }, T.paused));
       if (r.state === "hidden") return show(notice, h("h1", { class: "state" }, T.hidden));
       if (r.state === "gone") return show(notice, h("h1", { class: "state" }, T.gone));
@@ -511,10 +826,12 @@ function appeals() {
     }
 
     // The page, top to bottom: the post, the excerpts with their labels, the vote, the disclaimer and the report.
-    let tallyNode, barH, barA, mineNode, pickButtons, voteStatus, voteSpot, tsVote;
     function drawClaim(notice) {
       const link = R.postLink(claim);
-      const head = h("header", { class: "appeal-head" },
+      const head = pane ? h("header", { class: "reader-head" },
+        h("h2", null, R.postLabel(claim)), h("time", null, R.dayOf(claim.at)),
+        outLink(link, ["看原文 ↗"]), h("a", { href: R.reviewPath(key), title: "单独打开这条申诉" }, "详情"))
+        : h("header", { class: "appeal-head" },
         h("h1", { class: "appeal-kind" }, R.postLabel(claim)),
         h("p", { class: "appeal-link" }, outLink(link, [T.original + " ↗"]), h("span", { class: "host" }, "（" + R.linkHost(link) + "）")),
         h("p", { class: "appeal-meta" }, R.fill(T.firstAt, { date: R.dayOf(claim.at) }) + " · " + R.fill(T.count, { n: claim.nsub })));
@@ -530,18 +847,23 @@ function appeals() {
       voteStatus = h("p", { class: "field-error", role: "status" });
       tsVote = h("div", { class: "ts" });
       const refresh = h("button", { type: "button", class: "linkish", "data-refresh": true, onclick: () => {
-        if (Date.now() - lastRead >= R.LIMITS.refreshMs) read(false);
+        if ((!pane || !busy()) && Date.now() - lastRead >= R.LIMITS.refreshMs) read(false);
       } }, T.refresh);
+      reveal = pane && h("button", { type: "button", class: "linkish", "data-reveal": true, onclick: () => {
+        revealed = true;
+        drawVotes();
+        refresh.focus({ preventScroll: true });
+      } }, "查看票数");
       const votes = h("section", { class: "vote", "aria-label": "投票" },
-        h("h2", null, T.question), voteSpot,
+        h("h2", null, T.question), voteSpot, reveal,
         h("p", { class: "tally" }, tallyNode, " ", refresh),
         h("div", { class: "bar", "aria-hidden": "true" }, barH, barA),
         mineNode, voteStatus, tsVote);
-      const foot = h("section", { class: "disclaimer" }, h("p", null, T.disclaimer), reportBox());
+      const foot = h("section", { class: "disclaimer" }, !pane && h("p", null, T.disclaimer), reportBox());
       show(notice, h("article", { class: "appeal-card" }, head, excerpts, votes, foot));
       drawVotes();
       // Agreed before, and no pass held: the first vote's token is asked for now, while the reader reads.
-      if (!heldPass() && tokenVotes) prefetch(R.ACTIONS.vote, tsVote);
+      if (!pane && !heldPass() && tokenVotes) prefetch(R.ACTIONS.vote, tsVote);
       for (const b of pickButtons) for (const ev of ["pointerenter", "focus"]) b.addEventListener(ev, warm);
     }
     function drawExcerpts(box) {
@@ -551,6 +873,16 @@ function appeals() {
         const x = part === "ext" ? claim.xe : claim.xw;
         if (hidden.indexOf(part) >= 0) {
           box.append(h("figure", { class: "excerpt", "data-part": part }, h("figcaption", null, part === "ext" ? T.excerptExt : T.excerptWeb), h("p", { class: "excerpt-hidden" }, T.excerptHidden)));
+        } else if (x && pane) {
+          const ext = part === "ext";
+          const scope = x.sc === "head" ? " · 仅开头" : x.sc === "excerpt" ? " · 仅摘要" : "";
+          box.append(h("figure", { class: "excerpt", "data-part": part },
+            h("figcaption", null,
+              ext && h("span", { class: "reader-score" }, claim.p === "bili" ? "字幕 AI 信号 " : "AI 信号 ", h("b", null, x.s + "%"), scope),
+              h("details", null,
+                h("summary", null, ext ? "扩展摘录 · 未核对原文" : T.sourceWeb),
+                h("p", null, ext ? R.scoreLine(x) : T.excerptWeb, " · ", R.dayOf(x.at), " · ", R.fill(T.count, { n: claim.nsub })))),
+            h("blockquote", null, x.text)));
         } else if (x) {
           box.append(h("figure", { class: "excerpt", "data-part": part },
             h("figcaption", null, part === "ext" ? T.excerptExt : T.excerptWeb),
@@ -560,6 +892,7 @@ function appeals() {
             h("p", { class: "date" }, R.dayOf(x.at))));
         }
       }
+      if (pane && !box.children.length) box.append(h("p", { class: "muted" }, "这条申诉没有公开摘录，请先查看原文。"));
       box.hidden = !box.children.length;
     }
 
@@ -585,6 +918,11 @@ function appeals() {
       tallyNode.parentElement.toggleAttribute("data-pending", !!sent);
       barH.style.width = c.n ? (100 * c.h / c.n) + "%" : "0";
       barA.style.width = c.n ? (100 * c.a / c.n) + "%" : "0";
+      if (pane) {
+        if (mine()?.pick) revealed = true;
+        tallyNode.parentElement.hidden = barH.parentElement.hidden = !revealed;
+        reveal.hidden = revealed;
+      }
       const m = mine(), pick = sent ? sent.pick : m ? m.pick : null;
       for (const b of pickButtons) { b.setAttribute("aria-pressed", String(b.dataset.pick === pick)); b.disabled = voting; }
       mineNode.textContent = "";
@@ -618,15 +956,17 @@ function appeals() {
     // `from` finds the button that started the vote once it is over (改选 and 撤回 are drawn again). A withdrawn vote
     // has no 撤回 any more: the keyboard goes to the button of the pick that was withdrawn.
     async function vote(pick, from) {
-      if (voting || !claim) return;
+      if (voting || !claim || (pane && reporting)) return;
+      pane?.stop();
       const before = mine(), was = before ? before.pick : null;
       if (pick === was) return;
       say(voteStatus, "");
       const at = document.activeElement;
-      if (!(await consent(voteSpot)) || voting || !claim) return;
+      if (!(await consent(voteSpot)) || voting || !claim || !root.isConnected || (pane && reporting)) return;
       const ticket = started();
       ticket.at = at;
       voting = true;
+      revision++;
       // Shown at once as made; the request goes on behind it.
       const d = (p) => (pick === p) - (was === p);
       sent = { pick: pick, h: claim.h + d("h"), a: claim.a + d("a"), n: claim.n + (pick !== null) - (was !== null) };
@@ -635,6 +975,8 @@ function appeals() {
       const error = await sendVote(pick, before);
       voting = false;
       sent = null;
+      if (!root.isConnected) return;
+      if (!error && pick && pane) { revealed = true; pane.afterVote(); }
       if (claim) drawVotes();
       say(voteStatus, error ? T.voteUndone + (error === "turnstile" ? T.turnstileError : R.errorText(error, "vote")) : "");
       // The appeal is no longer open: the page is drawn again with its state, and the keyboard goes to that heading.
@@ -673,7 +1015,7 @@ function appeals() {
           const ok = ["h", "a", "n"].every((k) => Number.isSafeInteger(r[k]) && r[k] >= 0) && r.h + r.a === r.n &&
             (r.mine === "h" || r.mine === "a" || r.mine === null) && R.UT_RE.test(r.ut) && R.RC_RE.test(r.rc);
           if (!ok) return "network";
-          claim.h = r.h; claim.a = r.a; claim.n = r.n;
+          if (claim) { claim.h = r.h; claim.a = r.a; claim.n = r.n; }
           keepMine({ pick: r.mine, ut: r.ut, rc: r.rc });
           return null;
         }
@@ -700,6 +1042,7 @@ function appeals() {
       const ts = h("div", { class: "ts" });
       const form = h("form", { class: "report-form", hidden: true, novalidate: true }, why, parts, spot, status, ts);
       open.addEventListener("click", () => {
+        pane?.stop();
         form.hidden = !form.hidden;
         open.setAttribute("aria-expanded", String(!form.hidden));
       });
@@ -708,18 +1051,18 @@ function appeals() {
         parts.hidden = !w || w.value !== "mismatch";
         say(status, "");
       });
-      let sending = false;
       form.addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        if (sending) return;
+        if (reporting || (pane && voting)) return;
         const w = form.querySelector('input[name="why"]:checked'), p = form.querySelector('input[name="part"]:checked');
         if (!w) return say(status, "请选择举报原因。");
         if (w.value === "mismatch" && !p) return say(status, "请选择是哪一段摘录。");
         const at = document.activeElement;
-        if (!(await consent(spot)) || sending) return;
+        if (!(await consent(spot)) || reporting || !root.isConnected || (pane && voting)) return;
         const ticket = started();
         ticket.at = at;
-        sending = true;
+        reporting = true;
+        revision++;
         send.disabled = true;
         progress(status, T.verifying);
         const t = await token(R.ACTIONS.report, ts);
@@ -728,7 +1071,8 @@ function appeals() {
         if (t) progress(status, T.submitting);
         const r = t ? await post(body) : { ok: false, error: "turnstile" };
         say(status, "");
-        sending = false;
+        reporting = false;
+        if (!root.isConnected) return;
         send.disabled = false;
         if (!r.ok) {
           say(status, r.error === "turnstile" ? T.turnstileError : R.errorText(r.error, "report"));
@@ -747,6 +1091,7 @@ function appeals() {
         if (r.partHidden === true && w.value === "mismatch") {
           claim.xh = (claim.xh || []).concat([p.value]).sort();
           drawExcerpts(root.querySelector(".excerpts"));
+          pane?.update(claim);
           wrap.append(said = done(T.reportedExcerpt));
         } else wrap.append(said = done(T.reported));
         refocus(ticket, [], said);
