@@ -508,3 +508,49 @@ assert.deepEqual(shared.posts.map(r=>[r.id,r.s]),[["12",30]]);
 assert(!shared.minutes && !p().times && api.standalone());
 console.log("PASS mixed retry, overflow, clocks and partial replacements do not leak across upgrade");
 }
+
+// The migration discards unscoped counts, but a day already acknowledged
+// in the frozen history is still a valid predecessor for this installation.
+{
+  const snapshot=Date.parse("2026-12-31T14:30:34Z");
+  const now=Date.parse("2027-01-01T02:00:00Z");
+  for(const [success,last,expected] of [
+    [snapshot-1,beijing(snapshot),1],
+    [snapshot-2*DAY,beijing(snapshot)-2,3],
+    [snapshot+1,beijing(snapshot),31], // legacy traffic outside restored history
+    [undefined,beijing(snapshot),31],
+    [snapshot-1,beijing(now),31], // impossible predecessor
+    [snapshot-1,undefined,31],
+  ]){
+    time=now;values.clear();sent.length=0;handle=null;
+    const install=crypto.randomUUID();
+    values.set(QUEUE,JSON.stringify({install,next:now+hour,confirmed:success,lastSuccess:success,
+      lastActiveBJ:last,seenBJ:[beijing(now)],pending:{detections:19,scores:[19],chars:12000},
+      overflow:[{detections:50}],batch:{schema:4,id:crypto.randomUUID(),install}}));
+    box=launch();
+    add(5);
+    box=launch();
+    await advance(now+hour);
+    assert.equal(sent.length,1);
+    const receipt=sent[0];
+    assert.equal(receipt.install,install);
+    assert.equal(receipt.userGap,expected);
+    assert.deepEqual(receipt.daily,[[beijing(now),5,1]]);
+    assert.equal(receipt.scores[33],5);
+    assert.equal(receipt.detections,5);
+    assert(!("lastActiveBJ" in receipt));
+    assert.equal(q().lastActiveBJ,beijing(now));
+  }
+  // A same-day upgrade can add full checks, but not another daily user.
+  time=snapshot+minute;values.clear();sent.length=0;
+  values.set(QUEUE,JSON.stringify({install:crypto.randomUUID(),next:time+minute,
+    lastSuccess:snapshot-1,lastActiveBJ:beijing(snapshot),confirmed:snapshot-1}));
+  box=launch();
+  add(5);
+  await advance(time+minute);
+  assert.deepEqual(sent[0].daily,[[beijing(snapshot),5,0]]);
+  assert.equal(sent[0].activeDays,0);
+  assert.equal(sent[0].userGap,undefined);
+  assert.equal(q().lastActiveBJ,beijing(snapshot));
+  console.log("PASS confirmed pre-upgrade day, cold restart, invalid or unconfirmed history and discarded partial scores");
+}

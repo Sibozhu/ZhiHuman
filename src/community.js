@@ -324,12 +324,23 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     const old = JSON.parse(localStorage.getItem(QUEUE) || "null");
     if (!old || old.wholeOnly === true) return old;
     // A histogram has no per-check scope. Do not resend a frozen mixed ID,
-    // reuse its day credits, or relabel its pending/overflow counts as full.
+    // reuse its pending day credits, or relabel unscoped counts as full.
     // Keep the installation and acknowledgement schedule across the upgrade.
     if (independent && posting() && old.pending?.posts?.length) migratePosts(now(), QUEUE);
     const q = { next: Math.max(old.regularAt || 0, old.next || now() + FIRST), pending: empty() };
     for (const key of ["install","confirmed","lastSuccess","earlyAvailable","suppressed"]) {
       if (Object.hasOwn(old,key)) q[key] = old[key];
+    }
+    // Only the frozen historical totals contain legacy credits. Later
+    // unscoped receipts never entered the full-detection series. Preserve
+    // a confirmed predecessor, not the old pending/attempted calendar.
+    const cutoff = Date.parse("2026-12-31T14:30:34Z");
+    if (independent && q.install && Number.isSafeInteger(q.lastSuccess) &&
+        q.lastSuccess > 0 && q.lastSuccess <= Math.min(now(), cutoff) &&
+        validDay(old.lastActiveBJ) && old.lastActiveBJ <= bjDay(q.lastSuccess)) {
+      q.lastActiveBJ = old.lastActiveBJ;
+      q.seenBJ = [old.lastActiveBJ];
+      q.partialBJ = [];
     }
     save(q);
     return q;
