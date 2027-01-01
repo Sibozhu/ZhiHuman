@@ -389,7 +389,7 @@ ext.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((m) => {
     touch();
     if (m.t === "panel") tell(port, { t: "hello", phase, downloading: isDownloading(), downloadStatus: isDownloading() ? lastStatus : null, modelOk, stats: [...stats], speed, doubanReads, biliReads });
-    else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct, m.manual === true, m.full === true);
+    else if (m.t === "activity" && !port.sender?.tab?.incognito) record(m.source, m.chars, m.pct, m.manual === true, m.full === true, Number.isSafeInteger(m.completedAt) && m.completedAt>0 && m.completedAt<=Date.now() ? m.completedAt : undefined);
     else if (m.t === "speed-clear") {
       speed = []; biliReads = newBiliReads(); doubanReads.total = 0; doubanReads.refused = 0;
       try { localStorage.removeItem(SPEED); } catch { /* storage unavailable */ }

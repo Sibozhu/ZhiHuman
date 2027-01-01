@@ -471,7 +471,7 @@ for (const partial of [false,true]) {
   assert.equal(detached.schema,8);
   assert.deepEqual(detached.minuteDays,[[day,[[1439,5]]]]);
   assert.notEqual(detached.id,detail.id);
-  assert.deepEqual(Object.keys(detached).sort(),["id","minuteDays","schema","scope"]);
+  assert.deepEqual(Object.keys(detached).sort(),["eventDays","id","minuteDays","schema","scope"]);
   assert(p().times.next>=time+DAY);
   handle=null;
   await advance(p().times.next);
@@ -553,4 +553,60 @@ console.log("PASS mixed retry, overflow, clocks and partial replacements do not 
   assert.equal(sent[0].userGap,undefined);
   assert.equal(q().lastActiveBJ,beijing(snapshot));
   console.log("PASS confirmed pre-upgrade day, cold restart, invalid or unconfirmed history and discarded partial scores");
+}
+
+// Delaying all sends by a hundred days must never turn yesterday into today.
+// Metadata arrived after midnight. Keep both observations of the same post.
+{
+ // Upgrade from existing dated permission, no additional setting.
+ values.clear();sent.length=0;handle=null;
+ time=Date.parse("2026-12-31T15:59:41Z");
+ const start=time, day=minuteDay(start);
+ box=launch("chrome","1.13.0");
+ values.set(POSTS,"independent");
+ for(const k of [COUNT_TIME,POST_TIME]){
+   values.set(k,String(time-1));
+ }
+ add(5);time+=30000;add(5);
+ for(let i=0;i<5;i++) {
+   box.post(post(61+i),build,start);
+   box.post({...post(61+i),s:99},build,time);
+   box.post({...post(61+i),s:40},build,time);
+ }
+ assert.equal(p().pending.posts.length,10);
+ await advance(time+100*DAY);
+ const batch=sent.find(b=>b.schema===4);
+ assert.equal(batch.eventDays,120);
+ assert.deepEqual(batch.daily,[[day,5,1],[day+1,5,1]]);
+ assert.deepEqual(batch.minuteDays,[[day,[[1439,5]]],[day+1,[[0,5]]]]);
+ assert.equal(batch.datedStats.length,2);
+ if(!sent.some(b=>b.schema===7))await advance(Math.max(time,p().next));
+ const posts=sent.find(b=>b.schema===7);
+ assert.equal(posts.posts.length,10);
+ assert.deepEqual(posts.posts.filter(r=>r.id==="61").map(r=>[r.bj,r.day,r.s]),[[1,day,30],[1,day+1,99]]);
+ assert(!posts.minuteDays);
+ await advance(p().times.next);
+ assert.equal(sent.at(-1).schema,8);
+ assert.deepEqual(sent.at(-1).minuteDays,batch.minuteDays);
+ assert.equal(sent.at(-1).eventDays,120);
+}
+console.log("PASS late metadata, midnight, same post on two dates, detached clocks and 100-day delivery");
+
+{
+  values.clear();sent.length=0;handle=null;
+  time=Date.parse("2026-12-15T03:40Z");
+  const first=minuteDay(time);
+  box=launch("chrome","1.13.0");
+  values.set(COUNT_TIME,String(time-1));
+  for(let i=0;i<10;i++){add(5);time+=DAY;}
+  assert.equal(q().overflow.length,1);
+  await advance(time+90*DAY);
+  await advance(q().next);
+  const batches=sent.filter(b=>b.schema===4);
+  assert.deepEqual(batches.map(b=>b.daily.length),[8,2]);
+  assert.deepEqual(batches.flatMap(b=>b.daily),Array.from({length:10},(_,i)=>[first+i,5,1]));
+  assert.deepEqual(batches.map(b=>b.userGap),[31,1]);
+  const slot={dated:{[first*1440]:5}};
+  assert.equal(datedRows(slot,time+19*DAY,null,1,120).length,1);
+  assert.deepEqual(datedRows(slot,time+21*DAY,null,1,120),[]);
 }

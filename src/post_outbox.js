@@ -1,8 +1,8 @@
 import { wholePost } from "./report_scope.js";
-import { POST_TIME, allowedSince, datedRows, restoreDated, validDated } from "./report_dates.js";
+import { POST_TIME, EVENT_DAYS, allowedSince, datedRows, restoreDated, validDated } from "./report_dates.js";
 import { validMinutes, freezeMinutes } from "./report_minutes.js";
 import { attemptInfo } from "./report_attempt.js";
-import { MAX, inWindow, postKey, validBuilds, validRecord } from "./post_record.js";
+import { MAX, inWindow, observationKey, postKey, validBuilds, validRecord } from "./post_record.js";
 const HOUR=3600000, DAY=24*HOUR, HORIZON=30*HOUR;
 const LIMITS=MAX;
 const DID=["expanded","clicked"];
@@ -26,7 +26,7 @@ function compact(builds, posts) {
 export function carried(pending, time) {
   const builds = pending.builds ?? [], seen = new Set();
   if (!validBuilds(builds) || !Array.isArray(pending.posts)) return null;
-  const posts = pending.posts.filter((r) => wholePost(r) && validRecord(r, time, builds.length) && inWindow(r, time) && !seen.has(postKey(r)) && !!seen.add(postKey(r)))
+  const posts = pending.posts.filter((r) => wholePost(r) && validRecord(r, time, builds.length) && inWindow(r, time) && !seen.has(observationKey(r)) && !!seen.add(observationKey(r)))
     .slice(0, Math.min(LIMITS.posts, pending.detections ?? LIMITS.posts));
   return posts.length ? compact(builds, posts) : null;
 }
@@ -43,7 +43,10 @@ export function leaveOld(pending, time) {
 export function addPost(q, record, build, time) {
   leaveOld(q.pending, time);
   const p = q.pending, list = p.posts ??= [], builds = p.builds ??= [];
-  const key = postKey(record), at = list.findIndex((r) => postKey(r) === key);
+  const key = observationKey(record), at = list.findIndex((r) => observationKey(r) === key);
+  // The first observation owns its score and its detached minute. Do not
+  // replace only the score when the same post reappears that afternoon.
+  if(record.bj===1 && at>=0)return false;
   if (at < 0 && list.length >= Math.min(LIMITS.posts, p.detections ?? LIMITS.posts)) return;
   let b = builds.findIndex((x) => sameBuild(x, build));
   if (b < 0) {
@@ -76,8 +79,9 @@ function creditTimes(q,time){
   const t=q.times??={};
   // The same save that clears the post batch credits a detached histogram.
   // No IDs, titles or installation keys travel on this route.
+  if(q.batch.posts.every(r=>r.bj===1))t.eventDays=EVENT_DAYS;
   restoreDated(t,q.frozenDates);
-  const days=datedRows(t,time);
+  const days=datedRows(t,time,null,1,t.eventDays||7);
   delete t.dated;
   restoreDated(t,days);
   t.next=Math.max(t.next||0,t.after||0,later(time));
@@ -147,26 +151,27 @@ export function postSender(url, send, now, posting, ANSWERS) {
     if(!url||timeController||!posting()||allowedSince(POST_TIME)===Infinity)return;
     const q=readPost(), time=now(), t=q?.times;
     if(!t||!Number.isFinite(t.next)||t.next>time)return;
-    if(t.batch && (!(t.frozen<=time&&time-t.frozen<=7*DAY)||
-       t.batch.schema!==8||!uuid(t.batch.id)||t.batch.scope!=="full"||Object.keys(t.batch).sort().join()!=="id,minuteDays,schema,scope"||
-       !validDated(t.batch.minuteDays,4000,null,5)))delete t.batch;
+    if(t.batch && (!(t.frozen<=time&&time-t.frozen<=(t.batch.eventDays===EVENT_DAYS?EVENT_DAYS:7)*DAY)||
+       t.batch.schema!==8||!uuid(t.batch.id)||t.batch.scope!=="full"||t.batch.eventDays!==undefined&&t.batch.eventDays!==EVENT_DAYS||Object.keys(t.batch).filter(k=>k!=="eventDays").sort().join()!=="id,minuteDays,schema,scope"||
+       !validDated(t.batch.minuteDays,4000,null,5,t.batch.eventDays||7)))delete t.batch;
     // Avoid simultaneous sends, including after an offline browser wakes.
     if(q.batch||baseDeadline(q)!=null&&q.next<=time+60000){
       t.next=later(time);savePost(q);return;
     }
     if(!t.batch){
-      const rows=datedRows(t,time);
+      const rows=datedRows(t,time,null,1,t.eventDays||7);
       delete t.dated;
       const ready=[];
       for(const row of rows){
-        if(validDated([row],4000,null,5))ready.push(row);
-        else if(row[1].reduce((s,x)=>s+x[1],0)<5)restoreDated(t,[row]);
+        if(validDated([...ready,row],4000,null,5,t.eventDays||7))ready.push(row);
+        else restoreDated(t,[row]);
       }
-      if(!validDated(ready,4000,null,5)){
+      if(!validDated(ready,4000,null,5,t.eventDays||7)){
         if(t.dated)t.next=time+DAY;else delete t.next;
         savePost(q);return;
       }
       t.batch={schema:8,scope:"full",id:crypto.randomUUID(),minuteDays:ready};
+      if(t.eventDays===EVENT_DAYS)t.batch.eventDays=EVENT_DAYS;
       t.frozen=time;
     }
     const id=t.batch.id;
@@ -198,7 +203,7 @@ export function postSender(url, send, now, posting, ANSWERS) {
       changed = true;
     }
     if (q.next>time+HORIZON) { q.next=time+HORIZON; changed=true; }
-    if (q.batch && (!validPostBatch(q.batch,time) || !(q.frozen<=time && time-q.frozen<=7*DAY))) {
+    if (q.batch && (!validPostBatch(q.batch,time) || !(q.frozen<=time && time-q.frozen<=(q.batch.posts.every(r=>r.bj===1)?EVENT_DAYS:7)*DAY))) {
       delete q.batch; delete q.frozenDates;
       delete q.attempt;
       q.lastReply="expired";
@@ -227,7 +232,7 @@ export function postSender(url, send, now, posting, ANSWERS) {
       }
       if(allowedSince(POST_TIME)!==Infinity && !q.pending.posts && !q.batch.minutes &&
          pending.posts.length===part.posts.length){
-        const days=datedRows(pending,time);
+        const days=datedRows(pending,time,null,1,part.posts.every(r=>r.bj===1)?EVENT_DAYS:7);
         const n=days.reduce((s,r)=>s+r[1].reduce((v,x)=>v+x[1],0),0);
         if(n===q.batch.posts.length)q.frozenDates=days;
       }

@@ -998,7 +998,8 @@ els.page.addEventListener("click", () => {
 showInput();
 const normalWindow = ext.windows.getCurrent().then(w => w.incognito === false && !ext.extension?.inIncognitoContext).catch(() => false);
 function reportUsage(source, chars, pct, manual, full = false) {
-  normalWindow.then(ok => { if (ok) toEngine({ t: "activity", source, chars, pct, manual, full }); });
+  const completedAt = Date.now();
+  normalWindow.then(ok => { if (ok) toEngine({ t: "activity", source, chars, pct, manual, full, completedAt }); });
 }
 normalWindow.then(ok => { if (ok) {
   mountActivity(() => reportUsage("clear"), !!endpoint);

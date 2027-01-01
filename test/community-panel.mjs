@@ -338,7 +338,7 @@ try {
   // there. The question about posts is a separate matter and is not on screen with it: it comes the next time the
   // panel opens. "知道了", then "不用".
   await open(release, async (panel, note) => {
-    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，分日时段保留 90 天。不想分享，可以在侧边栏关闭。详情");
+    assert.equal(note, "使用统计已开启，帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，可补报前 120 天。分时汇总保留 121 天。不想分享，可以在侧边栏关闭。详情");
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [true, false], "one card at a time");
     const tops = () => panel.evaluate(() => ["header", "#stats-note", "#btn-page", "#note-off"].map(s => document.querySelector(s).getBoundingClientRect()).map((r, i) => i === 3 ? r.bottom : r.top));
     const [head, card, main, end] = await tops();
@@ -351,7 +351,7 @@ try {
     assert.equal(await panel.$eval("#stats-note h2", e => e.textContent), "使用统计已开启");
     // What is sent and what for, in one sentence (the store asks for both on the card itself); the rest is on the
     // privacy page behind 「详情」.
-    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，分日时段保留 90 天。不想分享，点「关闭」就好。详情");
+    assert.equal(await text(panel, "#stats-note p"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，可补报前 120 天。分时汇总保留 121 天。不想分享，点「关闭」就好。详情");
     assert.equal(/匿名/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "a batch with an installation number is not called anonymous");
     assert.deepEqual(await panel.$$eval("#stats-note button", els => els.map(e => e.textContent)), ["知道了", "关闭"]);
     assert.deepEqual(await panel.$$eval("a.stats-what", els => els.map(e => [e.parentElement.closest("[id]").id, e.textContent, /privacy\/#stats$/.test(e.href)])),
@@ -380,7 +380,7 @@ try {
     assert.equal(await store(panel, "share-posts-v1"), null);
     assert.match(await text(panel, "#community"), /分享使用统计\s*帮我们了解人乎用得怎么样：.*分享检测过的帖子信息\s*分享标题、.*默认关闭。.*详情/s);
     assert.equal(/基础统计/.test(await text(panel, "#main") + await text(panel, "#settings") + await text(panel, "#footprint")), false, "one name for the counts");
-    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，分日时段保留 90 天。详情");
+    assert.equal(await text(panel, "#share-counts-about"), "帮我们了解人乎用得怎么样：每天最多发两批汇总，含检测次数、字数、分数分布、各平台次数和分数总和、客户端类别、插件和模型版本、活跃日间隔、随机编号。不含正文和网址。按北京日期和分钟汇总次数，可补报前 120 天。分时汇总保留 121 天。详情");
     await panel.setViewport({width:320,height:760});
     await panel.evaluate(()=>{
       Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.copied=s;}}});
@@ -412,7 +412,7 @@ try {
     await panel.setViewport({width:360,height:760});
     // The second place where post records are agreed to says what the question says: the reader's own acts, the
     // fingerprint, and what it is for.
-    assert.equal(await text(panel, "#share-posts-about"), "分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。按北京日期和分钟另发汇总，不逐帖标时，分日时段保留 90 天。默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。详情");
+    assert.equal(await text(panel, "#share-posts-about"), "分享标题、作者、赞评数、检测分数、正文指纹和展开或点开操作，不含正文。这会让人乎知道你读过哪些帖子，用于改进模型。每 24 小时最多一批。每帖附北京检测日期，同帖跨日分开记录。按北京日期和分钟另发汇总，不附帖子编号。可补报前 120 天，分时汇总保留 121 天。默认关闭。开启后独立发送，关闭使用统计不会停止帖子分享。详情");
     assert.equal(/公开帖子|不含你的账号|不带安装编号/.test(await text(panel, "#community")), false);
     // No status line while nothing is wrong: nothing about when the first batch leaves or how much is waiting.
     assert.deepEqual([await visible(panel, "#share-progress"), await text(panel, "#share-progress")], [false, ""]);
@@ -462,7 +462,7 @@ try {
     await reopen(panel);
     assert.deepEqual([await visible(panel, "#stats-note"), await visible(panel, "#posts-ask")], [false, true]);
     assert.equal(await panel.$eval("#posts-ask h2", e => e.textContent), "也分享检测过的帖子信息？");
-    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。按北京日期和分钟另发汇总，不逐帖标时，分日时段保留 90 天。每 24 小时最多单独发一批，关闭使用统计后仍会分享。详情"]);
+    assert.deepEqual(await panel.$$eval("#posts-ask p", els => els.map(e => e.textContent.trim())), ["愿意的话，也请帮我们把模型调得更准：分享自动检测过的帖子的标题、作者、赞评数、检测分数，以及你有没有展开或点开过。不含正文，只留一个无法还原的指纹；这也会让人乎知道你刷到过哪些帖子，随时可以在设置里关掉。每帖附北京检测日期，同帖跨日分开记录。按北京日期和分钟另发汇总，不附帖子编号。可补报前 120 天，分时汇总保留 121 天。每 24 小时最多单独发一批，关闭使用统计后仍会分享。详情"]);
     await quiet(panel);
     assert.equal(/公开帖子|不含你的账号/.test(await text(panel, "#posts-ask")), false);
     assert.deepEqual(await panel.$$eval("#posts-ask button", els => els.map(e => [e.textContent, e.className])), [["分享帖子信息", ""], ["不用", ""]], "neither answer is the highlighted one");
@@ -867,17 +867,17 @@ try {
       await agree(panel);
       const page = await visit();
       await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-posts-v1"))?.pending.posts?.length === 2, { timeout: 5000 });
-      const q = await postQueue(panel), day = Math.floor(Date.now() / 86400000), at = Date.UTC(2024, 4, 6, 13, 30, 5) / 1000;
+      const q = await postQueue(panel), day = Math.floor((Date.now() + 8 * 3600000) / 86400000), at = Date.UTC(2024, 4, 6, 13, 30, 5) / 1000;
       const byId = Object.fromEntries(q.pending.posts.map(r => [r.id, r]));
       assert.deepEqual([...asked].sort(), ["/j/review/9001/full", "/review/9001/"], "only the two reads the text needed: nothing was asked for the record");
       assert.deepEqual(q.pending.builds, [{ v: version, model: modelName, th: [0.5, 0.5, 0.9] }]);
       // The card whose whole page was fetched: the card's exact count rather than the page's rounded one, the
       // page's numbers where the card has none, and it is still a card in a list that was shown folded.
       assert.deepEqual(byId["9001"], { p: "douban", t: "movie", id: "9001", title: "一部慢电影 9001", author: { id: "viewer_9001", name: "看电影的人 9001" }, at, n: { like: 1203, comment: 45 },
-        x: { useless: 3, stars: 5, subject: "6078003" }, s: 100, c: 300, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(body), day });
+        x: { useless: 3, stars: 5, subject: "6078003" }, s: 100, c: 300, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(body), day, bj: 1 });
       // The card whose text was in the page already: an empty count is absent, a zero is a zero.
       assert.deepEqual(byId["9002"], { p: "douban", t: "movie", id: "9002", title: "一部慢电影 9002", author: { id: "viewer_9002", name: "看电影的人 9002" }, at, n: { comment: 0 },
-        x: { stars: 4, subject: "6078003" }, s: 0, c: 260, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(inPlace), day });
+        x: { stars: 4, subject: "6078003" }, s: 0, c: 260, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(inPlace), day, bj: 1 });
       assert.deepEqual([(await queue(panel)).pending.detections, q.batch, q.install], [3, undefined, undefined], "the short comment is counted and has no record; nothing has been sent");
       // A click the page cancelled opened nothing: the record stays as it was.
       await page.evaluate(() => document.querySelector("#r9002 h2 a").addEventListener("click", (e) => e.preventDefault()));

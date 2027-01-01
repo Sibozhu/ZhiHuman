@@ -185,7 +185,7 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
   assert.deepEqual(ids, ["local", "stats", "firefox", "adaptive", "sync-pilot", "usage", "dated-time", "platforms", "posts", "appeals", "models", "userscript", "macos", "contact"]);
   assert.equal((POLICY.match(/<details\b/g) ?? []).length, ids.length-1);
   const dated=POLICY.split('id="dated-time"')[1].split('id="platforms"')[0];
-  for(const rule of [/随对应分享开关启停/, /升级保留原有选择/, /不补录历史/, /90 天/, /每 24 小时最多/, /满 5 条/, /不带帖子或安装编号/])assert.match(dated,rule);
+  for(const rule of [/随对应分享开关启停/, /升级保留原有选择/, /不补录历史/, /90 天/, /121 个北京日期/, /122 天/, /不在帖子上标注具体时刻/, /每 24 小时最多/, /满 5 条/, /不带帖子或安装编号/])assert.match(dated,rule);
   const adaptive = POLICY.split('id="adaptive"')[1].split('id="sync-pilot"')[0];
   for(const rule of [/提前回传随使用统计默认开启/, /Cloudflare/, /50 次新检测/, /5～10 分钟/, /150 次/, /1～3 分钟/, /独立分享的版本中，帖子分享不影响提前回传/, /15～30 分钟/, /每 24 小时最多额外一批/, /至少相隔 2 小时/, /分享帖子信息期间暂停/]) assert.match(adaptive,rule);
   assert.doesNotMatch(adaptive, /关掉提前回传|「允许提前回传一批」默认关闭/);
@@ -214,7 +214,7 @@ await test("privacy: every section is a sentence or two, then 「细节」 close
 await test("privacy: no version history, no timing beyond the rhythm, the side panel's names", () => {
   assert.doesNotMatch(POLICY, /\bv?\d+\.\d+\.\d+\b/, "no version numbers");
   assert.doesNotMatch(POLICY, /自 v|版本起|以前的扩展|更早的版本|更名前/, "no version history");
-  assert.ok(POLICY.includes("当天和此前 7 天内各检测日的次数"), "the aggregation window is disclosed");
+  assert.ok(POLICY.includes("当天和此前 120 天内各检测日的次数"), "the aggregation window is disclosed");
   for (const s of ["24 到 30", "随机时刻", "连续两批", "每天只试一次", "十几秒", "两小时内有效", "定时器"]) assert.ok(!POLICY.includes(s), s);
   for (const s of ["使用统计", "帖子信息", "申诉公示"]) assert.ok(POLICY.includes(s), s);
   for (const s of ["分享统计", "统计分享", "白名单"]) assert.ok(!POLICY.includes(s), s);

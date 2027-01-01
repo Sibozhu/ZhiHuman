@@ -112,7 +112,7 @@ Chrome 和 Edge 授权并登录 B 站后，视频封面会显示字幕分数。*
 
 ## 平台与语种进展
 
-[GitHub v1.12.1](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.12.1)　[全部更新](https://zhihuman.web.app/changelog/)
+[GitHub v1.13.0](https://github.com/Sibozhu/ZhiHuman/releases/tag/v1.13.0)　[全部更新](https://zhihuman.web.app/changelog/)
 
 参与适配　[掘金](https://github.com/Sibozhu/ZhiHuman/issues/63) · [CSDN](https://github.com/Sibozhu/ZhiHuman/issues/64) · [小红书](https://github.com/Sibozhu/ZhiHuman/issues/68) · [英文评测](https://github.com/Sibozhu/ZhiHuman/issues/66)
 

@@ -354,10 +354,15 @@ const doubanAppeal = (_key, meta) => (typeof meta.url === "string" ? R.postFromU
   const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
   const top = git("rev-parse", "--show-toplevel");
   const repo = !top.error && top.status === 0 && realpathSync(top.stdout.trim()) === realpathSync(ROOT) && git("cat-file", "-e", "ea2d633^{commit}").status === 0;
-  const r = repo && git("diff", "--quiet", "ea2d633", "--", "src/post_record.js");
+  const r = repo && git("show", "ea2d633:src/post_record.js");
   if (!repo || r.error || r.status > 1) console.log("     (not a git checkout with ea2d633: extract.js and post_record.js not compared)");
   else {
-    assert.equal(r.status, 0, "src/post_record.js unchanged");
+    assert.equal(r.status, 0);
+    const current = readFileSync(join(ROOT, "src", "post_record.js"), "utf8");
+    // v1.13 only adds a calendar discriminant. No new fields are read from a page.
+    const fields = code => code.match(/^const KEYS = .+$/m)[0];
+    assert.equal(fields(current), fields(r.stdout).replace('"day", "b"', '"day", "bj", "b"'));
+    assert.equal(current.split("const KEYS =")[0], r.stdout.split("const KEYS =")[0]);
     const was = spawnSync("git", ["show", "ea2d633:src/extract.js"], { cwd: ROOT, encoding: "utf8" }).stdout;
     const now = readFileSync(join(ROOT, "src", "extract.js"), "utf8");
     for (const word of ["author", "published", "cardMeta(", "pageMeta(", "dateCreated", "datePublished"]) {
