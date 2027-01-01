@@ -867,17 +867,17 @@ try {
       await agree(panel);
       const page = await visit();
       await panel.waitForFunction(() => JSON.parse(localStorage.getItem("outbox-posts-v1"))?.pending.posts?.length === 2, { timeout: 5000 });
-      const q = await postQueue(panel), day = Math.floor(Date.now() / 86400000), at = Date.UTC(2024, 4, 6, 13, 30, 5) / 1000;
+      const q = await postQueue(panel), day = Math.floor((Date.now() + 8 * 3600000) / 86400000), at = Date.UTC(2024, 4, 6, 13, 30, 5) / 1000;
       const byId = Object.fromEntries(q.pending.posts.map(r => [r.id, r]));
       assert.deepEqual([...asked].sort(), ["/j/review/9001/full", "/review/9001/"], "only the two reads the text needed: nothing was asked for the record");
       assert.deepEqual(q.pending.builds, [{ v: version, model: modelName, th: [0.5, 0.5, 0.9] }]);
       // The card whose whole page was fetched: the card's exact count rather than the page's rounded one, the
       // page's numbers where the card has none, and it is still a card in a list that was shown folded.
       assert.deepEqual(byId["9001"], { p: "douban", t: "movie", id: "9001", title: "一部慢电影 9001", author: { id: "viewer_9001", name: "看电影的人 9001" }, at, n: { like: 1203, comment: 45 },
-        x: { useless: 3, stars: 5, subject: "6078003" }, s: 100, c: 300, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(body), day });
+        x: { useless: 3, stars: 5, subject: "6078003" }, s: 100, c: 300, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(body), day, bj: 1 });
       // The card whose text was in the page already: an empty count is absent, a zero is a zero.
       assert.deepEqual(byId["9002"], { p: "douban", t: "movie", id: "9002", title: "一部慢电影 9002", author: { id: "viewer_9002", name: "看电影的人 9002" }, at, n: { comment: 0 },
-        x: { stars: 4, subject: "6078003" }, s: 0, c: 260, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(inPlace), day });
+        x: { stars: 4, subject: "6078003" }, s: 0, c: 260, sents: 1, scope: "full", where: "list", act: "folded", fp: fingerprint(inPlace), day, bj: 1 });
       assert.deepEqual([(await queue(panel)).pending.detections, q.batch, q.install], [3, undefined, undefined], "the short comment is counted and has no record; nothing has been sent");
       // A click the page cancelled opened nothing: the record stays as it was.
       await page.evaluate(() => document.querySelector("#r9002 h2 a").addEventListener("click", (e) => e.preventDefault()));
