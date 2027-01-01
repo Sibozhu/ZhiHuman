@@ -9,7 +9,7 @@
 //   items one line each, in the reader's words, at most three per version. An item may carry `action`, a button
 //         in the card: "bili" switches the Bilibili badges on.
 // Explicit exceptions keep an accidental missing entry a release failure.
-export const quietRelease = version => version === "1.10.0" || version === "1.11.0" || version === "1.11.1" || version === "1.12.0" || version === "1.12.1";
+export const quietRelease = version => version === "1.10.0" || version === "1.11.0" || version === "1.11.1" || version === "1.12.0" || version === "1.12.1" || version === "1.13.0";
 export const CHANGELOG = [
   { version: "1.9.0", date: "2026-12-30", kind: "feature", items: [
     { text: "官网认出已启用的人乎时，首页会显示「欢迎回来，老朋友。」和更新记录入口。" },

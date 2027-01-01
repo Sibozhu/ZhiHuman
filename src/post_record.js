@@ -75,7 +75,7 @@ export const WHERE = ["list", "page"];
 // page. Absent when nothing of the kind was observed (a post already open, or read on its own page).
 export const ACTS = ["folded", "expanded", "clicked"];
 export const MAX = { title: 120, name: 40, count: 1e12, chars: 200000, posts: 500, builds: 8 };
-const KEYS = ["p", "t", "id", "title", "author", "at", "n", "approx", "x", "s", "c", "total", "sents", "scope", "where", "act", "fp", "day", "b"];
+const KEYS = ["p", "t", "id", "title", "author", "at", "n", "approx", "x", "s", "c", "total", "sents", "scope", "where", "act", "fp", "day", "bj", "b"];
 const NEEDED = ["p", "t", "id", "s", "c", "scope", "where", "fp", "day"];
 
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -124,6 +124,7 @@ export function validRecord(r, now = Date.now(), builds = 1) {
   const site = typeof r.p === "string" && own(PLATFORMS, r.p) ? PLATFORMS[r.p] : null;
   if (!site || typeof r.t !== "string" || !own(site.types, r.t) || typeof r.id !== "string" || !new RegExp(site.id).test(r.id)) return false;
   if (!whole(r.s, 0, 100) || !whole(r.c, 1, MAX.chars) || !SCOPES.includes(r.scope) || !WHERE.includes(r.where)) return false;
+  if (own(r,"bj") && r.bj !== 1) return false;
   if (typeof r.fp !== "string" || !/^[0-9a-f]{24}$/.test(r.fp) || !whole(r.day, 10957, Math.floor(now / 86400000) + 2)) return false;
   if (own(r, "b") && !whole(r.b, 0, builds - 1)) return false;
   if (own(r, "act") && !ACTS.includes(r.act)) return false;
@@ -201,6 +202,7 @@ export function acceptablePost(r, builds = 1) {
   if (!keys.every((k) => WORD.test(k)) || !NEEDED.every((k) => own(r, k))) return false;
   if (keys.filter((k) => !KEYS.includes(k)).length > ACCEPT.unknown) return false;
   if (typeof r.p !== "string" || !WORD.test(r.p) || typeof r.t !== "string" || !WORD.test(r.t) || typeof r.id !== "string" || !IDENT.test(r.id)) return false;
+  if (own(r,"bj") && r.bj !== 1) return false;
   if (!whole(r.s, 0, 100) || !whole(r.c, 1, MAX.chars) || typeof r.fp !== "string" || !/^[0-9a-f]{24}$/.test(r.fp) || !whole(r.day, 10957, 99999)) return false;
   if (!short(r.scope) || !short(r.where) || (own(r, "act") && !short(r.act))) return false;
   if (own(r, "b") && !whole(r.b, 0, builds - 1)) return false;
@@ -221,7 +223,7 @@ export function acceptablePost(r, builds = 1) {
 export function acceptablePosts(posts, builds, detections) {
   if (!validBuilds(builds) || !Array.isArray(posts) || posts.length < 1 || posts.length > Math.min(MAX.posts, detections)) return false;
   const seen = new Set();
-  return posts.every((r) => acceptablePost(r, builds.length) && !seen.has(postKey(r)) && !!seen.add(postKey(r)));
+  return posts.every((r) => acceptablePost(r, builds.length) && !seen.has(observationKey(r)) && !!seen.add(observationKey(r)));
 }
 // Whether a record is about a day that is still kept when it arrives at `now` (milliseconds): from ACCEPT.before
 // days before that day (UTC) to the ACCEPT.after days clocks and zones disagree by after it. A record can honestly
@@ -230,6 +232,10 @@ export function acceptablePosts(posts, builds, detections) {
 // the extension leaves it out of the batch it makes, and the collector drops what still arrives one by one and
 // stores the rest of the batch.
 export function inWindow(r, now) {
+  if (r?.bj===1) {
+    const today = Math.floor((now + 28800000) / 86400000);
+    return plain(r) && Number.isSafeInteger(r.day) && r.day>=today-120 && r.day<=today;
+  }
   const today = Math.floor(now / 86400000);
   return plain(r) && Number.isSafeInteger(r.day) && r.day >= today - ACCEPT.before && r.day <= today + ACCEPT.after;
 }
@@ -251,3 +257,7 @@ export function links(r) {
 // with all white space removed, as 64 hexadecimal digits; twelve bytes of it are kept.
 export const fingerprint = (hex) => hex.slice(0, 24);
 export const forFingerprint = (scored) => scored.replace(/\s+/g, "");
+
+// A post is still one catalog item. A separate delivery key preserves
+// observations on either side of midnight within a single batch.
+export const observationKey = r => r.bj===1 ? postKey(r)+"@"+r.day : postKey(r);

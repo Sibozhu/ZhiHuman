@@ -1,5 +1,5 @@
 import { wholePost } from "./report_scope.js";
-import { COUNT_TIME, POST_TIME, allowedSince, addDated, datedRows, validDated, restoreDated } from "./report_dates.js";
+import { COUNT_TIME, POST_TIME, EVENT_DAYS, minuteDay, allowedSince, addDated, datedRows, validDated, restoreDated } from "./report_dates.js";
 import { tick, validMinutes, freezeMinutes, restoreMinutes } from "./report_minutes.js";
 import { attemptInfo } from "./report_attempt.js";
 import { firefoxConsent } from "./firefox-consent.js";
@@ -49,7 +49,7 @@ const HORIZON = DAY + 6 * HOUR; // preserve legacy deadlines
 // regular send per 24–27 hours this normally drains within the 7-day calendar.
 const MAX_PENDING = 4;
 function pendingCounts(q) {
-  const tail = Array.isArray(q?.overflow) ? q.overflow.slice(0, MAX_PENDING-1) : [];
+  const tail = Array.isArray(q?.overflow) ? q.overflow.slice(0, 15) : [];
   return [q?.pending,...tail].filter(Boolean);
 }
 export const LIMITS = { detections: 2000, chars: 20000000, each: 200000, activeDays: 31, posts: MAX.posts };
@@ -79,17 +79,16 @@ export const statsPrivacyPath = (ua) => /\bEdg\//.test(ua) ? "privacy/edge/" : "
 export const PLATFORM_SHARE = "share-platforms-v1";
 export const platformSharing = () => !!cloud && !pilot && sharing() && firefoxConsent.sites() && stored(PLATFORM_SHARE) !== false;
 // One calendar per reporting installation. Personal history uses the reader's local zone.
-// Only share totals for today and the preceding seven Beijing dates. Older counts remain
-// in the batch total. Never reconstruct an old queue from the personal activity store.
+// Only newly authorized segments extend the calendar. Never rebuild from local history.
 const bjDay = time => Math.floor((time + 8 * HOUR) / DAY);
-function combineDays(at, ...parts) {
+function combineDays(at, age, ...parts) {
   const rows = new Map();
   for (const part of parts) {
     if (!Array.isArray(part)) continue;
     for (const row of part) {
       if (!Array.isArray(row)) continue;
       const [d,n,first] = row;
-      if (!validDay(d) || d < at-7 || d > at || !Number.isSafeInteger(n) || n < 1 || n > LIMITS.detections ||
+      if (!validDay(d) || d < at-age || d > at || !Number.isSafeInteger(n) || n < 1 || n > LIMITS.detections ||
           (first !== 0 && first !== 1)) continue;
       const prev = rows.get(d);
       rows.set(d,[d,n+(prev?.[1]||0),Math.max(first,prev?.[2]||0)]);
@@ -98,7 +97,7 @@ function combineDays(at, ...parts) {
   return [...rows.values()].sort((a,b)=>a[0]-b[0]);
 }
 function calendarFor(p, time) {
-  const rows = combineDays(bjDay(time),p.daily);
+  const rows = combineDays(bjDay(time),p.eventDays===EVENT_DAYS?EVENT_DAYS:7,p.daily);
   if (rows.length && validDay(p.lastDay) && rows.reduce((sum,r)=>sum+r[1],0)<=p.detections &&
       rows.reduce((sum,r)=>sum+r[2],0)<=p.activeDays) return rows;
 }
@@ -369,6 +368,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   }
   function add(chars, score, manual = false, source, completedAt = now()) {
     if (!canSend() || !Number.isSafeInteger(chars) || chars < 1 || !Number.isInteger(score) || score < 0 || score > 100) return;
+    if (!Number.isSafeInteger(completedAt) || completedAt<0 || completedAt>now()+300000) return;
     const time = completedAt, today = day(new Date(time)), bj = bjDay(time);
     const q = read() ?? { next: time + FIRST, pending: empty() };
     // Keep the oldest segment in pending for the existing scheduler. Only
@@ -376,16 +376,22 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     const segmented = independent && google;
     let a = segmented && q.overflow?.length ? q.overflow.at(-1) : q.pending;
     const calendar = google && !pilot;
+    const extended = segmented && time>=allowedSince(COUNT_TIME);
+    const age = extended ? EVENT_DAYS : 7;
+    // Keep writes bounded to eight active dates per request. Offline
+    // queues can span the 121-day calendar without a single huge batch.
+    const maxPending = extended ? 16 : MAX_PENDING;
     // Recent dates survive normal and early deliveries. Old queues can only
     // establish their last dated observation, never its number of checks.
-    const seen = calendar ? (Array.isArray(q.seenBJ) ? q.seenBJ : [q.batch?.lastDay,a.lastDay]).filter(d => validDay(d) && Math.abs(bj-d)<=7) : [];
+    const seen = calendar ? (Array.isArray(q.seenBJ) ? q.seenBJ : [q.batch?.lastDay,a.lastDay]).filter(d => validDay(d) && Math.abs(bj-d)<=age) : [];
     const fresh = calendar ? !seen.includes(bj) : q.last !== today;
     if (chars > LIMITS.each) return;
-    const dated=segmented && time>=allowedSince(COUNT_TIME);
-    const separate=dated && a.clock && a.detections>=MIN_DETECTIONS && (q.overflow?.length||0)<MAX_PENDING-1;
-    if (separate || a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars ||
+    const dated=extended;
+    const separate=(dated && a.clock || extended && !a.eventDays) && a.detections>=MIN_DETECTIONS && (q.overflow?.length||0)<maxPending-1;
+    const nextDate=extended && a.daily?.length>=8 && !a.daily.some(([d])=>d===bj);
+    if (separate || nextDate || a.detections >= LIMITS.detections || a.chars + chars > LIMITS.chars ||
         (fresh && a.activeDays >= LIMITS.activeDays)) {
-      if (!segmented || (q.overflow?.length || 0) >= MAX_PENDING-1) {
+      if (!segmented || (q.overflow?.length || 0) >= maxPending-1) {
         if (!q.capped) { q.capped=true; save(q); }
         return;
       }
@@ -393,18 +399,21 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       (q.overflow ??= []).push(a);
       delete q.capped; // a full single-segment queue from an earlier release
     }
+    // Never promote existing samples. A short legacy segment finishes under
+    // the old policy, even if the switch has since been enabled.
+    if (extended && !a.detections) a.eventDays=EVENT_DAYS;
     if (manual) a.manual++;
     if (fresh) { q.last = today; a.activeDays++; }
     // Only a counted detection can date this batch. Do not infer a date for old queues
     // from the upload time (a retry can reach the server on another day).
-    if (google) a.lastDay = bj;
+    if (google) a.lastDay = Math.max(a.lastDay??0,bj);
     if (calendar) {
       if (independent && fresh && q.lastActiveBJ===undefined && !validDay(q.userFrom)) q.userFrom=bj;
       q.seenBJ = [...new Set([...seen,bj])];
       // A day started by a legacy queue or an abandoned batch cannot supply a
       // denominator. Leave those checks unattributed rather than dividing by zero.
-      q.partialBJ = (Array.isArray(q.partialBJ) ? q.partialBJ : seen).filter(d=>d!==bj || !fresh).filter(d=>Math.abs(bj-d)<=7);
-      if (!q.partialBJ.includes(bj)) a.daily = combineDays(bj,a.daily,[[bj,1,Number(fresh)]]);
+      q.partialBJ = (Array.isArray(q.partialBJ) ? q.partialBJ : seen).filter(d=>d!==bj || !fresh).filter(d=>Math.abs(bj-d)<=age);
+      if (!q.partialBJ.includes(bj)) a.daily = combineDays(a.lastDay,a.eventDays||7,a.daily,[[bj,1,Number(fresh)]]);
     }
     // Only the new observation is tagged. Do not backfill a pending batch from local history.
     let site;
@@ -429,13 +438,18 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     }
     save(q);
   }
-  // One record per post in a batch: a later result for the same post takes the place of the earlier one. `build`
+  // One record per post per Beijing day in new batches. Keep the first observation. `build`
   // says which version, model and thresholds made the score; the batch lists each build once.
   function post(record, build, completedAt) {
     if (!url || !posting() || !wholePost(record) || !validBuilds([build]) || !validRecord(record, now()) || Object.hasOwn(record, "b")) return;
     const q = independent ? readPost() || newPostQueue(now()) : read();
     if (!q) return;
     const time = now();
+    // The day is the completion day, never the time the page supplied
+    // metadata. There is no linked minute in a post record.
+    if (independent && google && Number.isSafeInteger(completedAt) && completedAt>=allowedSince(POST_TIME) && completedAt<=time) {
+      record={...record,bj:1,day:minuteDay(completedAt)};
+    }
     // A replacement score or a later click is not a second shared post.
     if (addPost(q, record, build, time) && independent && google) {
       const since=allowedSince(POST_TIME);
@@ -447,7 +461,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   // The reader expanded or clicked a post whose record is waiting here.
   function act(key, did) {
     if (!url || !posting() || !DID.includes(did)) return;
-    const q = independent ? readPost() : read(), record = q?.pending?.posts?.find((r) => postKey(r) === key);
+    const q = independent ? readPost() : read(), record = q?.pending?.posts?.findLast((r) => postKey(r) === key);
     if (!record || record.act === did || (did === "clicked" && record.where !== "list")) return;
     record.act = did;
     if (independent) savePost(q); else save(q);
@@ -461,7 +475,8 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
   function wellFormed(batch, time) {
     if (Object.hasOwn(batch, "lastDay") && !validDay(batch.lastDay)) return false;
     if ("scope" in batch && (batch.scope !== "full" || batch.schema !== 4)) return false;
-    const keys = Object.keys(batch).filter(k => k !== "scope" && k !== "datedStats" && k !== "minutes" && k !== "minuteDays" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
+    if ("eventDays" in batch && (batch.eventDays!==EVENT_DAYS || batch.scope!=="full" || batch.schema!==4)) return false;
+    const keys = Object.keys(batch).filter(k => k !== "eventDays" && k !== "scope" && k !== "datedStats" && k !== "minutes" && k !== "minuteDays" && k !== "lastDay" && k !== "platforms" && k !== "daily" && k !== "client" && k !== "userGap" && k !== "versions").sort().join();
     if (batch.schema === 4) return keys === KEYS;
     if (batch.schema !== 6 || keys !== KEYS_POSTS || !validBuilds(batch.builds) || !Array.isArray(batch.posts)) return false;
     const seen = new Set();
@@ -552,11 +567,11 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
     let changed = settle(q, time);
     if (independent && arm(q,time)) changed=true;
     if (leaveOld(q.pending, time)) changed = true;
-    // The collector remembers a batch for 14 days. Stop retrying well before it could be counted again.
+    // The retry window stays shorter than the receipt TTL (7/14 or 120/122 days).
     // A batch that the collector never answered was given up to the network, not to the collector. Two such batches
-    // in a row (fourteen days) and the collector is taken to be out of reach from here: see below. A batch that was
+    // in a row and the collector is taken to be out of reach from here: see below. A batch that was
     // tried fewer than five times (a computer that was asleep most of the week) says nothing either way.
-    if (q.batch && time - q.frozen > 7 * DAY) {
+    if (q.batch && time - q.frozen > (q.batch.eventDays===EVENT_DAYS?EVENT_DAYS:7) * DAY) {
       if(relay)closeTimings(q,time,true);
       if (q.heard) delete q.unreached; else if (q.attempt >= 5) q.unreached = (q.unreached || 0) + 1;
       forgetDayCredits(q);
@@ -580,6 +595,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         // Never relabel a retry, including a pre-upgrade batch with no client.
         if (independent) {
           q.batch.scope = "full";
+          if(q.pending.eventDays===EVENT_DAYS)q.batch.eventDays=EVENT_DAYS;
           freezeMinutes(q.pending, q.batch, detections);
         }
         if (!pilot && validVersions(q.pending.versions, detections)) q.batch.versions = q.pending.versions;
@@ -591,8 +607,8 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
           q.batch.daily = daily;
           if(independent&&daily.length>1)q.batch.datedStats=dateRows(q.pending,q.batch);
           if(independent && allowedSince(COUNT_TIME)!==Infinity){
-            const rows=datedRows(q.pending,time,daily);
-            if(validDated(rows,detections,daily)){
+            const rows=datedRows(q.pending,time,daily,1,q.batch.eventDays||7);
+            if(validDated(rows,detections,daily,1,q.batch.eventDays||7)){
               q.batch.minuteDays=rows;
               delete q.batch.minutes;
             }
@@ -632,7 +648,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
       else delete q.batch.daily;
     }
     if (!google || !independent || q.batch.schema!==4 || allowedSince(COUNT_TIME)===Infinity ||
-        !q.batch.daily || q.batch.minutes || !validDated(q.batch.minuteDays,q.batch.detections,q.batch.daily)) delete q.batch.minuteDays;
+        !q.batch.daily || q.batch.minutes || !validDated(q.batch.minuteDays,q.batch.detections,q.batch.daily,1,q.batch.eventDays||7)) delete q.batch.minuteDays;
     if (!independent || !google || q.batch.schema!==4 || !validDateRows(q.batch)) delete q.batch.datedStats;
     if (!independent || !Number.isInteger(q.batch.userGap) || q.batch.userGap<1 || q.batch.userGap>31 ||
         !q.batch.daily?.some(r=>r[2])) delete q.batch.userGap;
@@ -715,7 +731,8 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         // Only an explicit refusal of the first attempt guarantees nothing was committed.
         const p=saved.pending,b=saved.batch;
         if(p.detections+b.detections>LIMITS.detections || p.chars+b.chars>LIMITS.chars || p.activeDays+b.activeDays>LIMITS.activeDays)return;
-        if(!p.detections)p.lastDay=b.lastDay;
+        if(p.detections && (p.eventDays!==b.eventDays || new Set([...(p.daily||[]),...(b.daily||[])].map(r=>r[0])).size>8))return;
+        if(!p.detections){p.lastDay=b.lastDay;if(b.eventDays)p.eventDays=b.eventDays;}
         if (validVersions(b.versions, b.detections)) mergeVersions(p, b.versions);
         for(const k of ["detections","chars","manual","activeDays"])p[k]+=b[k];
         if (platformSharing() && b.platforms) {
@@ -724,7 +741,7 @@ export function outbox(url, send = fetch, now = Date.now, client, build) {
         }
         restoreMinutes(p,b.minutes);
         if(allowedSince(COUNT_TIME)!==Infinity)restoreDated(p,b.minuteDays);
-        if(b.daily) p.daily = combineDays(bjDay(now()),b.daily,p.daily);
+        if(b.daily) p.daily = combineDays(bjDay(now()),b.eventDays||7,b.daily,p.daily);
         restoreDateRows(p,b);
         b.scores.forEach((n,i)=>p.scores[i]+=n);
         if(relay)deferTimings(saved);
